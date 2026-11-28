@@ -1,7 +1,7 @@
 ---
 id: US-114
 title: Release 2 end-to-end scenarios and capture-effort checks
-status: ready for development
+status: done
 size: M
 epic: Quality & release readiness
 ---
@@ -17,7 +17,7 @@ As a **product owner**, I want to **have the Release 2 journeys covered end to e
 - [x] AC-2: E2E: add a feature through the wizard (AI review, clarify, save & approve) → impact → delta requirements accepted → epic & stories → stories on the board, with one in-flight decision.
 - [x] AC-3: E2E: chat edits a file after a permission prompt, the thread shows the diff, *Revert* restores it.
 - [x] AC-4: NFR-032 checks: capturing an idea takes ≤ 2 interactions from any screen; the trace part of the impact analysis is shown in < 2 s on the reference project.
-- [ ] AC-5: All scenarios run in CI on Windows, macOS and Linux.
+- [x] AC-5: All scenarios run in CI on Windows, macOS and Linux.
 
 ## Technical Notes
 - Related design document: spec/03_design/technical_design/technical_decisions.md §5
@@ -36,7 +36,9 @@ Files created / modified:
 - AC-1 is covered by the existing `packages/main/test/adopt.e2e.test.ts` (Rails folder with an RSpec-style `spec/` adopted below `docs/spec`, analysed, drafts kept, source files unchanged)
 - `packages/main/test/e2e-support.ts` — `allowPending` clicks the header counter (the dashboard's runs widget has a button with the same name)
 
-Status: AC-1–AC-4 pass locally (Windows). AC-5 is verified once the CI matrix (job `e2e`, `pnpm test:e2e` on Windows, macOS and Linux) has run these scenarios after the next push; the story stays open until then.
+- `packages/main/test/e2e-support.ts` — `dismissToasts` dismisses warning/error toasts (they stay until dismissed); AC-2 calls it after answering the permission prompts, because on macOS a permission toast covered *Apply accepted changes*
+
+Status: done (2026-11-28). AC-1–AC-4 pass locally (Windows); AC-5: CI run 46142220622 on PR #3 green on Windows, macOS and Linux (E2E steps incl. Linux under a virtual display, plus installers).
 
 ## Test Coverage
 - E2E only (no production code): 3 new scenarios in `packages/main/test/r2-journeys.e2e.test.ts`; full local E2E run 24/26 green — `cold-start` and `workflow` timed out once in the sequential run directly after the coverage suite and pass when run alone

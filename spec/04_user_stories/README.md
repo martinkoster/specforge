@@ -222,7 +222,7 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-114](US-114-r2-e2e-suite.md) | Release 2 end-to-end scenarios and capture-effort checks | M | ready for development |
+| [US-114](US-114-r2-e2e-suite.md) | Release 2 end-to-end scenarios and capture-effort checks | M | done |
 
 ## Dependency summary
 

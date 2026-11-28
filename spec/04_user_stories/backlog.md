@@ -129,5 +129,5 @@ _Last updated: 2026-11-23_
 | US-111 | Collect open decision items | Decision review | M | done |
 | US-112 | Decision review walkthrough and write-back | Decision review | M | done |
 | US-113 | Generate test concepts | Specification phases | M | done |
-| US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | ready for development |
+| US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | done |
 | US-115 | Projects area with project overview | Projects & workspace | S | done |

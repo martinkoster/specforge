@@ -27,6 +27,8 @@ export interface ContextInput {
   /** Done stories a rework story changes, with their story text (FR-109, FR-068, US-092). */
   reworks?: (StoryInfo & { content: string })[];
   concurrent: { id: string; title: string; touchedFiles: string[] }[];
+  /** Other active or unmerged stories changing the same files (US-107, FR-070). */
+  overlaps?: { storyId: string; title: string; files: string[] }[];
   /** Maximum prompt size in characters. */
   budget: number;
   /** The project's specification root (US-078); `spec` when absent. */
@@ -122,6 +124,15 @@ export function assembleContext(input: ContextInput): AssembledContext {
       '',
       '## Stories running at the same time',
       ...input.concurrent.map((c) => `- ${c.id} ${c.title}${c.touchedFiles.length ? ` — touching ${c.touchedFiles.join(', ')}` : ''}`),
+    );
+  }
+
+  if (input.overlaps?.length) {
+    fixed.push(
+      '',
+      '## Overlapping changes',
+      'These stories change the same files on their own branches; keep your changes compatible:',
+      ...input.overlaps.map((o) => `- ${o.storyId} ${o.title}: ${o.files.join(', ')}`),
     );
   }
 

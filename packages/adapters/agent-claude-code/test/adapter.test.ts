@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { AgentEvent, PermissionAnswer, PermissionAsk, RunRequest } from '@specforge/application';
 import { describe, expect, it, vi } from 'vitest';
-import { ClaudeCodeAdapter, agentEnvironment, mapSdkMessage, type QueryFunction, type SdkMessage } from '../src/adapter.js';
+import { ClaudeCodeAdapter, agentEnvironment, mapSdkMessage, providerOf, type QueryFunction, type SdkMessage } from '../src/adapter.js';
 
 type CanUseTool = (
   toolName: string,
@@ -89,6 +89,7 @@ describe('US-045 AC-1: Agent SDK messages become adapter events (ADR-008)', () =
     await expect(run.sessionId).resolves.toBe('sess-1');
     expect(rec.events).toEqual([
       { type: 'session', sessionId: 'sess-1' },
+      { type: 'model', provider: 'Anthropic API', model: null },
       { type: 'output', text: 'Working on it.' },
       { type: 'tool_use', toolUseId: 'tu-1', toolName: 'Write', input: { file_path: 'a.txt' } },
       { type: 'tool_result', toolUseId: 'tu-1', isError: false },
@@ -336,5 +337,23 @@ describe('US-045: capabilities and runtime', () => {
       models: [],
       requiresProvider: true,
     });
+  });
+});
+
+describe('US-108 AC-2: provider and model of a run (FR-057)', () => {
+  it('the init message reports the model; the provider follows from the run configuration', () => {
+    expect(mapSdkMessage({ type: 'system', subtype: 'init', session_id: 's1', model: 'claude-opus-5-5' }, 'Amazon Bedrock')).toEqual([
+      { type: 'session', sessionId: 's1' },
+      { type: 'model', provider: 'Amazon Bedrock', model: 'claude-opus-5-5' },
+    ]);
+    expect(mapSdkMessage({ type: 'system', subtype: 'init', session_id: 's1' })).toEqual([
+      { type: 'session', sessionId: 's1' },
+      { type: 'model', provider: null, model: null },
+    ]);
+    expect(providerOf({ CLAUDE_CODE_USE_BEDROCK: '1' })).toBe('Amazon Bedrock');
+    expect(providerOf({ CLAUDE_CODE_USE_VERTEX: '1' })).toBe('Google Vertex AI');
+    expect(providerOf({ CLAUDE_CODE_USE_FOUNDRY: '1' })).toBe('Microsoft Foundry');
+    expect(providerOf({ ANTHROPIC_API_KEY: 'x' })).toBe('Anthropic API');
+    expect(providerOf({})).toBeNull();
   });
 });

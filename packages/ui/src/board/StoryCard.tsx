@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Story card (US-038, US-041, US-043): ID, title, size, approval, execution/queue indicator, dependency badges,
 // conflict files with Re-check, rework links (US-092), drag handle and the accessible "Move to" control.
+import { OverlapWarning, type AddOverlapDependency } from './OverlapWarning.js';
 import { GripVertical, Link2, LoaderCircle } from 'lucide-react';
 import { StatusBadge, Tag, statusLabel, statusTone } from '../components/index.js';
 import { Icon, STATUS_ICONS } from '../components/icons.js';
@@ -47,6 +48,8 @@ export interface StoryCardProps {
   onOpen(): void;
   onToggleDependencies(): void;
   onRecheck?(): void;
+  /** *Add dependency* from the overlap warning (US-107 AC-3). */
+  onAddOverlapDependency?: AddOverlapDependency;
 }
 
 export function StoryCard({
@@ -58,6 +61,7 @@ export function StoryCard({
   onOpen,
   onToggleDependencies,
   onRecheck,
+  onAddOverlapDependency,
   startDisabledReason = null,
   onRecover,
   epicColour = null,
@@ -146,6 +150,11 @@ export function StoryCard({
       )}
       {(card.reworkedBy?.length ?? 0) > 0 && <p className="card-notice card-rework">Reworked by {card.reworkedBy!.join(', ')}</p>}
       {(card.reworks?.length ?? 0) > 0 && <p className="card-notice card-rework">Reworks {card.reworks!.join(', ')}</p>}
+      <OverlapWarning
+        storyId={card.storyId}
+        overlaps={card.overlaps ?? []}
+        {...(onAddOverlapDependency ? { onAddDependency: onAddOverlapDependency } : {})}
+      />
       {card.impact && (
         <p className="card-notice card-impact" title={`Changed: ${card.impact.sourceRef}`}>
           <StatusBadge status="impacted" label="Potentially impacted" /> <span>{card.impact.reason}</span>

@@ -218,4 +218,25 @@
     padding: 0;
     border: none;
   }
+
+  /* Artifact history (US-106) */
+  .artifact-history {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .artifact-revisions {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .artifact-revisions .checkbox-label {
+    gap: var(--space-2);
+  }
 }

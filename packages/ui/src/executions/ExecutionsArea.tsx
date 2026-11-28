@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Executions: run list, live streams (tile up to three), cancel, context, result and trace per run (US-054, UC-019, UF-05,
 // US-034).
+import { formatModel, formatUsage } from './usage-format.js';
 import { EmptyState, PageHeader, Skeleton, StatusBadge } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -9,6 +10,10 @@ import { RunLog } from './RunLog.js';
 import { TracePanel } from '../specs/TracePanel.js';
 
 export type RunRow = QueryOutput<'runs.overview'>[number];
+
+type KindFilter = 'all' | 'implementation' | 'specification' | 'chat';
+const kindGroup = (kind: string): Exclude<KindFilter, 'all'> =>
+  kind === 'implement' || kind === 'correct' ? 'implementation' : kind === 'chat' ? 'chat' : 'specification';
 
 const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval']);
 const MAX_TILES = 3;
@@ -53,6 +58,17 @@ export interface ExecutionsAreaProps {
 export function ExecutionsArea({ session, projectId, now = Date.now, onOpenArtifact }: ExecutionsAreaProps) {
   const [rows, setRows] = useState<RunRow[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [runtime, setRuntime] = useState<string | null>(null);
+  useEffect(() => {
+    void session
+      .client()
+      .query('usage.summary', { projectId, since: null })
+      .then(
+        (u) => setRuntime(u.runtime),
+        () => setRuntime(null),
+      );
+  }, [session, projectId]);
   const [tile, setTile] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [clock, setClock] = useState(now());
@@ -92,6 +108,17 @@ export function ExecutionsArea({ session, projectId, now = Date.now, onOpenArtif
   };
 
   const shown = selected.map((id) => rows.find((r) => r.runId === id)).filter((r): r is RunRow => r !== undefined);
+  // US-109 AC-3: usage per run and the total of the runs shown.
+  const visible = rows.filter((r) => kindFilter === 'all' || kindGroup(r.kind) === kindFilter);
+  const reported = visible.flatMap((r) => (r.usage ? [r.usage] : []));
+  const total =
+    reported.length === 0
+      ? null
+      : {
+          costUsd: Math.round(reported.reduce((n, u) => n + (u.costUsd ?? 0), 0) * 1e6) / 1e6,
+          inputTokens: reported.reduce((n, u) => n + (u.inputTokens ?? 0), 0),
+          outputTokens: reported.reduce((n, u) => n + (u.outputTokens ?? 0), 0),
+        };
 
   return (
     <div className="executions-area">
@@ -109,6 +136,23 @@ export function ExecutionsArea({ session, projectId, now = Date.now, onOpenArtif
         />{' '}
         Tile (up to {MAX_TILES} streams)
       </label>
+      {rows.length > 0 && (
+        <div className="run-filter">
+          <label>
+            Show{' '}
+            <select className="select" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as KindFilter)}>
+              <option value="all">All runs</option>
+              <option value="implementation">Implementation runs</option>
+              <option value="specification">Specification runs</option>
+              <option value="chat">Chat runs</option>
+            </select>
+          </label>
+          <span aria-label="Usage total">
+            Total: {formatUsage(total)}
+            {runtime && <span className="hint"> — as reported by {runtime}</span>}
+          </span>
+        </div>
+      )}
       {rows.length === 0 ? (
         <EmptyState title="No runs yet" description="Move a story to In Progress to start one." />
       ) : (
@@ -120,11 +164,13 @@ export function ExecutionsArea({ session, projectId, now = Date.now, onOpenArtif
               <th scope="col">Elapsed</th>
               <th scope="col">Files touched</th>
               <th scope="col">Pending prompts</th>
+              <th scope="col">Model</th>
+              <th scope="col">Usage</th>
               <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {visible.map((row) => {
               const active = ACTIVE.has(row.status);
               const key = row.runId ?? `queued-${row.storyId}`;
               return (
@@ -144,6 +190,8 @@ export function ExecutionsArea({ session, projectId, now = Date.now, onOpenArtif
                   <td>{elapsed(row, clock)}</td>
                   <td>{row.touchedFiles}</td>
                   <td>{row.pendingPrompts > 0 ? <strong>{row.pendingPrompts}</strong> : 0}</td>
+                  <td>{formatModel(row.model, row.provider)}</td>
+                  <td>{formatUsage(row.usage)}</td>
                   <td>
                     {active && row.runId && (
                       <button

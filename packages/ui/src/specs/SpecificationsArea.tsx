@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Specifications area: artifacts by type, the split-view editor for the selected one (US-025) and AI generation (US-027).
+import { ReviewDecisionsButton } from '../decisions/ReviewDecisionsButton.js';
 import { useBaselines } from './use-baselines.js';
 import { Callout, PageHeader } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
@@ -88,7 +89,11 @@ export function SpecificationsArea({
 
   return (
     <div className="specifications">
-      <PageHeader title="Specifications" description="Requirements, design and user stories derived from the intent." />
+      <PageHeader
+        title="Specifications"
+        description="Requirements, design and user stories derived from the intent."
+        actions={<ReviewDecisionsButton session={session} projectId={projectId} onApplied={() => void loadList()} />}
+      />
       {error && <p role="alert">{error}</p>}
       {linkIssues.length > 0 && (
         <Callout tone="warning" role="region" label="Link issues" title="Link issues">
@@ -137,6 +142,10 @@ export function SpecificationsArea({
             initial={doc}
             baselines={baselines.tags}
             onCompare={baselines.compare(doc.path)}
+            history={{
+              list: () => session.client().query('artifact.history', { projectId, path: doc.path }),
+              compare: (before, after) => session.client().query('artifact.compare', { projectId, path: doc.path, before, after }),
+            }}
             focusLine={focus}
             openFindings={openFindings}
             onContentChange={setContent}

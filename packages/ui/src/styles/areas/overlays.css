@@ -50,4 +50,58 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
+
+  /* Decision review (US-111/US-112) */
+  .decision-review {
+    width: min(48rem, calc(100vw - 2 * var(--space-5)));
+  }
+
+  .decision-progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .decision-progress progress {
+    flex: 1;
+    accent-color: var(--success);
+  }
+
+  .decision-item,
+  .decision-summary {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .decision-context {
+    white-space: pre-wrap;
+    color: var(--text-muted);
+  }
+
+  .decision-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    border: none;
+    padding: 0;
+  }
+
+  .decision-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .decision-option-selected {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  .decisions-entry:empty {
+    display: none;
+  }
 }

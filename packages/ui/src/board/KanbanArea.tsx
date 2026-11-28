@@ -8,6 +8,7 @@ import { DependencyGraph } from './DependencyGraph.js';
 import { KanbanBoard, type BoardData } from './KanbanBoard.js';
 import { PlanView } from './PlanView.js';
 import { StartStoriesDialog, type StartPreview } from './StartStoriesDialog.js';
+import { EpicReviewDialog } from './EpicReviewDialog.js';
 import { ReviewPanel } from '../review/ReviewPanel.js';
 import { RejectedBranches } from '../review/RejectedBranches.js';
 import { RunRecoveryDialog } from './RunRecoveryDialog.js';
@@ -22,6 +23,9 @@ export interface KanbanAreaProps {
   aiDisabledReason?: string | null;
   /** Board filtered to this epic (from the dashboard, US-061). */
   initialEpicFilter?: string | null;
+  /** Epic review opened from the pending decisions (US-104). */
+  initialReviewEpic?: string | null;
+  onReviewEpicClosed?(): void;
   /** Opens an artifact from the trace of a story (US-034). */
   onOpenArtifact?(path: string): void;
   /** Changes when the shell state is re-read (runs, decisions, transitions): the board is re-read too. */
@@ -34,6 +38,8 @@ export function KanbanArea({
   onChanged,
   aiDisabledReason = null,
   initialEpicFilter = null,
+  initialReviewEpic = null,
+  onReviewEpicClosed,
   onOpenArtifact,
   refreshKey,
 }: KanbanAreaProps) {
@@ -42,6 +48,11 @@ export function KanbanArea({
   /** US-102: the *Start epic* confirmation. */
   const [starting, setStarting] = useState<{ epicId: string; preview: StartPreview } | null>(null);
   const [startNotice, setStartNotice] = useState<string | null>(null);
+  /** US-104: the epic under review. */
+  const [reviewing, setReviewing] = useState<string | null>(initialReviewEpic);
+  useEffect(() => {
+    if (initialReviewEpic) setReviewing(initialReviewEpic);
+  }, [initialReviewEpic]);
   /** US-039: board by epic (default when epics exist) or flat. */
   const [layout, setLayout] = useState<'epic' | 'flat' | null>(null);
   const [error, setError] = useState<string | undefined>();
@@ -131,6 +142,7 @@ export function KanbanArea({
           }
           aiDisabledReason={aiDisabledReason}
           onRecover={setRecovering}
+          onReviewEpic={setReviewing}
           onStartEpic={(epicId) =>
             void session
               .client()
@@ -178,6 +190,18 @@ export function KanbanArea({
           onRemoveDependency={(from, d) =>
             change(() => session.client().command('stories.removeDependency', { projectId, from, to: d.to, type: d.type }))
           }
+        />
+      )}
+      {reviewing && (
+        <EpicReviewDialog
+          session={session}
+          projectId={projectId}
+          epicId={reviewing}
+          onClose={() => {
+            setReviewing(null);
+            onReviewEpicClosed?.();
+          }}
+          onChanged={() => void load().then(onChanged)}
         />
       )}
       {starting && (

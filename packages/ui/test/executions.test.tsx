@@ -65,7 +65,7 @@ describe('US-054 AC-1: run list', () => {
       within(rows[0]!)
         .getAllByRole('cell')
         .map((c) => c.textContent),
-    ).toEqual(['US-001 — Login', 'Running', '5:30', '3', '2', 'Cancel US-001']);
+    ).toEqual(['US-001 — Login', 'Running', '5:30', '3', '2', 'n/a', 'n/a', 'Cancel US-001']);
     expect(within(rows[2]!).getAllByRole('cell')[1]!.textContent).toBe('Queued');
     expect(within(rows[2]!).getAllByRole('cell')[2]!.textContent).toBe('—');
     expect(within(rows[3]!).getAllByRole('cell')[2]!.textContent).toBe('1:05');

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Artifact split view: CodeMirror editor and rendered preview; atomic save with conflict handling (US-025, US-021);
-// *Compare with baseline…* (US-096 AC-3).
+// *Compare with baseline…* (US-096 AC-3); *History* with revision compare (US-106).
 import { StatusBadge } from '../components/index.js';
 import { useEffect, useState } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { ConflictDialog } from '../documents/ConflictDialog.js';
 import { DiffView } from '../review/DiffView.js';
+import { ArtifactHistory, type ArtifactHistoryProps } from './ArtifactHistory.js';
 import { MarkdownEditor } from './MarkdownEditor.js';
 import { MarkdownPreview } from './MarkdownPreview.js';
 import { useSpecLayout } from './spec-layout-context.js';
@@ -30,6 +31,8 @@ export interface ArtifactEditorProps {
   baselines?: readonly string[];
   /** The file at a baseline (null = it did not exist there). */
   onCompare?(tag: string): Promise<{ before: string | null; after: string | null }>;
+  /** Revisions of the artifact and their content (US-106); *History* is shown when given. */
+  history?: Pick<ArtifactHistoryProps, 'list' | 'compare'>;
 }
 
 export function ArtifactEditor({
@@ -43,7 +46,9 @@ export function ArtifactEditor({
   onContentChange,
   baselines = [],
   onCompare,
+  history,
 }: ArtifactEditorProps) {
+  const [showHistory, setShowHistory] = useState(false);
   const [compared, setCompared] = useState<{ tag: string; before: string } | null>(null);
   const layout = useSpecLayout();
   const [content, setContentState] = useState(initial.content);
@@ -112,6 +117,11 @@ export function ArtifactEditor({
           Save
         </button>
         <span aria-live="polite">{dirty ? 'Unsaved changes' : status === 'saved' ? 'Saved' : ''}</span>
+        {history && (
+          <button className="btn btn-secondary" type="button" aria-pressed={showHistory} onClick={() => setShowHistory(!showHistory)}>
+            History
+          </button>
+        )}
         {onCompare && baselines.length > 0 && (
           <select
             className="select"
@@ -147,6 +157,15 @@ export function ArtifactEditor({
           </div>
           <DiffView before={compared.before} after={content} mode="unified" label={`${path} since ${compared.tag}`} />
         </section>
+      )}
+      {history && showHistory && (
+        <ArtifactHistory
+          path={path}
+          refreshKey={base.hash}
+          list={history.list}
+          compare={history.compare}
+          onClose={() => setShowHistory(false)}
+        />
       )}
       {error && <p role="alert">{error}</p>}
       <div className="split">

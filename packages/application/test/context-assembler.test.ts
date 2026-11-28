@@ -160,3 +160,19 @@ describe('US-092 AC-3: the context of a rework story includes the original story
     expect(assembleContext(input()).prompt).not.toContain('Reworked Done stories');
   });
 });
+
+describe('US-107 AC-2: overlaps in the context of correction rounds (FR-045, FR-070)', () => {
+  it('names the other stories changing the same files', () => {
+    const { prompt } = assembleContext(
+      input({
+        startKind: 'correct',
+        feedback: 'Fix the timeout.',
+        overlaps: [{ storyId: 'US-004', title: 'Session timeout', files: ['src/auth/session.ts'] }],
+      }),
+    );
+    expect(prompt).toContain(
+      '## Overlapping changes\nThese stories change the same files on their own branches; keep your changes compatible:\n- US-004 Session timeout: src/auth/session.ts',
+    );
+    expect(assembleContext(input()).prompt).not.toContain('## Overlapping changes');
+  });
+});

@@ -210,3 +210,89 @@ describe('US-013 AC-2: services reject AI actions with CapabilityMissing', () =>
     expect(service.aiDisabledReason()).toMatch(/No agent runtime/);
   });
 });
+
+describe('US-110 AC-1: environment status', () => {
+  it('shows runtime (path, version, verified), provider without secret values, Git with capability and rules', async () => {
+    const { service } = setup({
+      runtimeRecord: () => ({ path: '/opt/claude', version: '2.2.0', verified: true, exists: true }),
+      globalRuleCount: () => 3,
+    });
+    await service.saveProvider({ kind: 'bedrock', region: 'eu-central-1', profile: 'dev' });
+    const env = await service.environment();
+    expect(env.runtime).toEqual({
+      status: 'ok',
+      path: '/opt/claude',
+      version: '2.2.0',
+      verified: true,
+      detail: 'Claude Code 2.2.0 at /opt/claude (verified)',
+    });
+    expect(env.provider).toEqual({
+      status: 'warning',
+      kind: 'bedrock',
+      label: 'Amazon Bedrock',
+      connection: 'untested',
+      settings: [
+        { name: 'CLAUDE_CODE_USE_BEDROCK', value: '1' },
+        { name: 'AWS_REGION', value: 'eu-central-1' },
+        { name: 'AWS_PROFILE', value: 'dev' },
+      ],
+      fields: { region: 'eu-central-1', profile: 'dev' },
+    });
+    expect(env.git).toEqual({ status: 'ok', version: '2.56.0', detail: 'Worktrees and in-memory integration merges (merge-tree).' });
+    expect(env.rules).toEqual({ count: 3 });
+  });
+
+  it('never returns secrets: an API key appears only as stored in the credential store', async () => {
+    const { service, record } = setup();
+    await service.saveProvider({ kind: 'anthropic_api_key', apiKey: 'sk-secret' });
+    record.providerOk = true;
+    const env = await service.environment();
+    expect(env.provider).toMatchObject({
+      status: 'ok',
+      connection: 'ok',
+      settings: [{ name: 'ANTHROPIC_API_KEY', value: null }],
+      fields: {},
+    });
+    expect(JSON.stringify(env)).not.toContain('sk-secret');
+  });
+
+  it('reports a missing, unverified or removed runtime, missing provider and old or missing Git', async () => {
+    const none = await setup({ runtime: async () => ({ found: false }), gitVersion: async () => null }).service.environment();
+    expect(none.runtime).toMatchObject({ status: 'missing', path: null, verified: false });
+    expect(none.provider).toMatchObject({ status: 'missing', kind: null, connection: null, settings: [] });
+    expect(none.git).toMatchObject({ status: 'missing', version: null });
+    const unverified = await setup({
+      runtimeRecord: () => ({ path: '/usr/bin/claude', version: '2.1.0', verified: false, exists: true }),
+    }).service.environment();
+    expect(unverified.runtime).toMatchObject({
+      status: 'warning',
+      verified: false,
+      detail: 'Claude Code 2.1.0 at /usr/bin/claude (not verified)',
+    });
+    const removed = await setup({
+      runtimeRecord: () => ({ path: '/opt/claude', version: '2.2.0', verified: true, exists: false }),
+    }).service.environment();
+    expect(removed.runtime).toMatchObject({
+      status: 'missing',
+      detail: 'Claude Code is no longer at /opt/claude. Install it again or verify another path.',
+    });
+    expect((await setup({ gitVersion: async () => '2.34.1' }).service.environment()).git).toMatchObject({
+      status: 'ok',
+      detail: expect.stringContaining('2.38'),
+    });
+    expect((await setup({ gitVersion: async () => '2.20.0' }).service.environment()).git).toMatchObject({ status: 'warning' });
+  });
+});
+
+describe('US-110 AC-3: changing the provider keeps the stored key', () => {
+  it('an empty key for the configured provider keeps the stored secret; another provider needs its key', async () => {
+    const { service, secrets } = setup();
+    await service.saveProvider({ kind: 'anthropic_api_key', apiKey: 'sk-1' });
+    expect(await service.saveProvider({ kind: 'anthropic_api_key', apiKey: '' })).toEqual({ ok: true });
+    expect(secrets.get('provider/ANTHROPIC_API_KEY')).toBe('sk-1');
+    expect(await service.saveProvider({ kind: 'foundry', resource: 'r', apiKey: '' })).toEqual({
+      ok: false,
+      errors: ['Enter the API key.'],
+    });
+  });
+});

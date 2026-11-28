@@ -88,6 +88,10 @@ export function IntentArea({ session, projectId, aiDisabledReason = null, onAddF
             initial={doc}
             baselines={baselines.tags}
             onCompare={baselines.compare(INTENT_PATH)}
+            history={{
+              list: () => session.client().query('artifact.history', { projectId, path: INTENT_PATH }),
+              compare: (before, after) => session.client().query('artifact.compare', { projectId, path: INTENT_PATH, before, after }),
+            }}
             approval={approval}
             focusLine={focus}
             openFindings={openFindings}

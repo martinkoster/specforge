@@ -19,6 +19,7 @@ export type MockStep =
   | { type: 'output'; text: string }
   | { type: 'tool'; toolName: string; input: Record<string, unknown> }
   | { type: 'usage'; usage: AgentUsage }
+  | { type: 'model'; provider: string | null; model: string | null }
   | { type: 'result'; text: string }
   | { type: 'fail'; reason: string }
   | { type: 'hang' }
@@ -145,6 +146,9 @@ export class MockAdapter implements AgentAdapter {
         switch (step.type) {
           case 'output':
             hooks.onEvent({ type: 'output', text: step.text });
+            break;
+          case 'model':
+            hooks.onEvent({ type: 'model', provider: step.provider, model: step.model });
             break;
           case 'usage':
             usage = step.usage;

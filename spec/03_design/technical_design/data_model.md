@@ -303,7 +303,7 @@ Indexes: `(project_id, board_status)`, `(project_id, epic_id, board_status)` —
 | review_decided_at | TEXT NULL | |
 | feature_id | TEXT NULL | from file (Release 2) |
 
-**epic_layout** (DB-only, survives "Rebuild index"): `project_id, epic_id` (PK), `lane_order REAL`, `colour TEXT` (auto-assigned). The epic review checklist and AI-check run are stored with the review decision (DB-only) when the epic review is implemented.
+**epic_layout** (DB-only, survives "Rebuild index"): `project_id, epic_id` (PK), `lane_order REAL`, `colour TEXT` (auto-assigned). **epic_review_state** (DB-only, Release 2, US-104/US-105): `project_id, epic_id` (PK), `checklist TEXT` (JSON: ticked epic acceptance criteria IDs), `ai_check TEXT NULL` (JSON: run ID, status, per-criterion covered/gap with explanation and pre-filled follow-up story) — kept with the review decision; the outcome itself is in the epic file.
 
 View `v_epic_status` computes derived status and progress from `story` (counts per board_status, size-weighted, merged flags). Index on `story(project_id, epic_id, board_status)` — lane rendering and epic progress.
 
@@ -397,7 +397,7 @@ Index: `(decision) WHERE decision IS NULL` (partial) — pending prompts; `(run_
 | reported_files | TEXT (JSON) | |
 | computed_files | TEXT (JSON) | `[{path, change: A/M/D, additions, deletions}]` |
 | open_issues | TEXT (JSON) | |
-| usage | TEXT (JSON) | cost/tokens if reported |
+| usage | TEXT (JSON) | cost/tokens if reported (not filled: usage is read from the run's latest `usage` event, US-109) |
 | raw_result | TEXT | original structured payload |
 
 **review_decision**
@@ -475,8 +475,10 @@ Index: `(project_id, artifact_path, state)` — badges and pending decisions.
 | type | TEXT | question / assumption / adr / recommendation |
 | source_ref | TEXT | artifact path#anchor or recommendation id |
 | context | TEXT | |
-| options | TEXT (JSON) | `[{label, description, recommended}]` |
-| state | TEXT | open / decided / deferred |
+| title | TEXT | question / assumption text, ADR heading or recommendation text |
+| options | TEXT (JSON) | `[{label, description, recommended}]` (defaults for ADRs, assumptions and recommendations; proposed by a `decision_options` run otherwise) |
+| options_run_id | TEXT NULL | the `decision_options` run |
+| state | TEXT | open / decided / deferred / applied |
 | decision | TEXT (JSON) | |
 | decided_at | TEXT | |
 Index: `(project_id, state)`.
@@ -542,7 +544,7 @@ Row deleted when the user clears the flag; flags of IDs that no longer exist are
 | summary | TEXT | |
 Index: `(project_id, ts DESC)`.
 
-Usage (FR-090) is stored in `run_result.usage` (JSON: input/output/cache tokens, cost_usd, reported_by); view `v_usage_by_phase` maps run kind / story to phase.
+Usage (FR-090) is what the agent runtime reports as `usage` run events (input/output tokens, cost in USD); the latest one per run is the run's usage, and the run's `model` event carries provider and model (FR-057). The phase of a run (intent, requirements, design, stories, implementation, chat) follows from its kind, story and trigger (target folder) — computed by the domain function `runPhase` instead of a SQL view `v_usage_by_phase` (US-109).
 
 ### 2.5 Feature evolution (Release 2)
 
@@ -693,7 +695,7 @@ app_setup (1 row) · permission_rule (global | project) ──n project_rule_ove
 | QualityFinding | quality_finding | DB |
 | DecisionItem | decision_item (decisions written back to WS) | DB / WS |
 | ChatThread, ChatChange | chat_thread, chat_message, chat_change | DB |
-| UsageRecord | run_result.usage, `v_usage_by_phase` | DB |
+| UsageRecord | `usage` / `model` run events, `runPhase` (domain) | DB |
 | FeatureIntent | feature_intent (+ FI file), feature_wizard (draft before save) | WS (DB = index); wizard draft DB |
 | ArtifactElement.impactFlag | impact_flag | DB (workflow state, ADR-025) |
 | ImpactItem, InFlightDecision | impact_item, in_flight_decision | DB |
@@ -705,4 +707,4 @@ app_setup (1 row) · permission_rule (global | project) ──n project_rule_ove
 
 No predecessor system — no data migration. Schema evolution via numbered SQL migrations run at startup inside a transaction; the workspace index tables can be dropped and rebuilt at any time (`Rebuild index` command). Front-matter carries `specforge: <schemaVersion>`; older files are upgraded lazily on write.
 
-**Release 2 migrations** (R1 databases upgrade in place): add `project.spec_root` (default `spec`; `project.yaml` without `specRoot` means `spec`); drop the index columns `element.impact_flag` / `impact_source` (R1 never set them persistently — flags start empty) and add `element.content_hash`; create `impact_flag`, `feature_wizard`, `chat_change`, `chat_message.baseline_ref`, `impact_item`, `change_set`, `change_item`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `artifact_revision` and the index tables `feature_intent` / `idea`; add `feature_id` / `reworks` to the index tables (filled by the next indexing). Workflow-state tables (`impact_flag`, `feature_wizard`, `impact_item`, `change_*`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`) are never touched by *Rebuild index*.
+**Release 2 migrations** (R1 databases upgrade in place): add `project.spec_root` (default `spec`; `project.yaml` without `specRoot` means `spec`); drop the index columns `element.impact_flag` / `impact_source` (R1 never set them persistently — flags start empty) and add `element.content_hash`; create `impact_flag`, `feature_wizard`, `chat_change`, `chat_message.baseline_ref`, `impact_item`, `change_set`, `change_item`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `epic_review_state`, `artifact_revision`, `decision_item` and the index tables `feature_intent` / `idea`; add `feature_id` / `reworks` to the index tables (filled by the next indexing). Workflow-state tables (`impact_flag`, `feature_wizard`, `impact_item`, `change_*`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `epic_review_state`, `artifact_revision`, `decision_item`) are never touched by *Rebuild index*.

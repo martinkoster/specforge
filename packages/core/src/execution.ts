@@ -227,6 +227,10 @@ export class ContextPromptBuilder implements RunPromptBuilder {
       concurrent: this.store
         .activeStories(projectId, storyId)
         .map((id) => ({ id, title: stories.get(id)?.title ?? id, touchedFiles: this.store.touchedFiles(projectId, id) })),
+      // US-107 AC-2: correction rounds learn which other stories change the same files.
+      ...(request.startKind === 'correct'
+        ? { overlaps: this.store.overlaps(projectId, storyId).map((o) => ({ ...o, title: stories.get(o.storyId)?.title ?? o.storyId })) }
+        : {}),
       budget: this.budget,
     });
     this.store.setContextDigest(request.runId, [assembled.prompt, '', '--- System prompt appendix ---', assembled.systemAppend].join('\n'));

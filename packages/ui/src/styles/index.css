@@ -16,6 +16,7 @@
 @import './components/gallery.css';
 @import './areas/shell.css';
 @import './areas/start.css';
+@import './areas/projects.css';
 @import './areas/overlays.css';
 @import './areas/dashboard.css';
 @import './areas/kanban.css';

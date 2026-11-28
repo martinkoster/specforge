@@ -2,6 +2,8 @@
 // Project dashboard (US-061, UC-034, UF-12): phase stepper, next step with action, story statistics and progress,
 // runs, pending decisions, recent activity, artifacts per phase, epics and the Kanban link; ＋ Add feature and the
 // feature wizard drafts (US-082, UF-12).
+import { ReviewDecisionsButton } from '../decisions/ReviewDecisionsButton.js';
+import { UsageWidget } from './UsageWidget.js';
 import { ArrowRightCircle } from 'lucide-react';
 import { IdeaInbox } from '../features/IdeaInbox.js';
 import { SpecHistory } from '../features/SpecHistory.js';
@@ -269,6 +271,9 @@ export function DashboardArea({
           </button>
         </section>
       )}
+      <div className="decisions-entry">
+        <ReviewDecisionsButton session={session} projectId={projectId} refreshKey={data} />
+      </div>
       <div className="dashboard-grid">
         {!data && !error && <Skeleton label="Loading the dashboard" lines={5} />}
         {data && (
@@ -328,6 +333,7 @@ export function DashboardArea({
                 {plural(data.pendingDecisions, 'pending decision')}
               </button>
             </section>
+            <UsageWidget session={session} projectId={projectId} refreshKey={data} />
             <section aria-label="Recent activity" className="dashboard-widget">
               <header className="widget-header">
                 <h2>Recent activity</h2>

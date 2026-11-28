@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-013 integration: capabilities over IPC, AI actions gated, active runs unaffected by capability loss.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
@@ -142,5 +142,61 @@ describe('US-045: the Claude Code adapter in the core', () => {
 
     const second = await start();
     expect(await second.client.query('capabilities.get', {})).toMatchObject({ agentAvailable: true, aiAvailable: true, missing: null });
+  });
+});
+
+describe('US-110 AC-1/AC-2/AC-4: environment status (FR-075)', () => {
+  it('after Claude Code is removed the status shows the runtime as missing and the health check switches to limited mode', async () => {
+    const appDataDir = mkdtempSync(join(tmpdir(), 'sf-env-'));
+    const executable = join(mkdtempSync(join(tmpdir(), 'sf-env-bin-')), 'claude');
+    writeFileSync(executable, '');
+    const db = openDatabase({ dir: appDataDir });
+    new AgentRuntimeRepository(db.sqlite).save({
+      adapterType: 'claude-code',
+      executablePath: executable,
+      detectedVersion: '2.2.0',
+      verified: true,
+    });
+    db.close();
+    const core = await createCore({
+      appDataDir,
+      platform: process.platform,
+      pid: process.pid,
+      testMode: false,
+      exit: () => undefined,
+      watch: false,
+      claudeCode: true,
+      secrets: (() => {
+        const m = new Map<string, string>();
+        return {
+          set: async (k: string, v: string) => void m.set(k, v),
+          get: async (k: string) => m.get(k),
+          delete: async (k: string) => void m.delete(k),
+        };
+      })(),
+    });
+    open.push(core);
+    const { port1, port2 } = new MessageChannel();
+    serveContract(wrap(port2), core.handlers);
+    const client = await connectClient(wrap(port1));
+    await client.command('setup.saveProvider', { provider: { kind: 'anthropic_api_key', apiKey: 'sk-never-shown' } });
+    expect(await client.command('capabilities.refresh', {})).toMatchObject({ aiAvailable: true });
+
+    const env = await client.query('setup.environment', {});
+    expect(env.runtime).toMatchObject({ status: 'ok', path: executable, version: '2.2.0', verified: true });
+    expect(env.provider).toMatchObject({
+      kind: 'anthropic_api_key',
+      label: 'Anthropic API key',
+      settings: [{ name: 'ANTHROPIC_API_KEY', value: null }],
+    });
+    expect(JSON.stringify(env)).not.toContain('sk-never-shown');
+    expect(env.git.status).toBe('ok');
+
+    rmSync(executable);
+    expect((await client.query('setup.environment', {})).runtime).toMatchObject({ status: 'missing' });
+    expect(await client.command('capabilities.refresh', {})).toMatchObject({
+      aiAvailable: false,
+      missing: 'No agent runtime is available.',
+    });
   });
 });

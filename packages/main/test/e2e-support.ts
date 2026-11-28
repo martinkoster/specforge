@@ -87,7 +87,8 @@ export async function createProject(
  * open right after the answer and close the panel themselves (closePendingPanel).
  */
 export async function allowPending(page: Page, options: { close?: boolean } = {}): Promise<void> {
-  const counter = page.getByRole('button', { name: /pending decisions?$/ });
+  // The header counter (the dashboard's runs widget has a button with the same name).
+  const counter = page.locator('button.pending-decisions');
   await page.waitForFunction(
     () => /^[1-9]\d* pending decision/.test(document.querySelector('.pending-decisions')?.textContent ?? ''),
     undefined,

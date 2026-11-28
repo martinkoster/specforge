@@ -2,7 +2,7 @@
 
 _Last updated: 2026-11-19_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -47,6 +47,7 @@ Status values: `ready for development`, `in progress`, `blocked`, `done`.
 | [US-022](US-022-app-shell-navigation.md) | Application shell and primary navigation | S | done |
 | [US-023](US-023-commit-spec-changes.md) | Commit specification changes | S | done |
 | [US-024](US-024-merge-detection.md) | Detect branches merged by the user | S | done |
+| [US-115](US-115-projects-area.md) | Projects area with project overview | S | done |
 
 ### Specification phases
 
@@ -174,8 +175,8 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 | ID | Title | Size | Status |
 |----|-------|------|--------|
 | [US-086](US-086-potentially-impacted-flags.md) | Potentially impacted flags | M | done |
-| [US-106](US-106-artifact-history.md) | Artifact history and revision compare | M | ready for development |
-| [US-107](US-107-overlap-detection.md) | Overlap warnings between parallel runs | S | ready for development |
+| [US-106](US-106-artifact-history.md) | Artifact history and revision compare | M | done |
+| [US-107](US-107-overlap-detection.md) | Overlap warnings between parallel runs | S | done |
 
 ### Chat changes (Release 2)
 
@@ -193,29 +194,29 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 | [US-101](US-101-derived-epic-dependencies.md) | Derived epic dependencies | S | done |
 | [US-102](US-102-start-epic.md) | Start an epic | S | done |
 | [US-103](US-103-implementation-plan-view.md) | Implementation plan view | M | done |
-| [US-104](US-104-epic-review.md) | Epic review | M | ready for development |
-| [US-105](US-105-epic-ai-completeness-check.md) | AI completeness check in the epic review | S | ready for development |
+| [US-104](US-104-epic-review.md) | Epic review | M | done |
+| [US-105](US-105-epic-ai-completeness-check.md) | AI completeness check in the epic review | S | done |
 
 ### Transparency & environment (Release 2)
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-108](US-108-execution-boundaries.md) | Show execution boundaries and model per run | S | ready for development |
-| [US-109](US-109-usage-cost-overview.md) | Usage and cost overview | M | ready for development |
-| [US-110](US-110-environment-status.md) | Environment status and re-run setup | S | ready for development |
+| [US-108](US-108-execution-boundaries.md) | Show execution boundaries and model per run | S | done |
+| [US-109](US-109-usage-cost-overview.md) | Usage and cost overview | M | done |
+| [US-110](US-110-environment-status.md) | Environment status and re-run setup | S | done |
 
 ### Decision review (Release 2)
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-111](US-111-decision-items.md) | Collect open decision items | M | ready for development |
-| [US-112](US-112-decision-review-walkthrough.md) | Decision review walkthrough and write-back | M | ready for development |
+| [US-111](US-111-decision-items.md) | Collect open decision items | M | done |
+| [US-112](US-112-decision-review-walkthrough.md) | Decision review walkthrough and write-back | M | done |
 
 ### Specification phases (Release 2)
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-113](US-113-test-concepts.md) | Generate test concepts | M | ready for development |
+| [US-113](US-113-test-concepts.md) | Generate test concepts | M | done |
 
 ### Quality & release readiness (Release 2)
 
@@ -329,6 +330,7 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 | US-112 Decision review walkthrough and write-back | US-111 |
 | US-113 Generate test concepts | US-078 |
 | US-114 Release 2 end-to-end scenarios and capture-effort checks | US-080, US-094, US-099, US-095 |
+| US-115 Projects area with project overview | US-017, US-022 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 

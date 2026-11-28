@@ -74,6 +74,25 @@ const story = (id: string, title: string, extra = '') =>
   `---\nkind: story\nid: ${id}\ntitle: ${title}\nstatus: backlog\napproval: draft\nsize: S\nepic: EP-001\nrequirements: [FR-001]\n${extra}---\n## Description\nAs a user I want ${title.toLowerCase()}.\n## Acceptance criteria\n- [ ] ${title} works.\n`;
 
 /** The scripted behaviour per run kind and target. */
+const TEST_CONCEPTS = [
+  '---',
+  'kind: test_concepts',
+  'approval: draft',
+  '---',
+  '# Test concepts: accounts',
+  '',
+  '### TC-001: Log in with valid credentials',
+  '**Covers**: FR-001, US-001',
+  '**Steps**: Enter a valid e-mail and password, submit.',
+  '**Expected**: The user is signed in.',
+  '',
+  '### TC-002: Reject a wrong password',
+  '**Covers**: FR-001',
+  '**Steps**: Enter a wrong password.',
+  '**Expected**: An error message; the user stays signed out.',
+  '',
+].join('\n');
+
 export function testAgentScript(request: RunRequest): MockStep[] {
   const { prompt } = request;
   // US-089: delta generation — a new element with the next free ID, a modified and a deprecated element (Edit), and in
@@ -170,6 +189,9 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     if (target.endsWith('/02_requirements'))
       return [write(`${target}/functional_requirements.md`, REQUIREMENTS), { type: 'result', text: 'Requirements written.' }];
     if (target.endsWith('/03_design')) return [write(`${target}/design.md`, DESIGN), { type: 'result', text: 'Design written.' }];
+    // US-113 (FR-011): test scenarios referencing a requirement and a story.
+    if (target.endsWith('/05_test_concepts'))
+      return [write(`${target}/accounts.md`, TEST_CONCEPTS), { type: 'result', text: 'Test concepts written.' }];
     if (target.endsWith('/04_user_stories/epics'))
       return [write(`${target}/EP-001-accounts.md`, EPIC), { type: 'result', text: 'Epics written.' }];
     if (target.endsWith('/04_user_stories')) {
@@ -264,7 +286,29 @@ export function testAgentScript(request: RunRequest): MockStep[] {
   if (request.kind === 'clarify') {
     return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ done: true, items: [] })}\n\`\`\`\n` }];
   }
+  // US-105 (FR-100): the epic completeness check reports a criterion about the password reset email as a gap.
+  if (request.kind === 'quality_check' && prompt.startsWith('Epic completeness check')) {
+    const criteria = [...prompt.matchAll(/^- ((?:EAC|AC)-\d+): (.*)$/gm)].map(([, id, text]) =>
+      /password reset email/i.test(text!)
+        ? {
+            id,
+            covered: false,
+            explanation: 'Password reset email not covered',
+            followUp: { title: 'Send the password reset email', description: 'No story sends the password reset email.' },
+          }
+        : { id, covered: true, explanation: 'Covered by the changes.' },
+    );
+    return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ criteria })}\n\`\`\`\n` }];
+  }
   if (request.kind === 'quality_check') return [{ type: 'result', text: '```specforge-result\n{"findings":[]}\n```\n' }];
+  // US-111 AC-3: two options for an open question, the second recommended.
+  if (request.kind === 'decision_options') {
+    const options = [
+      { label: 'Plain text', description: 'Simple to store and render.', recommended: false },
+      { label: 'Markdown', description: 'Rich formatting, sanitised on rendering.', recommended: true },
+    ];
+    return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ options })}\n\`\`\`\n` }];
+  }
   // US-097/US-098 (FR-091): a chat request to fix a typo edits README.md and runs a build through the permission relay
   // (the mock does not execute shell commands; tests write the command's output while the request is pending).
   if (request.kind === 'chat' && /\btypo\b/i.test(prompt))
@@ -296,6 +340,11 @@ export function testAgentScript(request: RunRequest): MockStep[] {
       { type: 'output', text: `Implementing ${id}…` },
       write(`src/${id.toLowerCase()}.ts`, `export const ${id.replace('-', '_')} = true;\n`),
     ];
+    // US-109 (FR-090): a title naming a cost ("costs $0.42") makes the run report that usage.
+    const cost = /costs \$(\d+(?:\.\d+)?)/.exec(prompt)?.[1];
+    if (cost) steps.push({ type: 'usage', usage: { costUsd: Number(cost), inputTokens: 1000, outputTokens: 100 } });
+    // US-107 (FR-070): stories about the session all edit the same file, so parallel runs overlap.
+    if (/\bsession\b/i.test(title)) steps.push(write('src/auth/session.ts', `export const session = '${id}';\n`));
     if (/\bhang\b/i.test(title)) return [...steps, { type: 'hang' }];
     // US-078: a probe story also tries to write below `docs/spec` (denied where that is the specification root) and
     // into a top-level `spec/` folder (allowed there, e.g. RSpec tests).
@@ -313,6 +362,9 @@ export function testAgentScript(request: RunRequest): MockStep[] {
   return [{ type: 'result', text: 'PONG' }];
 }
 
+/** The scripted agent reports its provider and model like a real runtime (US-108). */
+const MODEL_STEP: MockStep = { type: 'model', provider: 'Scripted test agent', model: 'test-model' };
+
 export function createTestAgent(): MockAdapter {
-  return new MockAdapter({ script: testAgentScript });
+  return new MockAdapter({ script: (request) => [MODEL_STEP, ...testAgentScript(request)] });
 }

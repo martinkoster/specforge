@@ -392,6 +392,66 @@ describe('US-018/US-019: project flows in the renderer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close project' }));
     expect(await screen.findByRole('button', { name: 'Create new project' })).toBeInTheDocument();
   });
+
+  it('US-115: the Projects area lists all projects while one is open; rename and switch go to the core', async () => {
+    const core = projectCore();
+    core.open(opened());
+    let rows = [
+      {
+        id: 'p9',
+        name: 'Task Manager',
+        path: 'C:\\work\\task-manager',
+        vcsMode: 'git' as const,
+        lastOpenedAt: null,
+        phaseLabel: 'Intent · not started',
+        missing: false,
+        activeRuns: 1,
+        pendingDecisions: 2,
+      },
+      {
+        id: 'p7',
+        name: 'Billing',
+        path: 'C:\\work\\billing',
+        vcsMode: 'none' as const,
+        lastOpenedAt: null,
+        phaseLabel: null,
+        missing: false,
+        activeRuns: 0,
+        pendingDecisions: 0,
+      },
+    ];
+    const switched: string[] = [];
+    const session = await connect({
+      ...core.handlers,
+      'projects.overview': async () => rows,
+      'projects.rename': async ({ projectId, name }) => {
+        rows = rows.map((r) => (r.id === projectId ? { ...r, name } : r));
+        return {};
+      },
+      'projects.openById': async ({ projectId }) => {
+        switched.push(projectId);
+        return core.open({ ...opened(), id: projectId, name: 'Billing' });
+      },
+    });
+    render(<App session={session} testMode={false} pickFolder={async () => null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Projects' }));
+    const table = await screen.findByRole('table', { name: 'Registered projects' });
+    const current = within(table).getByRole('row', { name: /^Task Manager/ });
+    expect(within(current).getByLabelText('2 pending decisions')).toBeInTheDocument();
+    expect(within(current).getByRole('button', { name: 'Close Task Manager' })).toBeInTheDocument();
+
+    await userEvent.click(within(table).getByRole('button', { name: 'Actions for Billing' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Billing v2{Enter}');
+    expect(await screen.findByRole('row', { name: /^Billing v2/ })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to Billing v2' }));
+    expect(switched).toEqual(['p7']);
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+  });
 });
 
 describe('US-038: Kanban area', () => {

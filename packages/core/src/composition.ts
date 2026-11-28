@@ -13,6 +13,9 @@ import {
   ChatService,
   buildDashboard,
   EpicService,
+  EpicReviewService,
+  ArtifactHistoryService,
+  DecisionService,
   mustHaveRequirementIds,
   FeatureService,
   FeatureError,
@@ -62,7 +65,7 @@ import {
   type AgentAdapter,
   type SecretStore,
 } from '@specforge/application';
-import { ExecutionSpaceManager, GitClient, GitVcs, SpecBaselines, SpecCommits, WorkspaceTrees } from '@specforge/git';
+import { ExecutionSpaceManager, FileHistory, GitClient, GitVcs, SpecBaselines, SpecCommits, WorkspaceTrees } from '@specforge/git';
 import {
   DEFAULT_SPEC_ROOT,
   maintenanceMode,
@@ -70,6 +73,7 @@ import {
   orderQueue,
   phaseStepper,
   specLayout,
+  usageTotals,
   unapprovedInputs,
   type SpecPhase,
 } from '@specforge/domain';
@@ -81,6 +85,9 @@ import {
   FeatureEventRepository,
   BaselineRepository,
   ChatChangeRepository,
+  EpicReviewRepository,
+  ArtifactRevisionRepository,
+  DecisionItemRepository,
   ExecutionStore,
   FeatureWizardRepository,
   ImpactFlagRepository,
@@ -165,6 +172,9 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
+
+/** Display names of agent runtimes: usage is labelled "as reported by <runtime>" (US-109). */
+const RUNTIME_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', mock: 'the test agent' };
 
 export async function createCore(options: CoreOptions): Promise<Core> {
   const database = openDatabase({ dir: options.appDataDir });
@@ -257,6 +267,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ),
     impacts: (projectId) => new Map(impactFlags.list(projectId).map((f) => [f.elementId, { sourceRef: f.sourceRef, reason: f.reason }])),
     index,
+    // US-107: overlapping file changes of active or unmerged stories.
+    overlaps: (projectId) => execution.allOverlaps(projectId),
     files: (projectId) => workspaceFiles(projectId),
     reindex: (projectId, path) => reindexIn(projectId, path),
     now: () => new Date().toISOString(),
@@ -615,9 +627,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const rules = new PermissionRuleRepository(database.sqlite);
   const runtimes = new AgentRuntimeRepository(database.sqlite);
   // US-045: the verified Claude Code executable of the user (Settings → Agent runtime, US-010).
+  // FR-075: a verified executable that was removed afterwards counts as missing (limited mode).
   const claudeExecutable = (): string | undefined => {
     const runtime = runtimes.get('claude-code');
-    return runtime?.verifiedAt ? runtime.executablePath : undefined;
+    return runtime?.verifiedAt && existsSync(runtime.executablePath) ? runtime.executablePath : undefined;
   };
   const agentAdapter: AgentAdapter | undefined =
     options.agentAdapter ??
@@ -634,9 +647,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     secrets: options.secrets ?? NO_SECRET_STORAGE,
     runtime: async () => {
       const runtime = runtimes.get('claude-code');
-      return runtime?.verifiedAt
+      return runtime?.verifiedAt && existsSync(runtime.executablePath)
         ? { found: true, path: runtime.executablePath, version: runtime.detectedVersion ?? 'unknown' }
         : { found: false };
+    },
+    runtimeRecord: () => {
+      const runtime = runtimes.get('claude-code');
+      return runtime
+        ? {
+            path: runtime.executablePath,
+            version: runtime.detectedVersion ?? null,
+            verified: runtime.verifiedAt !== null,
+            exists: existsSync(runtime.executablePath),
+          }
+        : undefined;
     },
     gitVersion: async () => {
       try {
@@ -708,6 +732,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       permissions: broker.pending().filter((p) => p.projectId === projectId),
       storyOfRun: (runId) => execution.run(runId)?.storyId ?? null,
       recommendations: execution.openRecommendations(projectId),
+      epicsReady: epicReviews.awaitingReview(projectId),
     });
   const runEnv = async (projectId: string) => {
     const [provider, agent] = await Promise.all([setup.providerEnv(), settings.resolveEnvWithSecrets(projectId)]);
@@ -830,6 +855,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       // New stories reopen a Done epic (US-039 AC-4, FR-095).
       const added = review.files.filter((f) => f.change === 'A').flatMap((f) => index.storyByPath(review.projectId, f.path)?.storyId ?? []);
       if (added.length > 0) void epics.storiesAdded(review.projectId, added).catch(() => undefined);
+      // US-106 AC-2: accepted spec-run writes are local revisions in non-git mode.
+      for (const f of review.files.filter((x) => x.change !== 'D'))
+        void history.record(review.projectId, f.path, review.runId).catch(() => undefined);
     },
     onWritersChanged: (projectId) => void scheduler.post({ type: 'WorkspaceWriterChanged', projectId }).catch(() => undefined),
     onReviewReady: (review) => {
@@ -977,6 +1005,132 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     approve: (projectId, path) => approvals.approve(projectId, path),
     specRoot: specRootOf,
   });
+  // US-106: artifact history — git log + working state, or local revisions with blobs in the snapshot object store.
+  const fileHistory = new FileHistory();
+  const revisionRepository = new ArtifactRevisionRepository(database.sqlite);
+  const history = new ArtifactHistoryService({
+    mode: (projectId) => vcsModes.get(projectId) ?? 'git',
+    git: {
+      log: (projectId, path) => fileHistory.log(specFolder(projectId, '.'), path),
+      fileAt: (projectId, rev, path) => fileHistory.fileAt(specFolder(projectId, '.'), rev, path),
+    },
+    revisions: revisionRepository,
+    blobs: (projectId) => {
+      const store = new SnapshotStore(snapshotRoot(options.appDataDir, projectId));
+      return {
+        put: (content) => store.putObject(Buffer.from(content, 'utf8')),
+        get: (hash) => {
+          try {
+            return store.readObject(hash).toString('utf8');
+          } catch {
+            return undefined;
+          }
+        },
+      };
+    },
+    read: async (projectId, path) => (await workspaceFiles(projectId).read(path))?.content,
+    now: () => new Date().toISOString(),
+  });
+  // US-111/US-112: decision review — open items from intent, requirements and design plus open recommendations.
+  const decisionItems = new DecisionItemRepository(database.sqlite);
+  const decisions = new DecisionService({
+    store: decisionItems,
+    artifacts: async (projectId) => {
+      const layout = specLayout(specRootOf(projectId));
+      const files = workspaceFiles(projectId);
+      const result: { path: string; content: string }[] = [];
+      for (const a of index.artifacts(projectId)) {
+        const phase = layout.phaseOf(a.path);
+        if (phase !== 'intent' && phase !== 'requirements' && phase !== 'design') continue;
+        const file = await files.read(a.path);
+        if (file) result.push({ path: a.path, content: file.content });
+      }
+      return result;
+    },
+    recommendations: (projectId) => execution.openRecommendations(projectId).map((r) => ({ id: r.id, text: r.text })),
+    resolveRecommendation: (id, state) => execution.resolveRecommendation(id, state),
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    runs: {
+      createRun: (projectId, run) => execution.createRun(projectId, run),
+      setRunStatus: (runId, status, reason) => execution.setRunStatus(runId, status, reason),
+      markStarted: (runId, at) => execution.markStarted(runId, at),
+      setSessionId: (runId, sessionId) => execution.setSessionId(runId, sessionId),
+      appendEvents: (runId, events) => execution.appendEvents(runId, events),
+    },
+    adapter: agentAdapter,
+    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    newId: randomUUID,
+    now: () => new Date().toISOString(),
+    onChanged: (projectId) => {
+      if (closing) return;
+      emit?.('decisions.changed', { projectId });
+      projectChanged(projectId);
+    },
+  });
+  const decisionCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+    }
+  };
+  // US-104/US-105: epic review with checklist, follow-up stories and the AI completeness check.
+  const epicReviews = new EpicReviewService({
+    index: {
+      epics: (projectId) => index.epics(projectId),
+      stories: (projectId) => index.stories(projectId),
+      merged: (projectId, storyId) => index.mergedAt(projectId, storyId) !== null,
+    },
+    runs: {
+      runs: (projectId) => execution.runs(projectId),
+      result: (runId) => {
+        const r = execution.runResult(runId);
+        return r ? { summary: r.result?.summary ?? null, files: r.computedFiles } : undefined;
+      },
+      createRun: (projectId, run) => execution.createRun(projectId, run),
+      setRunStatus: (runId, status, reason) => execution.setRunStatus(runId, status, reason),
+      markStarted: (runId, at) => execution.markStarted(runId, at),
+      setSessionId: (runId, sessionId) => execution.setSessionId(runId, sessionId),
+      appendEvents: (runId, events) => execution.appendEvents(runId, events),
+    },
+    state: new EpicReviewRepository(database.sqlite),
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    storiesFolder: (projectId) => specLayout(specRootOf(projectId)).folders.stories,
+    adapter: agentAdapter,
+    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    now: () => new Date().toISOString(),
+    onChanged: (projectId, epicId) => {
+      if (closing) return;
+      emit?.('epicReview.changed', { projectId, epicId });
+      emit?.('pending.changed', { projectId });
+      projectChanged(projectId);
+    },
+  });
+  const epicReviewCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+    }
+  };
   const mustHaves = async (projectId: string) => {
     const files = workspaceFiles(projectId);
     const ids: string[] = [];
@@ -1073,11 +1227,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       failedRuns: stories.filter((s) => s.subState === 'failed' || s.subState === 'interrupted').map((s) => s.storyId),
       reviewStories: stories.filter((s) => s.status === 'review').map((s) => s.storyId),
       conflictStories: stories.filter((s) => s.subState === 'blocked_conflict').map((s) => s.storyId),
-      epicsAwaitingReview: [],
+      epicsAwaitingReview: epicReviews.awaitingReview(projectId).map((e) => e.epicId),
       decisionsInFlight: 0,
       phases: index.phaseInputs(projectId),
       generating,
-      openDecisions: 0,
+      openDecisions: decisionItems.list(projectId).filter((d) => d.state === 'open' || d.state === 'deferred').length,
       readyStories: stories.filter((s) => s.status === 'ready').length,
       freeSlots: Math.max(0, projectSettings.limit(projectId, vcsMode) - execution.activeImplementationRuns(projectId)),
       approvedUnmerged: index.unmergedDoneStories(projectId).length,
@@ -1152,6 +1306,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       index,
       folders,
       activeRuns: async (id) => execution.activeImplementationRuns(id) + execution.activeWorkspaceWriters(id),
+      pendingDecisions: async (id) => pendingCount(pendingOf(id)),
     }),
     'projects.create': (input) => opened(() => service.create(input)),
     'projects.adopt': (input) => opened(() => service.adopt(input)),
@@ -1169,8 +1324,25 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'artifact.approve': ({ projectId, path }) => mapped(() => approvals.approve(projectId, path)),
     'artifacts.generationCheck': async ({ projectId, target }) => approvals.check(projectId, target),
     'artifact.read': ({ projectId, path }) => mapped(() => artifacts.read(projectId, path)),
-    'artifact.save': ({ projectId, path, content, expectedHash }) => mapped(() => artifacts.save(projectId, path, content, expectedHash)),
+    // US-106: in non-git mode every save is a local revision (the content before the first save included).
+    'artifact.save': ({ projectId, path, content, expectedHash }) =>
+      mapped(async () => {
+        await history.beforeWrite(projectId, path);
+        const saved = await artifacts.save(projectId, path, content, expectedHash);
+        if (saved.ok) await history.record(projectId, path);
+        return saved;
+      }),
+    'artifact.history': ({ projectId, path }) => mapped(() => history.history(projectId, path)),
+    'artifact.compare': ({ projectId, path, before, after }) =>
+      mapped(async () => {
+        try {
+          return await history.compare(projectId, path, before, after);
+        } catch (e) {
+          throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+        }
+      }),
     'setup.state': () => setup.state(),
+    'setup.environment': () => setup.environment(),
     'setup.saveProvider': async ({ provider }) => rechecked(await setup.saveProvider(provider)),
     'setup.testConnection': async () => rechecked(await setup.testConnection()),
     'capabilities.get': async () => setup.capabilities() ?? setup.checkCapabilities(),
@@ -1292,7 +1464,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'delta.chooseEpic': ({ projectId, featureId, choice }) => deltaCall(() => deltas.chooseEpic(projectId, featureId, choice)),
     'delta.apply': async ({ changeSetId, decisions }) => {
       try {
-        return await deltas.apply(changeSetId, decisions ?? {});
+        const result = await deltas.apply(changeSetId, decisions ?? {});
+        // US-106 AC-2: applied delta writes are local revisions in non-git mode.
+        const projectId = new ChangeSetRepository(database.sqlite).set(changeSetId)?.projectId;
+        if ('applied' in result && projectId) for (const path of result.applied) await history.record(projectId, path);
+        return result;
       } catch (e) {
         if (e instanceof DeltaError) throw new IpcError('INVALID_REQUEST', e.message);
         throw e;
@@ -1568,6 +1744,25 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'delta.changeSet': async ({ projectId, featureId, phase }) => deltas.view(projectId, featureId, phase) ?? null,
     'ideas.list': async ({ projectId }) => ideas.list(projectId),
     'board.startEpicPreview': async ({ projectId, epicId }) => plans.epicPreview(projectId, epicId),
+    'decisions.list': ({ projectId }) => decisions.open(projectId),
+    'decisions.proposeOptions': ({ itemId }) => decisionCall(() => decisions.proposeOptions(itemId)),
+    'decisions.decide': ({ itemId, option, answer, defer }) =>
+      decisionCall(() =>
+        decisions.decide(itemId, {
+          ...(option !== undefined ? { option } : {}),
+          ...(answer !== undefined ? { answer } : {}),
+          ...(defer !== undefined ? { defer } : {}),
+        }),
+      ),
+    'decisions.preview': ({ projectId }) => decisions.preview(projectId),
+    'decisions.apply': ({ projectId }) => decisionCall(() => decisions.apply(projectId)),
+    'epicReview.get': ({ projectId, epicId }) => epicReviewCall(() => epicReviews.get(projectId, epicId)),
+    'epicReview.confirm': ({ projectId, epicId, checklist }) =>
+      epicReviewCall(async () => (await epicReviews.confirm(projectId, epicId, checklist), {})),
+    'epicReview.skip': ({ projectId, epicId }) => epicReviewCall(async () => (await epicReviews.skip(projectId, epicId), {})),
+    'epicReview.addFollowUp': ({ projectId, epicId, title, description }) =>
+      epicReviewCall(() => epicReviews.addFollowUp(projectId, epicId, { title, ...(description !== undefined ? { description } : {}) })),
+    'epicReview.aiCheck': ({ projectId, epicId }) => epicReviewCall(() => epicReviews.aiCheck(projectId, epicId)),
     'plan.get': async ({ projectId }) => plans.plan(projectId),
     'plan.wavePreview': ({ projectId, wave }) => planCall(() => plans.wavePreview(projectId, wave)),
     'baselines.offer': ({ projectId }) => baselineCall(() => baselines.offer(projectId)),
@@ -1668,8 +1863,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const titles = new Map(index.stories(projectId).map((s) => [s.storyId, s.title]));
       return execution.runsOverview(projectId).map((r) => ({ ...r, title: (r.storyId && titles.get(r.storyId)) || r.storyId || r.kind }));
     },
-    'runs.list': async ({ projectId }) =>
-      execution.runs(projectId).map((r) => ({
+    'usage.summary': async ({ projectId, since }) => ({
+      runtime: RUNTIME_NAMES[agentAdapter?.type ?? ''] ?? agentAdapter?.type ?? 'the agent runtime',
+      ...usageTotals(execution.runUsage(projectId), since),
+    }),
+    'runs.list': async ({ projectId }) => {
+      const meta = new Map(execution.runUsage(projectId).map((r) => [r.runId, r]));
+      return execution.runs(projectId).map((r) => ({
         id: r.id,
         storyId: r.storyId,
         kind: r.kind,
@@ -1679,7 +1879,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         configSnapshot: r.configSnapshot,
         createdAt: r.createdAt,
         endedAt: r.endedAt,
-      })),
+        provider: meta.get(r.id)?.provider ?? null,
+        model: meta.get(r.id)?.model ?? null,
+        usage: meta.get(r.id)?.usage ?? null,
+      }));
+    },
     'projectSettings.get': ({ projectId }) => projectSettings.get(projectId),
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>

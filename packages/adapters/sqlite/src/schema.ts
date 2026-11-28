@@ -690,6 +690,54 @@ export const MIGRATIONS: readonly Migration[] = [
     create index chat_change_by_run on chat_change (run_id);
     create index chat_change_recent on chat_change (project_id, created_at);`,
   },
+  {
+    version: 32,
+    name: 'epic_review_state',
+    // Epic review (US-104/US-105, FR-100): the checklist and AI completeness check kept with the review decision; the
+    // outcome itself lives in the epic file.
+    sql: `create table epic_review_state (
+      project_id text not null references project(id) on delete cascade,
+      epic_id text not null,
+      checklist text not null,
+      ai_check text,
+      primary key (project_id, epic_id)
+    );`,
+  },
+  {
+    version: 33,
+    name: 'artifact_revision',
+    // Local artifact revisions in non-git mode (US-106, FR-015); the content lives in the snapshot object store.
+    sql: `create table artifact_revision (
+      project_id text not null references project(id) on delete cascade,
+      path text not null,
+      rev integer not null,
+      content_hash text not null,
+      created_at text not null,
+      run_id text,
+      primary key (project_id, path, rev)
+    );`,
+  },
+  {
+    version: 34,
+    name: 'decision_item',
+    // Decision review (US-111/US-112, FR-083): open questions, assumptions, proposed ADRs and recommendations with options
+    // and decisions; workflow state that *Rebuild index* never touches.
+    sql: `create table decision_item (
+      id text primary key,
+      project_id text not null references project(id) on delete cascade,
+      type text not null check (type in ('question', 'assumption', 'adr', 'recommendation')),
+      source_ref text not null,
+      title text not null,
+      context text not null,
+      options text not null check (json_valid(options)),
+      state text not null check (state in ('open', 'decided', 'deferred', 'applied')),
+      decision text,
+      decided_at text,
+      options_run_id text,
+      unique (project_id, source_ref)
+    );
+    create index decision_item_state on decision_item (project_id, state);`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

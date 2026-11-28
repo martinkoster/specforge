@@ -65,7 +65,7 @@ describe('US-057 AC-1: review summary', () => {
     expect(within(panel).getByText('3 passed, 0 failed (3 run)')).toBeInTheDocument();
     expect(within(panel).getByText('88 %')).toBeInTheDocument();
     expect(within(panel).getByRole('region', { name: 'Open issues' })).toHaveTextContent('Rate limiting');
-    expect(within(panel).getByRole('region', { name: 'Warnings' })).toHaveTextContent('Overlaps with US-002: README.md');
+    expect(within(panel).getByRole('region', { name: 'Warnings' })).toHaveTextContent('Overlap with US-002: README.md');
   });
 
   it('explains a missing result or a story without runs', async () => {

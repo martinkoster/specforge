@@ -199,3 +199,17 @@ describe('US-036 AC-1: generate stories for all or selected approved epics', () 
     await vi.waitFor(() => expect(generate).toHaveBeenCalledWith(expect.objectContaining({ target: 'stories', epicIds: ['EP-001'] })));
   });
 });
+
+describe('US-113 AC-1: Generate test concepts', () => {
+  it('the Specifications area offers test concepts as a generation target', async () => {
+    const generate = vi.fn(async () => ({ ok: true as const, runId: 'run-1' }));
+    await renderPanel({
+      'specs.generate': generate,
+      'specs.review': async () => review({ state: 'running', target: 'spec/05_test_concepts' }),
+    });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Target' }), 'test_concepts');
+    expect(screen.getByRole('textbox', { name: 'Instruction' })).toHaveValue('Generate test concepts for the approved stories.');
+    await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'p1', target: 'test_concepts' })));
+  });
+});

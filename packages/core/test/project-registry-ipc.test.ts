@@ -27,7 +27,7 @@ function workspace(): string {
   return dir;
 }
 
-async function setup(activeRuns: Record<string, number> = {}) {
+async function setup(activeRuns: Record<string, number> = {}, pending: Record<string, number> = {}) {
   const db = openDatabase({ dir: mkdtempSync(join(tmpdir(), 'sf-reg-')) });
   open.push(db);
   const projects = new ProjectRepository(db.db);
@@ -46,7 +46,13 @@ async function setup(activeRuns: Record<string, number> = {}) {
   const { port1, port2 } = new MessageChannel();
   serveContract(
     wrap(port2),
-    createProjectHandlers({ projects, index, folders: new ProjectFolderProbe(), activeRuns: async (id) => activeRuns[id] ?? 0 }),
+    createProjectHandlers({
+      projects,
+      index,
+      folders: new ProjectFolderProbe(),
+      activeRuns: async (id) => activeRuns[id] ?? 0,
+      pendingDecisions: async (id) => pending[id] ?? 0,
+    }),
   );
   return { client: await connectClient(wrap(port1)), projects, path };
 }
@@ -89,5 +95,25 @@ describe('US-017: project registry over IPC', () => {
     await client.command('projects.locate', { projectId: 'P1', path: moved });
     expect((await projects.get('P1'))?.workspacePath).toBe(moved);
     await expect(client.command('projects.locate', { projectId: 'P1', path: tmpdir() })).rejects.toMatchObject({ code: 'NOT_A_PROJECT' });
+  });
+});
+
+describe('US-115: project overview over IPC', () => {
+  it('AC-1: lists projects with path, mode, phase, active runs and pending decisions', async () => {
+    const { client, path } = await setup({ P1: 2 }, { P1: 4 });
+
+    await expect(client.query('projects.overview', {})).resolves.toEqual([
+      {
+        id: 'P1',
+        name: 'Tasks',
+        path,
+        vcsMode: 'git',
+        lastOpenedAt: '2026-10-14T09:00:00.000Z',
+        phaseLabel: 'Requirements · awaiting approval',
+        missing: false,
+        activeRuns: 2,
+        pendingDecisions: 4,
+      },
+    ]);
   });
 });

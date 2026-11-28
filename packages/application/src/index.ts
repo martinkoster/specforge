@@ -51,5 +51,8 @@ export * from './specs/ideas.js';
 export * from './specs/idea-service.js';
 export * from './specs/baseline-service.js';
 export * from './specs/epic-service.js';
+export * from './specs/epic-review.js';
+export * from './specs/artifact-history.js';
+export * from './specs/decision-service.js';
 export * from './board/dashboard.js';
 export * from './specs/chat-service.js';

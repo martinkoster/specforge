@@ -91,4 +91,21 @@ describe('US-053 AC-2: pending decisions grouped by story/run', () => {
       { storyId: null, runId: 'run-spec', title: 'Run run-spec', items: [expect.objectContaining({ kind: 'permission' })] },
     ]);
   });
+
+  it('US-104 AC-1: an epic whose stories are all Done is a pending decision "Ready for epic review"', () => {
+    const groups = pendingDecisions({
+      stories: [],
+      permissions: [permission('q9', 'run-spec')],
+      storyOfRun: () => null,
+      recommendations: [],
+      epicsReady: [{ epicId: 'EP-001', title: 'Accounts' }],
+    });
+    expect(groups.map((g) => g.title)).toEqual(['Run run-spec', 'EP-001 Accounts']);
+    expect(groups[1]).toEqual({
+      storyId: null,
+      epicId: 'EP-001',
+      title: 'EP-001 Accounts',
+      items: [{ kind: 'epic_review', detail: 'Ready for epic review' }],
+    });
+  });
 });

@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Projects area (US-115, UC-003, ui_design_concept.md §4): registered projects as a table. */
+@layer areas {
+  .project-list {
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    font-size: var(--text-sm);
+  }
+
+  .project-list th {
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-weight: var(--weight-medium);
+    text-align: left;
+  }
+
+  .project-list th,
+  .project-list td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .project-list tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .project-list tbody tr:hover {
+    background: var(--surface-hover);
+  }
+
+  .project-list tr[aria-current='true'] {
+    background: var(--surface-selected);
+  }
+
+  .project-name-cell {
+    max-width: 28rem;
+  }
+
+  .project-name {
+    display: block;
+    font-weight: var(--weight-medium);
+  }
+
+  .project-row-missing .project-name {
+    color: var(--text-muted);
+  }
+
+  .project-path {
+    display: block;
+    overflow: hidden;
+    color: var(--text-subtle);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .project-phase {
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .project-count span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .project-count .project-count-active {
+    color: var(--info);
+  }
+
+  .project-count .project-count-attention {
+    color: var(--warning);
+    font-weight: var(--weight-medium);
+  }
+
+  .project-actions {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .project-actions > * + * {
+    margin-left: var(--space-1);
+  }
+}

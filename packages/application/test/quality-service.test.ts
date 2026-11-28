@@ -246,3 +246,14 @@ describe('US-078: quality criteria for any specification root', () => {
     expect(qualityCriteria('docs/spec/04_user_stories/US-001.md')).toContain('Stories satisfy INVEST');
   });
 });
+
+describe('US-113 AC-3: quality criteria for test concepts', () => {
+  it('test concepts are checked for traceability and verifiable expected outcomes', () => {
+    expect(qualityCriteria('spec/05_test_concepts/login.md')).toEqual(
+      expect.arrayContaining([
+        'Every scenario references at least one requirement or story',
+        'Every scenario has a verifiable expected outcome',
+      ]),
+    );
+  });
+});

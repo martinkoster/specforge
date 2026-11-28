@@ -199,4 +199,13 @@
     background: var(--bg-subtle);
     white-space: pre-wrap;
   }
+
+  /* Usage per run and filtered total (US-109) */
+  .run-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+  }
 }

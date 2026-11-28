@@ -413,6 +413,11 @@ const targetGuidance = (layout: SpecLayout): Readonly<Partial<Record<GenerationT
     'Front-matter: kind: epic, id, title, approval: draft, requirements: [FR-001, …] (the requirements the epic covers).',
     'Sections: ## Goal, ## Value and ## Acceptance criteria (checklist). Every Must-have requirement belongs to at least one epic.',
   ],
+  test_concepts: [
+    `Write test concept files in ${layout.folders.test_concepts}/ (front-matter \`kind: test_concepts\`, \`approval: draft\`), grouped by epic or feature area.`,
+    'One scenario per heading "### TC-001: Title" (IDs continue after existing scenarios) with **Covers** (the FR-/NFR-/US- IDs it validates — at least one), **Steps** and **Expected** outcome.',
+    'Cover every Must-have requirement and every approved story with at least one scenario.',
+  ],
   design: [
     'Write functional_design/ (use cases "### UC-001: …", business processes, domain model, user flows) and technical_design/ (architecture, data model, technical decisions); front-matter `kind: design`.',
     'Reference the requirement IDs (FR-/NFR-/CON-) every design element addresses.',

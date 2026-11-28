@@ -150,6 +150,21 @@
     color: var(--danger);
   }
 
+  .menu-item-hinted {
+    padding-block: var(--space-1);
+  }
+
+  .menu-item-text {
+    display: flex;
+    flex-direction: column;
+    max-width: 18rem;
+  }
+
+  .menu-item-hint {
+    color: var(--text-subtle);
+    font-size: var(--text-xs);
+  }
+
   /* Tooltip */
   .tooltip {
     z-index: var(--z-popover);

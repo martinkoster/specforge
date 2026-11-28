@@ -36,6 +36,9 @@ export interface ProducedFile {
   content: string | null;
 }
 
+/** Test scenarios must trace to a requirement or a story (US-113, FR-011). */
+const TRACEABLE = /^(FR|NFR|CON|US)-\d+$/;
+
 /** Intent decisions (D12) are referenced in text but are not indexed elements. */
 const DECISION = /^D\d+$/;
 
@@ -81,6 +84,11 @@ export function validateSpecFiles(files: readonly ProducedFile[], index: SpecInd
 
   for (const { path, content, artifact } of parsed) {
     issues.push(...completeness(path, content, artifact));
+    // US-113 AC-2: every test scenario references at least one requirement or story.
+    for (const tc of artifact.elements.filter((e) => e.type === 'tc')) {
+      if (!artifact.links.some((l) => l.source === tc.id && TRACEABLE.test(l.target)))
+        issues.push({ path, kind: 'incomplete', message: `${tc.id} references no requirement or story.` });
+    }
     for (const link of artifact.links) {
       if (DECISION.test(link.target) || defined.has(link.target)) continue;
       issues.push({ path, kind: 'broken_link', message: `${link.source} references ${link.target}, which does not exist.` });

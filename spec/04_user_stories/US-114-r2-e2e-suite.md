@@ -13,10 +13,10 @@ The main Release 2 journeys are protected by end-to-end tests on all three OSes 
 As a **product owner**, I want to **have the Release 2 journeys covered end to end with the scripted agent** so that **regressions in adoption, features and chat changes are caught in CI**.
 
 ## Acceptance Criteria
-- [ ] AC-1: E2E: adopt a sample repository with an RSpec-style `spec/` folder into `docs/spec`, analyse it, keep the drafts; no source file changed.
-- [ ] AC-2: E2E: add a feature through the wizard (AI review, clarify, save & approve) → impact → delta requirements accepted → epic & stories → stories on the board, with one in-flight decision.
-- [ ] AC-3: E2E: chat edits a file after a permission prompt, the thread shows the diff, *Revert* restores it.
-- [ ] AC-4: NFR-032 checks: capturing an idea takes ≤ 2 interactions from any screen; the trace part of the impact analysis is shown in < 2 s on the reference project.
+- [x] AC-1: E2E: adopt a sample repository with an RSpec-style `spec/` folder into `docs/spec`, analyse it, keep the drafts; no source file changed.
+- [x] AC-2: E2E: add a feature through the wizard (AI review, clarify, save & approve) → impact → delta requirements accepted → epic & stories → stories on the board, with one in-flight decision.
+- [x] AC-3: E2E: chat edits a file after a permission prompt, the thread shows the diff, *Revert* restores it.
+- [x] AC-4: NFR-032 checks: capturing an idea takes ≤ 2 interactions from any screen; the trace part of the impact analysis is shown in < 2 s on the reference project.
 - [ ] AC-5: All scenarios run in CI on Windows, macOS and Linux.
 
 ## Technical Notes
@@ -31,7 +31,12 @@ As a **product owner**, I want to **have the Release 2 journeys covered end to e
 - US-095 Idea inbox
 
 ## Implementation Details
-<!-- Filled in by /implement-userstories after implementation -->
+Files created / modified:
+- `packages/main/test/r2-journeys.e2e.test.ts` (new) — AC-2: feature FI-001 → *Approve impact* → *Generate delta* (requirements), *Accept all*, *Apply accepted changes* with the in-flight decision *Continue unchanged* for US-012 (Review) → epic choice *Task comments* → *Generate stories* → *Accept all* → *Apply* → *Open on Kanban* (stories in Backlog, card notice "FI-001: Continue unchanged"); AC-3: chat "fix the typo" → permission prompt → README changed → *Diff* → *Revert* restores it; AC-4 (NFR-032): idea captured with the shortcut + Enter from the Kanban screen, the trace impact of FI-001 visible in < 2 s
+- AC-1 is covered by the existing `packages/main/test/adopt.e2e.test.ts` (Rails folder with an RSpec-style `spec/` adopted below `docs/spec`, analysed, drafts kept, source files unchanged)
+- `packages/main/test/e2e-support.ts` — `allowPending` clicks the header counter (the dashboard's runs widget has a button with the same name)
+
+Status: AC-1–AC-4 pass locally (Windows). AC-5 is verified once the CI matrix (job `e2e`, `pnpm test:e2e` on Windows, macOS and Linux) has run these scenarios after the next push; the story stays open until then.
 
 ## Test Coverage
-<!-- Filled in by /implement-userstories after implementation -->
+- E2E only (no production code): 3 new scenarios in `packages/main/test/r2-journeys.e2e.test.ts`; full local E2E run 24/26 green — `cold-start` and `workflow` timed out once in the sequential run directly after the coverage suite and pass when run alone

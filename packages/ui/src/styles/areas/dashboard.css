@@ -163,4 +163,19 @@
     border-radius: var(--radius-sm);
     background: var(--info-subtle);
   }
+
+  /* Usage widget (US-109) */
+  .usage-total {
+    margin: 0 0 var(--space-2);
+  }
+
+  .usage-phases th {
+    padding-right: var(--space-3);
+    text-align: left;
+    font-weight: var(--weight-regular);
+  }
+
+  .usage-phases td {
+    padding-right: var(--space-3);
+  }
 }

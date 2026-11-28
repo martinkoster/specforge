@@ -160,6 +160,13 @@ export class SnapshotStore {
     return readFileSync(this.objectPath(hash));
   }
 
+  /** Stores one blob in the content-addressed object store (artifact revisions, US-106); returns its hash. */
+  async putObject(data: Buffer): Promise<string> {
+    const hash = sha256(data);
+    await this.storeObject(hash, data);
+    return hash;
+  }
+
   objectCount(): number {
     const dir = join(this.root, 'objects');
     return existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length : 0;

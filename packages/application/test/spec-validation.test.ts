@@ -209,3 +209,14 @@ describe('US-092 AC-1: reworks targets of produced stories exist and are Done', 
     expect(validateSpecFiles(files, withStatuses)).toEqual([]);
   });
 });
+
+describe('US-113 AC-2: test scenarios reference requirements or stories', () => {
+  it('reports a TC scenario without a requirement or story reference; referenced IDs are links', () => {
+    const path = 'spec/05_test_concepts/login.md';
+    const content =
+      '---\nkind: test_concepts\napproval: draft\n---\n# Login\n\n### TC-001: Valid login\nCovers FR-001 and US-001.\n**Expected**: The user is signed in.\n\n### TC-002: Lockout\nAfter five attempts the account locks.\n';
+    expect(validateSpecFiles([{ path, content }], index)).toEqual([
+      { path, kind: 'incomplete', message: 'TC-002 references no requirement or story.' },
+    ]);
+  });
+});

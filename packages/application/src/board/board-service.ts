@@ -61,7 +61,14 @@ export type BoardCard = Omit<BoardStoryRow, 'order' | 'authorisedAt' | 'epicId' 
   impact: { sourceRef: string; reason: string } | null;
   /** Latest in-flight decision of the story (US-091), or null. */
   inFlight: { decision: 'continue' | 'cancel' | 'apply_in_corrections'; featureId: string } | null;
+  /** Other active or unmerged stories changing the same files (US-107, FR-070). */
+  overlaps: StoryOverlap[];
 };
+
+export interface StoryOverlap {
+  storyId: string;
+  files: string[];
+}
 
 /** A swimlane of the board by epic (US-039, FR-096). */
 export interface BoardLane {
@@ -99,6 +106,8 @@ export interface BoardServiceDeps {
   impacts?(projectId: string): ReadonlyMap<string, { sourceRef: string; reason: string }>;
   /** Latest in-flight decision by story (US-091). */
   inFlight?(projectId: string): ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>;
+  /** Overlapping file changes by story (`file_touch`, US-107). */
+  overlaps?(projectId: string): ReadonlyMap<string, StoryOverlap[]>;
   /** Epics in lane order with the stored epic-review outcome (US-039). */
   epics?(projectId: string): { id: string; title: string; laneOrder: number | null; reviewOutcome: string | null }[];
   /** The story branch was merged (FR-115). */
@@ -124,6 +133,7 @@ const toCard = (
   impacts: ReadonlyMap<string, { sourceRef: string; reason: string }>,
   inFlight: ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>,
   reworked: ReadonlyMap<string, string[]>,
+  overlaps: ReadonlyMap<string, StoryOverlap[]>,
 ): BoardCard => ({
   ...card,
   epicId: epicId ?? null,
@@ -131,6 +141,7 @@ const toCard = (
   reworkedBy: reworked.get(card.storyId) ?? [],
   impact: impacts.get(card.storyId) ?? null,
   inFlight: inFlight.get(card.storyId) ?? null,
+  overlaps: overlaps.get(card.storyId) ?? [],
   dependsOn: deps.filter((d) => d.type === 'blocking' && d.from === card.storyId).map((d) => d.to),
   related: [
     ...new Set(
@@ -153,10 +164,13 @@ export class BoardService {
     const impacts = this.deps.impacts?.(projectId) ?? new Map<string, { sourceRef: string; reason: string }>();
     const inFlight = this.deps.inFlight?.(projectId) ?? new Map<string, NonNullable<BoardCard['inFlight']>>();
     const reworked = reworkedBy(rows.map((r) => ({ storyId: r.storyId, reworks: r.reworks ?? [] })));
+    const overlaps = this.deps.overlaps?.(projectId) ?? new Map<string, StoryOverlap[]>();
     return {
       columns: BOARD_STATUSES.map((status) => ({
         status,
-        cards: sortColumn(rows.filter((r) => r.status === status)).map((r) => toCard(r, dependencies, impacts, inFlight, reworked)),
+        cards: sortColumn(rows.filter((r) => r.status === status)).map((r) =>
+          toCard(r, dependencies, impacts, inFlight, reworked, overlaps),
+        ),
       })),
       lanes: this.lanes(projectId, rows, dependencies),
       queue: this.deps.queueOrder?.(projectId) ?? [],

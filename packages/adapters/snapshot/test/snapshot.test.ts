@@ -195,3 +195,13 @@ describe('US-098 AC-1/AC-2: per-message baselines in non-git workspaces (ADR-026
     expect(baselines.ignored(['node_modules/x/index.js', 'README.md'])).toEqual(['node_modules/x/index.js']);
   });
 });
+
+describe('US-106 AC-2: single blobs in the object store', () => {
+  it('stores a blob once under its content hash and reads it back', async () => {
+    const s = store();
+    const hash = await s.putObject(Buffer.from('### FR-001\n'));
+    expect(await s.putObject(Buffer.from('### FR-001\n'))).toBe(hash);
+    expect(s.readObject(hash).toString('utf8')).toBe('### FR-001\n');
+    expect(s.objectCount()).toBe(1);
+  });
+});

@@ -1,16 +1,16 @@
 # Product Backlog
 
-_Last updated: 2026-11-20_
+_Last updated: 2026-11-23_
 
 ## Summary
 
 | Status | Count |
 |--------|-------|
-| ready for development | 12 |
+| ready for development | 2 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 101 |
-| **Total** | **114** |
+| done | 112 |
+| **Total** | **115** |
 
 ## Stories
 
@@ -119,14 +119,15 @@ _Last updated: 2026-11-20_
 | US-101 | Derived epic dependencies | Epics & planning | S | done |
 | US-102 | Start an epic | Epics & planning | S | done |
 | US-103 | Implementation plan view | Epics & planning | M | done |
-| US-104 | Epic review | Epics & planning | M | ready for development |
-| US-105 | AI completeness check in the epic review | Epics & planning | S | ready for development |
-| US-106 | Artifact history and revision compare | Change awareness | M | ready for development |
-| US-107 | Overlap warnings between parallel runs | Change awareness | S | ready for development |
-| US-108 | Show execution boundaries and model per run | Transparency & environment | S | ready for development |
-| US-109 | Usage and cost overview | Transparency & environment | M | ready for development |
-| US-110 | Environment status and re-run setup | Transparency & environment | S | ready for development |
-| US-111 | Collect open decision items | Decision review | M | ready for development |
-| US-112 | Decision review walkthrough and write-back | Decision review | M | ready for development |
-| US-113 | Generate test concepts | Specification phases | M | ready for development |
+| US-104 | Epic review | Epics & planning | M | done |
+| US-105 | AI completeness check in the epic review | Epics & planning | S | done |
+| US-106 | Artifact history and revision compare | Change awareness | M | done |
+| US-107 | Overlap warnings between parallel runs | Change awareness | S | done |
+| US-108 | Show execution boundaries and model per run | Transparency & environment | S | done |
+| US-109 | Usage and cost overview | Transparency & environment | M | done |
+| US-110 | Environment status and re-run setup | Transparency & environment | S | done |
+| US-111 | Collect open decision items | Decision review | M | done |
+| US-112 | Decision review walkthrough and write-back | Decision review | M | done |
+| US-113 | Generate test concepts | Specification phases | M | done |
 | US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | ready for development |
+| US-115 | Projects area with project overview | Projects & workspace | S | done |

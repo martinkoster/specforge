@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Renderer root: connects the shell and its areas to the core session (US-017, US-018, US-019, US-022).
+import { DecisionReview } from './decisions/DecisionReview.js';
+import { ReviewDecisionsButton } from './decisions/ReviewDecisionsButton.js';
 import { Callout, PageHeader, Skeleton } from './components/index.js';
 import { specLayout } from '@specforge/domain';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -21,6 +23,7 @@ import { BaselineDialog } from './features/BaselineDialog.js';
 import { CaptureIdeaDialog, type IdeaSource } from './features/CaptureIdeaDialog.js';
 import { FeatureWizard } from './features/FeatureWizard.js';
 import { AdoptProjectDialog, type AdoptFolder } from './projects/AdoptProjectDialog.js';
+import { ProjectsArea } from './projects/ProjectsArea.js';
 import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.js';
 import { StartWizard, type RecentProject } from './projects/StartWizard.js';
 import type { ThemeBridge } from './settings/AppearanceSettings.js';
@@ -108,6 +111,8 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
   /** UC-028: the setup wizard opens while setup has not been done (or when the user runs it again). */
   const [showSetup, setShowSetup] = useState(false);
   const [setupAtFirstIncomplete, setSetupAtFirstIncomplete] = useState(false);
+  /** US-110: the wizard was re-opened from Settings (at this step, or the first one). */
+  const [setupFromSettings, setSetupFromSettings] = useState<{ step?: 'runtime' | 'provider' | 'git' | 'rules' } | null>(null);
   const [setupChecked, setSetupChecked] = useState(false);
   /** US-013: AI actions are disabled while capabilities are missing (unknown = not restricted). */
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -121,6 +126,10 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
   /** US-061: navigation targets from the dashboard. */
   const [openArtifact, setOpenArtifact] = useState<string | null>(null);
   const [boardEpic, setBoardEpic] = useState<string | null>(null);
+  /** US-112: the decision review opened from the next step. */
+  const [decisionReview, setDecisionReview] = useState(false);
+  /** Epic review opened from the pending decisions (US-104). */
+  const [reviewEpic, setReviewEpic] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   /** US-082: the feature wizard (new feature or a stored draft) and the last saved feature intent. */
   const [wizard, setWizard] = useState<{
@@ -347,6 +356,9 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
     [session],
   );
 
+  /** US-115: the Projects area's list (UC-003). */
+  const loadProjects = useCallback(() => session.client().query('projects.overview', {}), [session]);
+
   /** US-068 AC-3: picks the folder for a new project; a SpecForge project is opened instead, a non-empty folder is rejected. */
   const pickCreateFolder = async (): Promise<string | null> => {
     const path = await pickFolder!('Choose or create an empty folder for the new project');
@@ -435,14 +447,29 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
       <SetupWizard
         session={session}
         startAtFirstIncomplete={setupAtFirstIncomplete}
+        {...(setupFromSettings?.step ? { initialStep: setupFromSettings.step } : {})}
+        {...(setupFromSettings
+          ? {
+              onClose: () => {
+                setShowSetup(false);
+                setSetupFromSettings(null);
+                void session
+                  .client()
+                  .command('capabilities.refresh', {})
+                  .then(setCapabilities, () => undefined);
+                void refresh().catch(() => undefined);
+              },
+            }
+          : {})}
         onDone={() => {
           setShowSetup(false);
           setSetupAtFirstIncomplete(false);
+          setSetupFromSettings(null);
           void session
             .client()
             .command('capabilities.refresh', {})
             .then(setCapabilities, () => undefined);
-          setActive('dashboard');
+          setActive(setupFromSettings ? 'settings' : 'dashboard');
           void refresh().catch(() => undefined);
         }}
       />
@@ -458,7 +485,10 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
       <SettingsArea
         session={session}
         projectId={state.currentProjectId}
-        onOpenSetup={() => setShowSetup(true)}
+        onOpenSetup={(step) => {
+          setSetupFromSettings(step ? { step } : {});
+          setShowSetup(true);
+        }}
         {...(theme ? { theme } : {})}
       />
     );
@@ -477,6 +507,26 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
           await session.client().command('projects.remove', { projectId });
           await refresh();
         }}
+      />
+    );
+  } else if (active === 'projects') {
+    content = (
+      <ProjectsArea
+        currentProjectId={state.currentProjectId}
+        refreshKey={state}
+        load={loadProjects}
+        onSwitch={openById}
+        onClose={closeProject}
+        onRename={async (projectId, name) => {
+          await session.client().command('projects.rename', { projectId, name });
+          await refresh();
+        }}
+        onRemove={async (projectId) => {
+          await session.client().command('projects.remove', { projectId });
+          await refresh();
+        }}
+        {...(pickFolder ? { onOpenExisting: openExisting, onAdoptExisting: startAdopt, onLocate: locate } : {})}
+        onCreateNew={startCreate}
       />
     );
   } else if (active === 'dashboard' && state.currentProjectId !== null) {
@@ -502,6 +552,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         }}
         onNextStep={(target) => {
           if (target.area === 'setup') setShowSetup(true);
+          else if (target.area === 'decisions') setDecisionReview(true);
           else if (target.area === 'pending') {
             setPendingOpen(true);
             void loadPending().catch(() => undefined);
@@ -549,6 +600,8 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         projectId={state.currentProjectId}
         aiDisabledReason={aiDisabledReason}
         initialEpicFilter={boardEpic}
+        initialReviewEpic={reviewEpic}
+        onReviewEpicClosed={() => setReviewEpic(null)}
         refreshKey={state}
         onChanged={() => void refresh().catch(() => undefined)}
         onOpenArtifact={openArtifactPath}
@@ -635,7 +688,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         banners={banners}
       >
         {error && <p role="alert">{error}</p>}
-        {emptyFolder !== null && state.currentProjectId === null && (
+        {emptyFolder !== null && (state.currentProjectId === null || active === 'projects') && (
           <Callout
             tone="info"
             role="region"
@@ -645,7 +698,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
             {emptyFolder} is empty — it has no SpecForge project yet.
           </Callout>
         )}
-        {codeFolder !== null && state.currentProjectId === null && (
+        {codeFolder !== null && (state.currentProjectId === null || active === 'projects') && (
           <Callout
             tone="info"
             role="region"
@@ -790,7 +843,31 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
               setPendingOpen(false);
               setActive('kanban');
             }}
+            {...(state.currentProjectId
+              ? {
+                  decisions: (
+                    <ReviewDecisionsButton
+                      session={session}
+                      projectId={state.currentProjectId}
+                      onApplied={() => void refresh().catch(() => undefined)}
+                    />
+                  ),
+                }
+              : {})}
+            onReviewEpic={(epicId) => {
+              setPendingOpen(false);
+              setReviewEpic(epicId);
+              setActive('kanban');
+            }}
             onClose={() => setPendingOpen(false)}
+          />
+        )}
+        {decisionReview && state.currentProjectId && (
+          <DecisionReview
+            session={session}
+            projectId={state.currentProjectId}
+            onClose={() => setDecisionReview(false)}
+            onApplied={() => void refresh().catch(() => undefined)}
           />
         )}
         {closeBridge && <CloseGuard session={session} bridge={closeBridge} />}

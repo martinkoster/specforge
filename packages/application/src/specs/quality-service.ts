@@ -84,6 +84,11 @@ export function qualityCriteria(artifactPath: string): string[] {
       'Decisions are recorded as ADRs with alternatives',
       'Domain and data model are aligned',
     ],
+    '05_test_concepts': [
+      'Every scenario references at least one requirement or story',
+      'Every scenario has a verifiable expected outcome',
+      'Must-have requirements and their stories are covered by scenarios',
+    ],
     '04_user_stories': [
       'Stories satisfy INVEST',
       'Acceptance criteria are verifiable',

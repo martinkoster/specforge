@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-106 over IPC (FR-015 acceptance): after two edits to a requirements file its history shows both revisions and a
 // diff between them — in git mode from the commits (plus the working state), in non-git mode from local revisions.
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,6 +43,11 @@ async function boot(initGit: boolean): Promise<{ client: ContractClient; project
     path: join(mkdtempSync(join(tmpdir(), 'sf-history-ws-')), 'p'),
     initGit,
   });
+  if (initGit) {
+    // Commits use the user's own Git identity; CI runners have none configured globally.
+    execFileSync('git', ['config', 'user.name', 'Spec Tester'], { cwd: project.path });
+    execFileSync('git', ['config', 'user.email', 'spec.tester@example.com'], { cwd: project.path });
+  }
   writeFileSync(join(project.path, ...PATH.split('/')), doc('Original'));
   await client.command('projects.openById', { projectId: project.id });
   return { client, projectId: project.id };

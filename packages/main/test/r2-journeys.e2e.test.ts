@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { allowPending, closePendingPanel, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { allowPending, closePendingPanel, dismissToasts, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterEach(async () => {
@@ -77,6 +77,8 @@ async function allowUntil(page: Page, ready: ReturnType<Page['getByRole']>, time
     await page.waitForTimeout(250);
   }
   await closePendingPanel(page);
+  // Permission warnings stay until dismissed and can cover the next button (macOS window size).
+  await dismissToasts(page);
 }
 
 describe('US-114: Release 2 journeys end to end', () => {

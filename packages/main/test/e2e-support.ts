@@ -115,6 +115,12 @@ export async function closePendingPanel(page: Page): Promise<void> {
   if ((await panel.count()) > 0) await panel.getByRole('button', { name: 'Close' }).click();
 }
 
+/** Dismisses the toasts that stay until dismissed (warnings, errors); they can cover controls on smaller windows. */
+export async function dismissToasts(page: Page): Promise<void> {
+  const dismiss = page.locator('.toasts').getByRole('button', { name: 'Dismiss' });
+  for (let n = await dismiss.count(); n > 0; n = await dismiss.count()) await dismiss.first().click();
+}
+
 /** Moves a story with the keyboard-accessible "Move to" control and waits until it left its column. */
 export async function moveTo(page: Page, storyId: string, column: 'Ready' | 'In Progress'): Promise<void> {
   await page.getByRole('combobox', { name: `Move ${storyId} to`, exact: true }).selectOption({ label: column });

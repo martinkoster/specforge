@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-096 integration (FR-112): completing FI-001 offers spec-v1.1; uncommitted spec changes are committed first; the
 // requirement changed by FI-001 compares against spec-v1.0; non-git projects have no baselines.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,6 +70,9 @@ describe('US-096 over IPC (FR-112)', () => {
       initGit: true,
     });
     const ws = project.path;
+    // Commits use the user's own Git identity; CI runners have none configured globally.
+    execFileSync('git', ['config', 'user.name', 'Spec Tester'], { cwd: ws });
+    execFileSync('git', ['config', 'user.email', 'spec.tester@example.com'], { cwd: ws });
     const FR = 'spec/02_requirements/fr.md';
     write(ws, FR, '---\nkind: requirements\napproval: approved\n---\n### FR-034: Task details\nDetails show the title.\n');
     write(

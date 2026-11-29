@@ -242,13 +242,23 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
 
   // US-053 AC-3: in-app toasts; an OS notification when the window is not focused and notifications are enabled.
   const alert = useCallback(
-    (text: string, tone: Toast['tone'], wantsNotification: boolean) => {
+    (text: string, tone: Toast['tone'], wantsNotification: boolean, permissionId?: string) => {
       const id = nextToast.current++;
-      setToasts((ts) => [...ts, { id, text, tone }].slice(-5));
+      setToasts((ts) => [...ts, { id, text, tone, ...(permissionId ? { permissionId } : {}) }].slice(-5));
       if (wantsNotification && !isFocused()) notify?.('SpecForge', text);
     },
     [isFocused, notify],
   );
+
+  // A permission toast clears itself once its prompt has left the pending list (answered here, by a rule or by a
+  // cancelled run). Only prompts seen as pending count, so a list read before the request arrived keeps the toast.
+  const seenPermissions = useRef(new Set<string>());
+  useEffect(() => {
+    const open = new Set(pending.flatMap((g) => g.items.flatMap((item) => (item.kind === 'permission' ? [item.permission.id] : []))));
+    open.forEach((id) => seenPermissions.current.add(id));
+    const answered = (t: Toast) => t.permissionId !== undefined && seenPermissions.current.has(t.permissionId) && !open.has(t.permissionId);
+    setToasts((ts) => (ts.some(answered) ? ts.filter((t) => !answered(t)) : ts));
+  }, [pending]);
 
   useEffect(() => {
     if (status !== 'connected') return;
@@ -268,7 +278,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         alert(text, e.outcome === 'completed' ? 'success' : e.outcome === 'cancelled' ? 'info' : 'danger', e.notify);
       }),
       client.subscribe('permission.requested', (e) =>
-        alert(`${e.storyId ?? 'A specification run'} asks to use ${e.toolName}`, 'warning', e.notify),
+        alert(`${e.storyId ?? 'A specification run'} asks to use ${e.toolName}`, 'warning', e.notify, e.id),
       ),
     ];
     return () => off.forEach((unsubscribe) => unsubscribe());

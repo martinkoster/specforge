@@ -88,4 +88,26 @@ describe('US-053: pending decisions and notifications in the app', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0]!);
     expect(screen.queryByText('US-001: run completed — ready for review')).not.toBeInTheDocument();
   });
+
+  it('AC-3: a permission toast clears itself once its prompt is answered; other toasts stay', async () => {
+    const state = { pending: true, decided: [] as unknown[] };
+    const { session, server } = await fakeCoreWithEvents(handlers(state));
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('button', { name: '1 pending decision' });
+
+    act(() => server.emit('permission.requested', { projectId: 'p1', id: 'q1', storyId: 'US-001', toolName: 'Bash', notify: false }));
+    act(() => server.emit('run.finished', { projectId: 'p1', runId: 'r1', storyId: 'US-002', outcome: 'failed', notify: false }));
+    await screen.findByText('US-001 asks to use Bash');
+    // Still pending: a re-read keeps the toast.
+    act(() => server.emit('pending.changed', { projectId: 'p1' }));
+    await screen.findByRole('button', { name: '1 pending decision' });
+    expect(screen.getByText('US-001 asks to use Bash')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '1 pending decision' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Pending decisions (1)' })).getByRole('button', { name: 'Allow' }));
+    act(() => server.emit('pending.changed', { projectId: 'p1' }));
+
+    await vi.waitFor(() => expect(screen.queryByText('US-001 asks to use Bash')).not.toBeInTheDocument());
+    expect(screen.getByText('US-002: run failed')).toBeInTheDocument();
+  });
 });

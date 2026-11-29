@@ -39,6 +39,7 @@ Files created / modified:
 Decisions / deviations:
 - Recommendations are listed as soon as structured run results provide them (US-051); until then that source is empty.
 - In the running app no agent run requests permissions yet (Claude Code adapter US-045); the flow is verified end to end against the MockAdapter in the core tests.
+- 2026-11-29: a permission toast clears itself once its prompt has left the pending list (answered in the panel, by a rule or by a cancelled run); `App.tsx` tracks the prompts seen as pending, so a list read before the request arrived keeps the toast. Test: `packages/ui/test/app-notifications.test.tsx`.
 
 ## Test Coverage
 - Coverage: `pending-decisions.ts` 100.0 % lines, `always-allow.ts` 100.0 %, UI 100.0 %, `notifications.ts` 100.0 % (workspace total 97.3 % lines)

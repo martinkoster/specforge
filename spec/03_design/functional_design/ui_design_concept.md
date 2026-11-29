@@ -136,7 +136,7 @@ Implemented as plain CSS classes in `@layer components` plus small React compone
 | **Card** | See §4.2; interactive cards (start wizard) get hover elevation and focus ring |
 | **Dialog** | Radix Dialog: overlay (`rgb(0 0 0 / 0.4)`, dark 0.6), `--radius-xl`, `--shadow-lg`, title + description, actions bottom-right, focus trap, Esc closes; destructive dialogs use `danger` primary |
 | **Dropdown menu / Popover / Tooltip** | Radix primitives (project switcher, row "⋯" menus, icon-button tooltips); keyboard navigable |
-| **Toast** | Bottom-right stack, `--surface` + status icon + left status stripe, auto-dismiss 5 s (errors stay), action button optional |
+| **Toast** | Bottom-right stack, `--surface` + status icon + left status stripe, auto-dismiss 5 s (warnings and errors stay; a permission warning clears once its prompt is answered), action button optional |
 | **Phase stepper** | Horizontal steps with status icon (done ✓ success, current accent, blocked muted lock), labels below |
 | **Progress / Spinner** | Indeterminate spinner for runs/health checks; progress bar for snapshots and indexing |
 | **Kbd** | Keyboard hint chips in tooltips and menus |

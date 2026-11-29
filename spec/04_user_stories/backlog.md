@@ -1,16 +1,16 @@
 # Product Backlog
 
-_Last updated: 2026-11-23_
+_Last updated: 2026-11-29_
 
 ## Summary
 
 | Status | Count |
 |--------|-------|
-| ready for development | 2 |
+| ready for development | 23 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 112 |
-| **Total** | **115** |
+| done | 113 |
+| **Total** | **137** |
 
 ## Stories
 
@@ -131,3 +131,25 @@ _Last updated: 2026-11-23_
 | US-113 | Generate test concepts | Specification phases | M | done |
 | US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | done |
 | US-115 | Projects area with project overview | Projects & workspace | S | done |
+| US-116 | Base skills and skill resolver | Artifact skills (Release 3) | M | ready for development |
+| US-117 | Runs use the effective skill and record it | Artifact skills (Release 3) | M | ready for development |
+| US-118 | Validate skill-declared sections and fields | Artifact skills (Release 3) | S | ready for development |
+| US-119 | Manage skills in the settings | Artifact skills (Release 3) | M | ready for development |
+| US-120 | Import Claude skills | Artifact skills (Release 3) | S | ready for development |
+| US-121 | Show used skills per run | Artifact skills (Release 3) | S | ready for development |
+| US-122 | Definition of done in prompt and structured result | Definition of done (Release 3) | M | ready for development |
+| US-123 | Run check commands after implementation runs | Definition of done (Release 3) | M | ready for development |
+| US-124 | Confirm check commands | Definition of done (Release 3) | S | ready for development |
+| US-125 | Definition-of-done checklist in the review | Definition of done (Release 3) | M | ready for development |
+| US-126 | Security tests: skills and check commands cannot weaken permissions | Definition of done (Release 3) | S | ready for development |
+| US-127 | Intent workshop sessions in the core | Intent workshop (Release 3) | M | ready for development |
+| US-128 | Intent workshop view | Intent workshop (Release 3) | M | ready for development |
+| US-129 | Pause and resume the workshop | Intent workshop (Release 3) | S | ready for development |
+| US-130 | Workshop on an adopted codebase | Intent workshop (Release 3) | S | ready for development |
+| US-131 | Workshop entry points in start wizard and intent phase | Intent workshop (Release 3) | S | ready for development |
+| US-132 | Project setup checklist | Intent workshop (Release 3) | M | ready for development |
+| US-133 | Guided API key setup | Guided setup (Release 3) | M | ready for development |
+| US-134 | Guided cloud provider setup | Guided setup (Release 3) | M | ready for development |
+| US-135 | Spike S4: Claude Console OAuth for third-party apps | Guided setup (Release 3) | S | ready for development |
+| US-136 | Release 3 end-to-end scenarios and workshop effort check | Quality & release readiness (Release 3) | M | ready for development |
+| US-137 | Suggest a feature intent for scope-adding direct edits | Feature workflow (Release 3) | S | ready for development |

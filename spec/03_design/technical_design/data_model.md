@@ -1,6 +1,6 @@
 # SpecForge — Data Model
 
-**Last updated:** 2026-10-14
+**Last updated:** 2026-11-29
 
 SpecForge has two persistence layers (D2, ADR-004):
 
@@ -17,7 +17,8 @@ SpecForge has two persistence layers (D2, ADR-004):
 <workspace>/
 ├── .specforge/
 │   ├── project.yaml          # id, name, schemaVersion, specRoot (default `spec`, D27)
-│   └── instructions.md       # project instructions & conventions (FR-050)
+│   ├── instructions.md       # project instructions & conventions (FR-050)
+│   └── skills/<name>/SKILL.md  # project skills (Release 3, ADR-027)
 └── spec/                     # = specRoot; e.g. docs/spec/ for an adopted repository (ADR-024)
     ├── 01_intent/intent.md            # main intent
     ├── 01_intent/FI-xxx-<slug>.md     # feature intents (beside the main intent)
@@ -140,6 +141,30 @@ Optional note text.
 
 ---
 
+### 1.7 Project skill file (`.specforge/skills/<name>/SKILL.md`, Release 3)
+
+```markdown
+---
+name: stories                 # Claude skill fields
+description: Format and rules for user stories
+artifact: stories             # intent | requirements | design | epics | stories | test_concepts | implementation | quality_check | analyze
+mode: extend                  # extend (default) | replace
+requiredSections: [Business Value, Acceptance Criteria]
+requiredFields: [size, epic]
+# intent only:
+keyPoints: [{id: compliance, label: Compliance}]
+# implementation only:
+dod:
+  - {id: tdd, text: Tests written before the code}
+checks:
+  - {id: test, label: Tests, argv: [pnpm, test], timeoutSec: 600}
+  - {id: cov, label: Coverage, argv: [pnpm, coverage], passCondition: {pattern: "All files\\s*\\|\\s*([\\d.]+)", min: 75}}
+---
+Every story has … (Markdown rules appended to / replacing the base skill)
+```
+
+Base skills use the same format (no `mode`) and ship with SpecForge. List fields of an `extend` skill are merged with the base lists; `checks` and `dod` ids must be unique.
+
 ## 2. Database schema (SQLite)
 
 Conventions: `TEXT` UUIDs, timestamps as ISO-8601 `TEXT` (UTC), JSON columns as `TEXT` with `json_valid` check. WAL mode, `foreign_keys=ON`. Migrations versioned (`schema_migrations`).
@@ -169,6 +194,7 @@ Conventions: `TEXT` UUIDs, timestamps as ISO-8601 `TEXT` (UTC), JSON columns as 
 | snapshot_exclusions | TEXT (JSON array) | defaults: `node_modules/**`, `.venv/**`, build dirs |
 | log_retention_days | INTEGER DEFAULT 30 | |
 | merge_check_interval_s | INTEGER DEFAULT 60 | periodic merge detection (FR-115) |
+| setup_checklist_dismissed | INTEGER DEFAULT 0 | project setup checklist card hidden (Release 3, FR-122) |
 | log_level | TEXT DEFAULT 'info' | |
 | agent_overrides | TEXT (JSON AgentConfig) | |
 | runtime_id | TEXT FK→agent_runtime | |
@@ -327,7 +353,7 @@ PK `(project_id, from_story, to_story, type)`; Index `(project_id, to_story)` �
 | id | TEXT PK | |
 | project_id | TEXT FK | |
 | story_id | TEXT NULL | NULL for specification runs |
-| kind | TEXT | clarify/generate/refine/quality_check/feature_review/impact/decision_options/analyze/chat/connection_test/implement/correct (identical to domain Run.kind) |
+| kind | TEXT | clarify/generate/refine/quality_check/feature_review/impact/decision_options/analyze/chat/workshop/connection_test/implement/correct (identical to domain Run.kind; `workshop` from Release 3) |
 | start_kind | TEXT NULL | implement / correct / retry / resume for scheduler-launched runs |
 | created_at | TEXT | row creation (queue → run); `started_at` is set when the agent starts |
 | feature_id | TEXT NULL | feature runs (Release 2) |
@@ -398,6 +424,7 @@ Index: `(decision) WHERE decision IS NULL` (partial) — pending prompts; `(run_
 | computed_files | TEXT (JSON) | `[{path, change: A/M/D, additions, deletions}]` |
 | open_issues | TEXT (JSON) | |
 | usage | TEXT (JSON) | cost/tokens if reported (not filled: usage is read from the run's latest `usage` event, US-109) |
+| dod_items | TEXT (JSON) | `[{itemId, status, note}]` — DoD item reports (Release 3, FR-129) |
 | raw_result | TEXT | original structured payload |
 
 **review_decision**
@@ -645,6 +672,66 @@ Feature columns on `story` (`feature_id`, `reworks`), `epic` (`feature_id`) and 
 
 ---
 
+### 2.6 Skills, definition of done and intent workshop (Release 3)
+
+**run_skill**
+| Column | Type | Notes |
+|---|---|---|
+| run_id | TEXT FK→run | PK (run_id, artifact) |
+| artifact | TEXT | artifact type of the skill |
+| source | TEXT | `base` / `project` |
+| mode | TEXT NULL | `extend` / `replace` (project) |
+| content_hash | TEXT | SHA-256 of the effective skill text |
+| base_version | TEXT | SpecForge version of the base skill |
+
+**check_confirmation**
+| Column | Type | Notes |
+|---|---|---|
+| project_id | TEXT PK FK→project | one confirmed set per project |
+| fingerprint | TEXT | SHA-256 of the normalised declared check list |
+| commands | TEXT (JSON) | confirmed list (for display / diff on change) |
+| confirmed_at | TEXT | |
+
+**check_result**
+| Column | Type | Notes |
+|---|---|---|
+| run_id | TEXT FK→run | PK (run_id, attempt, check_id) |
+| attempt | INTEGER | 1 after the run; +1 per *Run checks now* |
+| check_id | TEXT | id from the skill |
+| argv | TEXT (JSON) | executed argument list |
+| status | TEXT | passed / failed / timed_out / awaiting_confirmation / error |
+| exit_code | INTEGER NULL | |
+| measured_value | REAL NULL | value of the pass condition |
+| duration_ms | INTEGER | |
+| output_ref | TEXT | redacted output in the run log store |
+| created_at | TEXT | |
+
+**workshop_session**
+| Column | Type | Notes |
+|---|---|---|
+| id | TEXT PK | |
+| project_id | TEXT FK→project | |
+| intent_path | TEXT | workspace-relative; unique among non-finished sessions (partial index) |
+| state | TEXT | open / paused / finished / abandoned |
+| agent_session_id | TEXT NULL | resume (D5) |
+| skill_hash | TEXT | effective intent skill at start |
+| key_points | TEXT (JSON) | `[{id, label, coverage}]` |
+| summary | TEXT | rolling summary for a resume without agent session |
+| created_at, updated_at | TEXT | |
+
+**workshop_turn**
+| Column | Type | Notes |
+|---|---|---|
+| session_id | TEXT FK→workshop_session | PK (session_id, seq) |
+| seq | INTEGER | |
+| question | TEXT (JSON) | `{text, keyPointId, why, suggestions[]}` |
+| answer | TEXT NULL | |
+| skipped | INTEGER DEFAULT 0 | |
+| run_id | TEXT FK→run NULL | |
+| baseline_ref | TEXT | git blob or snapshot blob of the intent file before the turn |
+| changed_sections | TEXT (JSON) | |
+| reverted_at | TEXT NULL | |
+
 ## 3. ERD
 
 ```
@@ -673,6 +760,7 @@ project 1──n chat_thread 1──n chat_message ──0..1 run
 project 1──n decision_item · project 1──n activity
 (Release 2) feature_intent 1──n change_set 1──n change_item · feature_intent 1──n impact_item · in_flight_decision n──1 story
 app_setup (1 row) · permission_rule (global | project) ──n project_rule_override
+(Release 3) run 1──n run_skill · run 1──n check_result · project 1──0..1 check_confirmation · project 1──n workshop_session 1──n workshop_turn ──0..1 run
 ```
 
 ## 4. Domain ↔ data mapping
@@ -702,9 +790,17 @@ app_setup (1 row) · permission_rule (global | project) ──n project_rule_ove
 | ChangeSet, ChangeItem | change_set, change_item (accepted items applied to WS files) | DB → WS |
 | Idea | idea (+ `ideas.md`) | WS → DB |
 | Baseline | baseline (+ Git tag) | Git → DB |
+| Skill | `.specforge/skills/**/SKILL.md`; base skills bundled | WS / application |
+| RunSkillUse | run_skill | DB |
+| CheckConfirmation, CheckResult | check_confirmation, check_result | DB |
+| DodItemReport | run_result.dod_items | DB |
+| WorkshopSession, WorkshopTurn | workshop_session, workshop_turn | DB (workflow state, ADR-025) |
+| SetupChecklist | computed (ADR-017) + project_settings.setup_checklist_dismissed | derived |
 
 ## 5. Migration notes
 
 No predecessor system — no data migration. Schema evolution via numbered SQL migrations run at startup inside a transaction; the workspace index tables can be dropped and rebuilt at any time (`Rebuild index` command). Front-matter carries `specforge: <schemaVersion>`; older files are upgraded lazily on write.
 
 **Release 2 migrations** (R1 databases upgrade in place): add `project.spec_root` (default `spec`; `project.yaml` without `specRoot` means `spec`); drop the index columns `element.impact_flag` / `impact_source` (R1 never set them persistently — flags start empty) and add `element.content_hash`; create `impact_flag`, `feature_wizard`, `chat_change`, `chat_message.baseline_ref`, `impact_item`, `change_set`, `change_item`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `epic_review_state`, `artifact_revision`, `decision_item` and the index tables `feature_intent` / `idea`; add `feature_id` / `reworks` to the index tables (filled by the next indexing). Workflow-state tables (`impact_flag`, `feature_wizard`, `impact_item`, `change_*`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `epic_review_state`, `artifact_revision`, `decision_item`) are never touched by *Rebuild index*.
+
+**Release 3 migrations**: create `run_skill`, `check_confirmation`, `check_result`, `workshop_session`, `workshop_turn`; add `run_result.dod_items` and `project_settings.setup_checklist_dismissed`. All are workflow/execution state and never touched by *Rebuild index*.

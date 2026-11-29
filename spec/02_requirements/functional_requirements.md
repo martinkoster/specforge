@@ -902,7 +902,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: With the base intent skill the indicator lists the eight base key points; after the problem is discussed it shows *Problem* as covered; a project intent skill that adds the key point *Compliance* makes it appear in the indicator of the next workshop; finishing with open points writes them under open questions.
 
 ### FR-120: Pause and resume workshop sessions
-**Description**: A workshop session (dialogue, draft state, coverage) is stored in the workspace and can be paused and resumed later, also after a restart; resuming continues the same conversation (agent session resume where available, otherwise a new session with the stored dialogue summary). One open session per intent.
+**Description**: A workshop session (dialogue, draft state, coverage) is stored by SpecForge (like feature wizard drafts) and can be paused and resumed later, also after a restart; resuming continues the same conversation (agent session resume where available, otherwise a new session with the stored dialogue summary). One open session per intent.
 **Source**: D28 "a workshop session can be paused and resumed".
 **Priority**: Should Have
 **Release**: R3

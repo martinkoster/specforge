@@ -1,6 +1,6 @@
 # SpecForge — Domain Model
 
-**Last updated:** 2026-10-14
+**Last updated:** 2026-11-29
 
 Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth, D2); **DB** = stored in the local database; **WS→DB** = workspace is source of truth, DB holds a rebuildable index.
 
@@ -182,7 +182,7 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## Run
 **Description**: One execution of an agent — either a specification run or an implementation run (including correction rounds).
-**Key Attributes**: runId (UUID), projectId, storyId? (implementation), chatThreadId? (chat), featureId? (feature runs), kind (`clarify` | `generate` | `refine` | `quality_check` | `feature_review` | `impact` | `decision_options` | `analyze` | `chat` | `connection_test` | `implement` | `correct`), parentRunId? (for correction rounds/resume), runtimeId, configSnapshot (AgentConfig), agentSessionId?, status (`preparing` | `running` | `awaiting_approval` | `completed` | `completed_no_result` | `failed` | `cancelled` | `interrupted`), failureReason?, startTrigger (`user_move` | `queue:<event>` | `retry` | `resume` | `correction`), authorisedBy, authorisedAt, startedAt, endedAt, pid?, contextDigest (assembled prompt, stored).
+**Key Attributes**: runId (UUID), projectId, storyId? (implementation), chatThreadId? (chat), featureId? (feature runs), kind (`clarify` | `generate` | `refine` | `quality_check` | `feature_review` | `impact` | `decision_options` | `analyze` | `chat` | `workshop` (Release 3) | `connection_test` | `implement` | `correct`), parentRunId? (for correction rounds/resume), runtimeId, configSnapshot (AgentConfig), agentSessionId?, status (`preparing` | `running` | `awaiting_approval` | `completed` | `completed_no_result` | `failed` | `cancelled` | `interrupted`), failureReason?, startTrigger (`user_move` | `queue:<event>` | `retry` | `resume` | `correction`), authorisedBy, authorisedAt, startedAt, endedAt, pid?, contextDigest (assembled prompt, stored).
 **Persistence**: DB (continuously written).
 **Business Rules**:
 - At most `effectiveConcurrencyLimit` implementation, correction, retry and resume runs per project in status `preparing | running | awaiting_approval`; all of them are started via the Scheduler (corrections/resumes first, then FIFO). Failed, interrupted and cancelled runs free their slot (FR-027).
@@ -286,3 +286,49 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 **Description**: The single recommended next action shown on the dashboard.
 **Key Attributes**: code, label, target (screen/action), reason.
 **Business Rules**: evaluated by fixed priority: (1) setup incomplete; (2) pending permission requests; (3) failed/interrupted runs; (4) stories in Review; (5) blocked queue (conflict); (5b) epics ready for epic review; (5c) in-flight decisions pending; (6) current phase action (incl. "Approve epic structure" before story generation) — in maintenance mode: the most advanced active feature's next phase action ("Answer questions for FI-002", "Review impact of FI-001", "Approve delta requirements for FI-001") (write intent → quality check → approve → generate next phase …); (7) open decision items; (8) Ready stories with free slots → "Start stories / wave"; (9) approved unmerged branches → "Merge n approved branches" (count from merge detection, FR-115); (10) all Done → "Plan next increment".
+
+## Skill (Release 3)
+**Description**: The standards an artifact-producing run must follow: a base skill shipped with SpecForge or a project skill in `.specforge/skills/<name>/SKILL.md` (Claude skill format).
+**Key Attributes**: name, description, artifact (`intent` | `requirements` | `design` | `epics` | `stories` | `test_concepts` | `implementation` | `quality_check` | `analyze`), source (`base` | `project`), mode (`extend` | `replace`, project only), body (Markdown), requiredSections[], requiredFields[], keyPoints[] (intent), dod[] (implementation: {id, text}), checks[] (implementation: CheckCommand), contentHash, baseVersion (base: SpecForge version).
+**Persistence**: WS (project skills); base skills bundled with the application.
+**Business Rules**:
+- At most one project skill per artifact type; two levels only (base, project).
+- Effective skill = base (+ project body appended under "Project rules" for `extend`) or project only (`replace`); list fields of an `extend` skill are merged (union) with the base lists.
+- An invalid project skill is reported and ignored (base skill used).
+- Skills are prompt content only; they never grant permissions (NFR-034).
+**Relationships**: Used by many Runs (RunSkillUse); belongs to Project (project skills).
+
+## RunSkillUse (value object on Run, Release 3)
+**Key Attributes**: artifact, source, mode, contentHash, baseVersion.
+**Persistence**: DB.
+
+## CheckCommand (value object in the implementation skill, Release 3)
+**Key Attributes**: id, label, argv[] (no shell), timeoutSec (default 600), passCondition? ({pattern (regex with one numeric group), min | max}).
+**Business Rules**: runs only when the project's confirmed fingerprint equals the fingerprint of the declared command list (FR-131); passed = exit code 0 and pass condition met.
+
+## CheckConfirmation (Release 3)
+**Description**: The user's confirmation of a project's exact check command list.
+**Key Attributes**: projectId, fingerprint (SHA-256 of the normalised command list), commands (snapshot), confirmedAt.
+**Persistence**: DB (machine-local on purpose: a cloned repository never arrives pre-confirmed).
+
+## CheckResult (Release 3)
+**Key Attributes**: runId, checkId, argv, status (`passed` | `failed` | `timed_out` | `awaiting_confirmation` | `error`), exitCode?, measuredValue?, durationMs, outputRef (redacted).
+**Persistence**: DB (+ output in the run log store).
+
+## DodItemReport (value object on RunResult, Release 3)
+**Key Attributes**: itemId, status (`met` | `not_met` | `not_applicable` | `not_reported`), note.
+
+## WorkshopSession (Release 3)
+**Description**: A resumable intent workshop for one intent file.
+**Key Attributes**: sessionId, projectId, intentPath, state (`open` | `paused` | `finished` | `abandoned`), agentSessionId, skillHash, keyPoints[] ({id, label, coverage: `open` | `partial` | `covered`}), summary (for resume without agent session), createdAt, updatedAt.
+**Persistence**: DB (workflow state, ADR-025).
+**Business Rules**: one non-finished session per intent file; every turn that may write is preceded by a baseline of the intent file; writes limited to the intent file.
+**Relationships**: Has many WorkshopTurns; each agent turn is a `workshop` Run.
+
+## WorkshopTurn (Release 3)
+**Key Attributes**: sessionId, seq, question ({text, keyPointId, suggestions[]}), answer?, skipped, runId, baselineRef, changedSections[], revertedAt?.
+**Persistence**: DB.
+
+## SetupChecklist (derived, Release 3)
+**Description**: Project setup items with status, computed rule-based like the next-step engine (ADR-017).
+**Key Attributes**: items[] ({id: `spec_root` | `intent` | `skills` | `dod` | `check_confirmation` | `approval_rules` | `provider`, status: `done` | `recommended` | `missing`, link}), dismissed (project setting).

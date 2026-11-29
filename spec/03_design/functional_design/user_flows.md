@@ -214,3 +214,42 @@ The wizard can be closed at any step; the dashboard shows "Draft feature: Task c
 
 1. *View plan*: graph with waves as columns (Wave 1, Wave 2, …), cards coloured by board state and grouped by epic (toggle), critical path drawn bold, per-wave size sum; epic-level dependencies shown as a compact epic graph above.
 2. Selecting a wave → *Start wave (3 Ready stories)* → confirmation lists the stories and those skipped (not Ready) → stories move to In Progress (queued where needed).
+
+## UF-20: Intent workshop (Release 3)
+
+Entry: start wizard step *Intent* and the intent phase show two cards — **Write intent myself** (editor, as before) and **Develop with AI** ("Brainstorm the key points with the AI; you keep the final say"). An open session shows *Resume workshop (3/8 key points)*.
+
+1. Full-width view, two panes. Left: dialogue — the current question card (question, *why this matters* line, suggested answers as chips, free-text field, *Skip*), earlier turns collapsed above. Right: the live draft of `intent.md` (rendered, *Edit* toggle), sections changed in the last turn highlighted, *Undo last update*.
+2. Top bar: coverage indicator — one chip per key point (open ○ / partial ◐ / covered ●), e.g. `Problem ● · Users ◐ · Goals ○ …`; clicking a chip asks the AI to focus on it.
+3. After *Send*: "Updating the draft…" in the right pane; a permission prompt appears only if the write is not covered by an allow rule for the intent file.
+4. When everything is covered: callout "All key points are covered — finish the workshop?" with **Finish** (primary) and *Keep refining*.
+5. *Finish* → summary screen: open points (if any) added as open questions; buttons **Run quality check**, *Approve intent*, *Back to dashboard*.
+6. *Pause* (header) or closing returns to the dashboard; the intent phase card shows "Workshop paused — Resume".
+
+Adopted codebase: the draft opens with the as-is description (greyed "from codebase analysis" label); the first question card is about the desired change.
+
+## UF-21: Skills settings (Release 3)
+
+- Settings → Project → **Skills**: table *Artifact · Effective skill (Base / Extended / Replaced) · Status · Last changed*; header actions *Import Claude skills*.
+- Row → detail: tabs **Effective** (resolved prompt, read-only), **Project skill** (editor with front-matter form: mode, required sections, required fields; for *Implementation* additionally *Definition of done* list and *Check commands* table with command, timeout, pass condition), **Diff to base**. Actions *Customize* (no project skill yet), *Reset to base* (danger, confirmation).
+- Import dialog: list of found Claude skills with preview, per row *Artifact type* select and *Mode*; *Import selected*.
+- Run panel (existing): new line *Skills: stories (project, extend) · a1b2c3* with *changed since this run* badge when applicable.
+
+## UF-22: Definition of done in the review (Release 3)
+
+- Board card while checks run: substate badge *Checking… (2/3)*.
+- Review screen gets a **Definition of done** panel above the diff: rows with status icon, text, source chip (*Agent* / *SpecForge*), for commands the exit code / measured value and *Show output*.
+- Unconfirmed commands: warning callout "2 check commands need your confirmation before SpecForge runs them" listing the exact commands, **Confirm and run checks**, *Not now*.
+- *Request corrections* opens with the failed items pre-filled; *Approve* stays enabled (failed items shown in the confirmation dialog).
+
+## UF-23: Guided provider setup (Release 3)
+
+- Provider step: choice *Anthropic API key* · *Amazon Bedrock* · *Google Vertex AI* · *Microsoft Foundry*.
+- **Anthropic API key**: numbered steps — (1) **Open Claude Console** (opens the API key page in the browser), (2) "Choose a workspace and name the key, e.g. `specforge-<machine>`" (copy button), (3) "Set a spend limit (recommended)", (4) paste field (masked) → **Verify & save**. Result line: *Verified* ✓, or an error callout with cause and next step (e.g. "No credit on this account — add credit in the Console" with link).
+- **Cloud providers**: required fields (region / project / resource, model), *Detected credentials* list (e.g. "AWS profile `default` found"), help links, **Test connection**.
+- A note under the choice: "SpecForge cannot create keys for you — Anthropic only allows this in the Console."
+
+## UF-24: Project setup checklist (Release 3)
+
+- Dashboard card *Set up this project* (after create/adopt, while items are open): items with status icon and action link — *Specification folder* ✓, *Intent* (Write / Develop with AI), *Skills* (Using base skills — Customize), *Definition of done* (Recommended — Define), *Check commands* (2 awaiting confirmation — Review), *Approval rules*, *AI provider*.
+- *Dismiss* hides the card; the project overview (Projects area) keeps a *Setup checklist* entry.

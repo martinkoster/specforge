@@ -1,6 +1,6 @@
 # SpecForge — C4 Architecture
 
-**Last updated:** 2026-10-14  
+**Last updated:** 2026-11-29  
 **Inputs:** intent v0.2 (D1–D22), FR-001 – FR-116, NFR-001 – NFR-032, CON-001 – CON-015
 
 ---
@@ -134,6 +134,9 @@ SpecForge is a single installable Electron application made of three OS processe
 | ResultParser | Extracts and validates the structured result (FR-036) |
 | SecretRedactor | Redacts known secret values from every event before persistence/display (NFR-006) |
 | NotificationHub | Pending-decision read model and notification fan-out (FR-033, FR-056) |
+| SkillService (Release 3) | Resolves the effective skill per artifact type from bundled base skills and `.specforge/skills/`, validates, imports Claude skills, computes hashes (ADR-027) |
+| WorkshopService (Release 3) | Intent workshop sessions: turns, per-turn baselines, coverage, pause/resume (ADR-029) |
+| CheckRunner (Release 3) | Runs confirmed check commands in a run's execution space after the agent, evaluates pass conditions (ADR-028) |
 
 ---
 
@@ -169,6 +172,10 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-024 | Specification root per project (`specRoot` in `project.yaml`, default `spec`; chosen during adoption) | Accepted (from intent D27) |
 | ADR-025 | Workflow state (impact flags, wizard drafts, change sets, in-flight decisions) in DB tables outside the rebuildable index | Accepted (2026-11-19) |
 | ADR-026 | Chat changes captured by a per-message workspace baseline (git temporary-index tree / non-git snapshot) | Accepted (2026-11-19) |
+| ADR-027 | Artifact skills: bundled base skills + project `SKILL.md` files, resolved and injected by SpecForge (agent setting sources stay off) | Accepted (from intent D29, 2026-11-29) |
+| ADR-028 | Definition of done: DoD item reports in the structured result + confirmed check commands run by SpecForge in the execution space | Accepted (from intent D30, 2026-11-29) |
+| ADR-029 | Intent workshop as resumable `workshop` runs with a per-turn baseline of the intent file and a structured turn result | Accepted (from intent D28, 2026-11-29) |
+| ADR-030 | Guided provider setup: Console deep link, verification by connection-test run, credential detection by presence only | Accepted (from intent D31, 2026-11-29) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -392,3 +399,30 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 **Context**: ADR-016 records a file's prior content when a write request is approved. Approved shell commands (formatters, generators, `sed -i`) change files without a write-tool request, so their prior content would be missing and *Revert* incomplete (NFR-031 requires 100 %).
 **Decision**: Before each chat agent turn that may write, SpecForge stores a workspace baseline: in git mode a tree written from a temporary index (`GIT_INDEX_FILE` = temp file, `git add -A`, `git write-tree`; respects `.gitignore`; the user's index and working tree are untouched); in non-git mode an incremental SnapshotStore snapshot (ADR-011). After the turn, the workspace is diffed against the baseline; every changed path becomes a `ChatChange` with `beforeRef` = baseline blob. *Revert* restores selected paths from the baseline (3-way diff if the file changed since). This refines ADR-016; its policy rules are unchanged.
 **Consequences**: (+) Complete, tool-independent attribution and undo. (−) Two to three extra Git invocations per write-capable turn (~1 s on Windows); ignored files (e.g. build output) are not tracked — stated in the thread.
+
+### ADR-027: Artifact skills resolved and injected by SpecForge
+**Status**: Accepted (2026-11-29, implements intent D29)
+**Context**: Conventions for generated artifacts are built into the prompts (`targetGuidance`, the context assembler's system append); users cannot adapt them per project, and implementation runs have no definition of done. Claude Code's native skills and settings are loaded only through the agent's setting sources, which stay disabled because project settings could pre-approve tools and bypass the relay (spike S1, ADR-013).
+**Decision**: Base skills are Markdown files with front-matter bundled as application resources (package `@specforge/skills`, one `SKILL.md` per artifact type, versioned with SpecForge). Project skills live in `.specforge/skills/<name>/SKILL.md` (Claude skill format: `name`, `description` + SpecForge fields `artifact`, `mode`, `requiredSections`, `requiredFields`, `keyPoints`, `dod`, `checks`; zod-validated). A `SkillResolver` in the application layer produces the effective skill: `extend` appends the project body under "Project rules" and unions list fields, `replace` uses the project skill alone; invalid project skills fall back to the base skill with a reported issue. The ContextAssembler and the spec-run prompt builder take the effective skill instead of built-in conventions; spec validation adds the skill's required sections/fields. The run stores `run_skill` rows (artifact, source, mode, SHA-256 of the effective text, base version). The adapter keeps `settingSources: []`; `.claude/skills` is only read by the import (copy with preview).
+**Alternatives**: Enable the agent's project setting source so Claude Code loads skills natively (rejected: re-opens the relay bypass); store skills in the database (rejected: not versioned with the repository, not shareable).
+**Consequences**: (+) One mechanism for all artifact standards, adaptable per project, reproducible via hashes. (+) Permissions unaffected (NFR-034). (−) Base skill changes alter prompts across projects — mitigated by recording the base version per run and release notes. (−) Prompt size grows by the skill text (counted in the context budget).
+
+### ADR-028: Definition of done with confirmed check commands
+**Status**: Accepted (2026-11-29, implements intent D30)
+**Context**: The structured result (ADR-008) carries the agent's own claims about tests and coverage. Commands defined in a repository are untrusted input when a project is cloned.
+**Decision**: (1) The implementation skill's `dod` items are part of the prompt; the result schema gains `dod: [{id, status, note}]`; missing items become `not_reported`. (2) After the agent completes, ExecutionService calls `CheckRunner` before the story moves to Review (story sub-state `checking`, slot held): every declared check runs with `execFile`/`spawn` and an argument array (no shell), cwd = the run's worktree or snapshot workspace, environment = the agent environment without provider secrets, per-check timeout (default 600 s), process-tree kill on timeout (ProcessRegistry), output redacted and stored in the run log store. Passed = exit code 0 and, if declared, the pass condition (`pattern` with one numeric capture group compared with `min`/`max`). (3) Checks run only if the project's `check_confirmation.fingerprint` equals SHA-256 of the normalised declared list; otherwise every check is stored as `awaiting_confirmation`. The confirmation is machine-local (DB), so clones never arrive confirmed. *Run checks now* after confirming re-runs them in the same execution space while the story is in Review.
+**Alternatives**: Let the agent run the commands (rejected: evidence would again be the agent's claim); hard gate on failure (rejected by D30: the human decides).
+**Consequences**: (+) Deterministic evidence in the review. (−) Longer time to Review; checks occupy the run slot. (−) Checks need the project's toolchain on the machine — failures to start are reported as `error`, not as failed checks.
+
+### ADR-029: Intent workshop as resumable workshop runs
+**Status**: Accepted (2026-11-29, implements intent D28)
+**Context**: The workshop is a long, multi-turn dialogue that updates one file and must survive pauses and restarts (FR-118–FR-121); the chat (ADR-016/026) and the feature wizard (ADR-025) already provide resumable sessions and per-turn baselines.
+**Decision**: Each agent turn is a `workshop` run resuming the session's agent session (D5). Write permission is restricted by PermissionPolicy to the intent file; requests are relayed (an *Always allow for this workshop* rule scoped to the file is offered). Before each turn SpecForge stores a baseline of the intent file (git: blob via temporary index as in ADR-026; non-git: SnapshotStore blob); *Undo last update* restores it (3-way if edited since). The agent ends each turn with a fenced `specforge-workshop` JSON block `{question: {text, keyPointId, why, suggestions[]}, coverage: [{keyPointId, state}], changedSections[], proposeFinish}` validated with zod; an invalid block keeps the previous coverage and shows the raw answer. Session state (`workshop_session`, `workshop_turn`) is workflow state outside the rebuildable index (ADR-025). If the agent session cannot be resumed, a new session starts with the stored summary + current file. Workshop runs are spec runs (outside the concurrency limit) and follow the non-git writer rule (FR-116b).
+**Alternatives**: A chat mode (rejected in D28: no coverage or structure); a form wizard (rejected in D28: less brainstorming).
+**Consequences**: (+) Reuses relay, baselines, resume and validation. (−) One agent turn per answer (latency of a session resume, typically seconds).
+
+### ADR-030: Guided provider setup without key creation
+**Status**: Accepted (2026-11-29, implements intent D31)
+**Context**: Anthropic's Admin API cannot create API keys (CON-016); SpecForge never calls model APIs itself (CON-004).
+**Decision**: The provider step opens fixed, allow-listed Console URLs through main (`shell.openExternal`, https only, constant list). Verification uses the existing `connection_test` run through the agent; the adapter maps the runtime's error output to `invalid_key` / `no_credit` / `rate_limited` / `network` / `runtime_error` with explanations. Cloud credential detection checks presence only — environment variables (names, not values), `~/.aws/config` profile names, the gcloud application-default credentials file, an `az` executable — and never reads or stores secret values. A spike S4 clarifies whether a Claude Console OAuth login is permitted and feasible for third-party apps; no OAuth code before a decision.
+**Consequences**: (+) No new network code in SpecForge (NFR-009 unchanged). (−) Error classification depends on the runtime's messages — unknown errors fall back to the raw (redacted) message.

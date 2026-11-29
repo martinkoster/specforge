@@ -1,6 +1,6 @@
 # SpecForge — Service Design (Core service components)
 
-**Last updated:** 2026-10-14
+**Last updated:** 2026-11-29
 
 All services run inside the Core utilityProcess (ADR-002). "Public interface" = IPC commands/queries/events exposed to the UI (via `ipc-contract`, ADR-015) and internal ports used by other services. Dependency direction is strictly top-down (no cycles): **Application services → Domain ← Infrastructure adapters**; application services may depend on Scheduler, PermissionBroker and infrastructure ports, never on each other except where listed.
 
@@ -13,7 +13,7 @@ SpecService ──────► WorkspaceIndexer, ExecutionService, ContextAss
 BoardService ─────► WorkspaceIndexer, Scheduler, ExecutionSpaceManager (working-copy status)
 ReviewService ────► BoardService, Scheduler, ExecutionSpaceManager
 ExecutionService ─► Scheduler (post), ExecutionSpaceManager, ContextAssembler, PermissionBroker, AgentAdapter registry,
-                    ResultParser, SecretRedactor, ProcessRegistry, SecretVault
+                    ResultParser, SecretRedactor, ProcessRegistry, SecretVault, CheckRunner (Release 3)
 Scheduler ────────► SchedulingPolicy, DependencyGraph, ExecutionSpaceManager, RunLauncher port (implemented by ExecutionService)
 ChatService ──────► ExecutionService, ContextAssembler, PermissionBroker, ExecutionSpaceManager / SnapshotStore, WorkspaceIndexer
 QualityService ───► ExecutionService, ContextAssembler, SpecService
@@ -22,9 +22,12 @@ PlanService ──────► BoardService, SettingsService, DependencyGraph
 FeatureService ───► ExecutionService, ContextAssembler, ImpactService, SpecService,
                     BoardService, ReviewService, WorkspaceIndexer, Git port                (Release 2)
 ImpactService ────► WorkspaceIndexer, ExecutionService                                     (Release 2)
+SkillService ─────► WorkspaceIndexer (project skill files), bundled base skills           (Release 3)
+WorkshopService ──► ExecutionService, ContextAssembler, SkillService, ExecutionSpaceManager / SnapshotStore (Release 3)
+CheckRunner ──────► ProcessRegistry, SecretRedactor, SkillService                         (Release 3)
 DashboardService ─► PhaseStatusPolicy, NextStepPolicy, NotificationHub (read models)
 PermissionBroker ─► PermissionPolicy, NotificationHub
-ContextAssembler ─► WorkspaceIndexer
+ContextAssembler ─► WorkspaceIndexer, SkillService (Release 3)
 WorkspaceIndexer ─► ArtifactStore ─► FileSystem port
 ExecutionSpaceManager ─► Git port, SnapshotStore ─► FileSystem port
 NotificationHub ◄── domain events (subscribe only)
@@ -84,10 +87,10 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 ## ExecutionService
 **Purpose**: Own the lifecycle of runs: prepare, launch, stream, finish, cancel, resume, retry, timeouts, recovery.
 **Public Interface**: `run.list(projectId)`, `run.get(id)`, `run.stream.subscribe(id)` (batched events), `run.cancel(id)`, `run.retry(storyId, {reuseBranch})` and `run.resume(id)` (both post `RetryRequested` / `ResumeRequested` to the Scheduler — never started directly), `run.discard(id)`; internal `startSpecRun(...)` (outside the limit; emits `WorkspaceWriterChanged` for write-capable chat/spec runs in non-git mode), `RunLauncher.launch(...)` (the only start path for implement/correct/retry/resume runs); events `RunStarted`, `RunStatusChanged`, `RunFinished`.
-**Dependencies**: Scheduler (`post`), AgentAdapter registry, ExecutionSpaceManager, ContextAssembler, PermissionBroker, ResultParser, SecretRedactor, ProcessRegistry, Persistence, main-process SecretVault (env secrets).
+**Dependencies**: Scheduler (`post`), AgentAdapter registry, ExecutionSpaceManager, ContextAssembler, PermissionBroker, ResultParser, SecretRedactor, ProcessRegistry, Persistence, main-process SecretVault (env secrets), CheckRunner (Release 3).
 **Data Owned**: `run`, `run_event`, `run_result`, `execution_space` (with ExecutionSpaceManager), `recommendation`, `file_touch`.
 **Scalability Notes**: One agent process per run; event writes batched in transactions every 100 ms or 200 events; per-run memory ring buffer for live UI.
-**Resilience Notes**: Timeouts (max duration and idle; time in `awaiting_approval` pauses both, FR-042; no permission prompt timeout); persisted log loses at most the last 1 s on crash (FR-040, NFR-015); adapter errors → `failed` with reason (NFR-017); startup: non-terminal runs → `interrupted`, orphan PIDs killed via ProcessRegistry; on app close: abort all, mark `interrupted` (FR-041).
+**Resilience Notes**: Timeouts (max duration and idle; time in `awaiting_approval` pauses both, FR-042; no permission prompt timeout); persisted log loses at most the last 1 s on crash (FR-040, NFR-015); adapter errors → `failed` with reason (NFR-017); startup: non-terminal runs → `interrupted`, orphan PIDs killed via ProcessRegistry; on app close: abort all, mark `interrupted` (FR-041). **Release 3**: after an implementation/correction run completes, `CheckRunner.run(run)` executes the confirmed checks before the story moves to Review (sub-state `checking`, slot held; ADR-028); `run.checks.runNow(runId)` re-runs them in Review after a confirmation.
 
 ## ExecutionSpaceManager
 **Purpose**: Provide isolated execution spaces and compute changes.
@@ -99,8 +102,8 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 ## ContextAssembler
 **Purpose**: Build prompts and system-prompt appendices for runs.
 **Public Interface**: internal `forImplementation(story, run) → {prompt, systemAppend, digest}`, `forSpec(kind, inputs)`, `forCorrection(parentRun, feedback)` (feedback pre-filled from `in_flight_decision.pending_feedback` when present, FR-110, Release 2).
-**Dependencies**: WorkspaceIndexer (story, linked elements, instructions), Persistence (predecessor results, concurrent runs, file touches).
-**Content (implementation)**: story + acceptance criteria; epic goal, epic acceptance criteria and sibling stories (status; summaries and changed files of Done ones) (FR-099); linked requirements/design/ADRs (full text up to a budget, then titles + paths); project instructions; blocking predecessors with summary + changed files; related and concurrently running stories with status + touched files; scope rule ("implement only this story; do not modify `spec/`; report missing dependencies"); test expectation; result schema instruction (ADR-008). **Rework stories** (`reworks:`, FR-109, Release 2): additionally the original story text, its last run summary and changed files.
+**Dependencies**: WorkspaceIndexer (story, linked elements, instructions), Persistence (predecessor results, concurrent runs, file touches), SkillService (effective skill per run kind, Release 3).
+**Content (implementation)**: story + acceptance criteria; epic goal, epic acceptance criteria and sibling stories (status; summaries and changed files of Done ones) (FR-099); linked requirements/design/ADRs (full text up to a budget, then titles + paths); project instructions; blocking predecessors with summary + changed files; related and concurrently running stories with status + touched files; scope rule ("implement only this story; do not modify `spec/`; report missing dependencies"); test expectation; result schema instruction (ADR-008). **Rework stories** (`reworks:`, FR-109, Release 2): additionally the original story text, its last run summary and changed files. **Skills** (Release 3, ADR-027): the effective skill of the run's artifact type replaces the built-in conventions; implementation runs also get the DoD items and the `dod` part of the result schema; the used skills are returned for `run_skill`.
 **Resilience Notes**: Size budget with deterministic truncation; digest stored on the run (FR-037).
 
 ## PermissionBroker
@@ -145,14 +148,14 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Purpose**: Run the first-start setup wizard, health checks and publish capabilities (limited mode).
 **Public Interface**: `setup.state()`, `setup.detectRuntime()`, `setup.saveProvider({kind, …})` (secrets → SecretVault), `setup.testConnection()` (tiny `connection_test` run), `setup.detectGit()`, `setup.suggestRules()`, `setup.saveDefaults(rules, execDefaults)`, `setup.complete()`, `setup.skip()`, `health.run()`; event `CapabilitiesChanged`.
 **Dependencies**: AgentAdapter registry, SettingsService (global rules, defaults), ExecutionService (connection test), Git port, SecretVault.
-**Data Owned**: `app_setup`.
+**Data Owned**: `app_setup`. **Release 3** (ADR-030): `setup.providerGuide(kind)` (steps, allow-listed Console URLs), `setup.detectCloudCredentials(kind)` (presence only), `system.openExternal(urlId)` (main, allow-list); connection-test errors classified (`invalid_key` / `no_credit` / `rate_limited` / `network` / `runtime_error`).
 **Resilience Notes**: Each step idempotent and resumable; health check at startup; capability loss (e.g. executable removed) switches to limited mode without crashing (ADR-018).
 
 ## DashboardService
 **Purpose**: Provide the dashboard read model: phase statuses, next step, story stats, runs, pending decisions, artifacts, usage, activity.
 **Public Interface**: `dashboard.get(projectId)`, `activity.list(projectId, {limit, before})`, `usage.summary(projectId, {from, to})` (Release 2); event `DashboardChanged` (debounced 250 ms).
 **Dependencies**: Domain `PhaseStatusPolicy`, `NextStepPolicy` (ADR-017), Persistence (views), NotificationHub (pending decisions).
-**Data Owned**: `activity` (append-only feed).
+**Data Owned**: `activity` (append-only feed). **Release 3**: `setupChecklist.get(projectId)` / `setupChecklist.dismiss(projectId)` — rule-based items (spec root, intent, skills, DoD, check confirmation, approval rules, provider) computed like the next step (ADR-017); dismissal stored in `project_settings`.
 **Scalability Notes**: Aggregates via indexed SQL (`story` by status, `run` by status, `run_result.usage`); < 1 s for 1,000 stories/runs (NFR-030).
 
 ## QualityService
@@ -214,3 +217,24 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Purpose**: Track and terminate agent process trees cross-platform.
 **Public Interface**: `register(runId, pid)`, `killTree(pid)`, `cleanupOrphans()`.
 **Notes**: Windows `taskkill /PID <pid> /T /F`; POSIX: signal process group (SIGTERM, then SIGKILL after 5 s). Orphan check validates PID + start time/command line before killing to avoid PID reuse.
+
+## SkillService (Release 3)
+**Purpose**: Provide the effective skill per artifact type and manage project skills.
+**Public Interface**: `skills.list(projectId)` (artifact, effective source/mode, status, hash), `skills.get(projectId, artifact)` (base, project, effective text, diff), `skills.customize(projectId, artifact)` (creates the project skill from a template), `skills.save(projectId, artifact, content)`, `skills.reset(projectId, artifact)`, `skills.importCandidates(projectId)` / `skills.import(projectId, [{path, artifact, mode}])`; internal `resolve(projectId, artifact) → EffectiveSkill {text, requiredSections, requiredFields, keyPoints, dod, checks, uses: RunSkillUse[]}`; event `SkillsChanged` (file watcher on `.specforge/skills/**`).
+**Dependencies**: WorkspaceIndexer / ArtifactStore (files), bundled base skills (`@specforge/skills`).
+**Data Owned**: none (files are the source of truth; parsed skills cached per content hash).
+**Resilience Notes**: Invalid project skill → issue reported, base skill used; skill writes are atomic; `.specforge/**` stays write-protected for agents (FR-116a).
+
+## WorkshopService (Release 3)
+**Purpose**: Run intent workshop sessions.
+**Public Interface**: `workshop.start(projectId, {intentPath})` (or returns the open session), `workshop.get(sessionId)`, `workshop.answer(sessionId, {answer | skip | focusKeyPoint})`, `workshop.undo(sessionId)`, `workshop.pause(sessionId)`, `workshop.finish(sessionId)`; events `WorkshopUpdated`.
+**Dependencies**: ExecutionService (`workshop` runs, session resume), ContextAssembler (`forWorkshop`: intent skill, intent file, coverage, summary), SkillService, ExecutionSpaceManager / SnapshotStore (per-turn baseline, ADR-026 mechanism), ResultParser (`specforge-workshop` block).
+**Data Owned**: `workshop_session`, `workshop_turn`.
+**Resilience Notes**: State persisted after every turn; an interrupted turn is shown with *Retry*; lost agent session → new session with summary (ADR-029); the intent file is written only through the relay.
+
+## CheckRunner (Release 3)
+**Purpose**: Execute a run's confirmed check commands and evaluate them.
+**Public Interface**: internal `run(run) → CheckResult[]`; UI `checks.confirm(projectId, fingerprint)`, `checks.pending(projectId)`.
+**Dependencies**: SkillService (declared checks), ProcessRegistry (spawn, tree kill), SecretRedactor, Persistence (`check_confirmation`, `check_result`).
+**Data Owned**: `check_confirmation`, `check_result`.
+**Resilience Notes**: Sequential, one timeout per check; a check that cannot start → `error`; app close during checks → story stays In Progress with `interrupted` checks and *Run checks now* in the recovery path; never runs in the main workspace (ADR-028).

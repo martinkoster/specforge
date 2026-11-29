@@ -40,6 +40,33 @@ const DESIGN = [
   '',
 ].join('\n');
 
+const ANALYZED_INTENT = [
+  '---',
+  'kind: intent',
+  'approval: draft',
+  '---',
+  '# Intent',
+  '## As-is',
+  'A small web shop: customers log in and place orders.',
+  '## Desired change',
+  '_Describe the change you want to make._',
+  '',
+].join('\n');
+
+const ANALYZED_DESIGN = [
+  '---',
+  'kind: design',
+  'approval: draft',
+  '---',
+  '# Current-state design',
+  '## Technologies',
+  '- Ruby 3.3, Rails 7.1',
+  '## Components',
+  '### UC-001: Log in',
+  'Addresses FR-001 and FR-002.',
+  '',
+].join('\n');
+
 const EPIC =
   '---\nkind: epic\nid: EP-001\ntitle: Accounts\napproval: draft\nrequirements: [FR-001, FR-002]\n---\n## Goal\nUsers manage their sessions.\n## Value\nAccess control.\n## Acceptance criteria\n- [ ] Users can log in and out.\n';
 
@@ -47,35 +74,263 @@ const story = (id: string, title: string, extra = '') =>
   `---\nkind: story\nid: ${id}\ntitle: ${title}\nstatus: backlog\napproval: draft\nsize: S\nepic: EP-001\nrequirements: [FR-001]\n${extra}---\n## Description\nAs a user I want ${title.toLowerCase()}.\n## Acceptance criteria\n- [ ] ${title} works.\n`;
 
 /** The scripted behaviour per run kind and target. */
+const TEST_CONCEPTS = [
+  '---',
+  'kind: test_concepts',
+  'approval: draft',
+  '---',
+  '# Test concepts: accounts',
+  '',
+  '### TC-001: Log in with valid credentials',
+  '**Covers**: FR-001, US-001',
+  '**Steps**: Enter a valid e-mail and password, submit.',
+  '**Expected**: The user is signed in.',
+  '',
+  '### TC-002: Reject a wrong password',
+  '**Covers**: FR-001',
+  '**Steps**: Enter a wrong password.',
+  '**Expected**: An error message; the user stays signed out.',
+  '',
+].join('\n');
+
 export function testAgentScript(request: RunRequest): MockStep[] {
   const { prompt } = request;
-  if (request.kind === 'generate' || request.kind === 'refine') {
-    if (prompt.includes('spec/02_requirements'))
-      return [write('spec/02_requirements/functional_requirements.md', REQUIREMENTS), { type: 'result', text: 'Requirements written.' }];
-    if (prompt.includes('spec/03_design')) return [write('spec/03_design/design.md', DESIGN), { type: 'result', text: 'Design written.' }];
-    if (prompt.includes('spec/04_user_stories/epics'))
-      return [write('spec/04_user_stories/epics/EP-001-accounts.md', EPIC), { type: 'result', text: 'Epics written.' }];
-    if (prompt.includes('spec/04_user_stories')) {
-      return [
-        write('spec/04_user_stories/US-001-log-in.md', story('US-001', 'Log in')),
+  // US-089: delta generation — a new element with the next free ID, a modified and a deprecated element (Edit), and in
+  // the design phase a new ADR (written as Accepted; SpecForge makes it Proposed).
+  const delta = /^Generate the delta (requirements|design) for the feature intent \S+ \((FI-\d+)\)/.exec(prompt);
+  if (request.kind === 'generate' && delta) {
+    const [, phase, fi] = delta as unknown as [string, string, string];
+    const folder = /Write only files inside (\S+)\//.exec(prompt)?.[1] ?? '';
+    const scoped = [...prompt.matchAll(/^- ((?:FR|NFR|CON|UC|BP|UF|ADR)-\d+) "([^"]*)" \(([^)]+)\):/gm)].map((m) => ({
+      id: m[1]!,
+      title: m[2]!,
+      path: m[3]!,
+    }));
+    const prefix = phase === 'requirements' ? 'FR' : 'UC';
+    const nextId = new RegExp(`Next free IDs: .*?\\b(${prefix}-\\d+)`).exec(prompt)?.[1] ?? `${prefix}-900`;
+    const nextAdr = /Next free IDs: .*?\b(ADR-\d+)/.exec(prompt)?.[1] ?? 'ADR-900';
+    const inFolder = scoped.filter((s) => s.path.startsWith(`${folder}/`) && s.id.startsWith(prefix));
+    const steps: MockStep[] = [];
+    const edit = (file_path: string, old_string: string, new_string: string): MockStep => ({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path, old_string, new_string },
+    });
+    const [first, second] = inFolder;
+    if (first) {
+      const heading = `### ${first.id}: ${first.title}`;
+      steps.push(
+        edit(
+          first.path,
+          heading,
+          `### ${nextId}: Comment on tasks\n**Feature**: ${fi}\nUsers comment on tasks and mention teammates.\n\n${heading}\nChanged by ${fi}: shows the comments.`,
+        ),
+      );
+    }
+    if (second)
+      steps.push(
+        edit(second.path, `### ${second.id}: ${second.title}`, `### ${second.id}: [DEPRECATED] ${second.title} — replaced by ${fi}`),
+      );
+    if (phase === 'design') {
+      steps.push(
         write(
-          'spec/04_user_stories/US-002-log-out.md',
+          `${folder}/adr-${fi.toLowerCase()}.md`,
+          `---\nkind: adr\napproval: draft\n---\n### ${nextAdr}: Comment storage\n**Feature**: ${fi}\n**Status**: Accepted\n**Context**: Comments need storage.\n**Decision**: One table per comment.\n`,
+        ),
+      );
+    }
+    return [...steps, { type: 'result', text: 'Delta written.' }];
+  }
+  // US-093 (FR-108): the Epic & stories phase — the chosen epic (a new epic file, or the extended epic), four stories of
+  // which one reworks a Done story of the scope, and an adjustment of a not-started story.
+  const plan = /^Plan the epic and user stories for the feature intent \S+ \((FI-\d+)\)/.exec(prompt);
+  if (request.kind === 'generate' && plan) {
+    const folder = /Write only files inside (\S+)\//.exec(prompt)?.[1] ?? '';
+    const created = /Create the new epic (EP-\d+) "([^"]*)" as (\S+\.md)/.exec(prompt);
+    const epicId = created?.[1] ?? /Extend the existing epic (EP-\d+)/.exec(prompt)?.[1] ?? 'EP-900';
+    const requirement = /^- ((?:FR|NFR)-\d+) /m.exec(prompt)?.[1] ?? 'FR-001';
+    const done = [...prompt.matchAll(/^- (US-\d+) "([^"]*)" \(Done, (\S+)\):/gm)].map((m) => ({ id: m[1]!, title: m[2]! }));
+    const notStarted = [...prompt.matchAll(/^- (US-\d+) "[^"]*" \((?:Backlog|Ready), (\S+)\):/gm)].map((m) => m[2]!);
+    let next = Number(/Next free IDs: .*?\bUS-(\d+)/.exec(prompt)?.[1] ?? '900');
+    const storyFile = (title: string, extra = '') => {
+      const id = `US-${String(next++).padStart(3, '0')}`;
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      return write(
+        `${folder}/${id}-${slug}.md`,
+        `---\nkind: story\nid: ${id}\ntitle: ${title}\nstatus: backlog\napproval: draft\nsize: S\nepic: ${epicId}\nrequirements: [${requirement}]\n${extra}---\n## Description\nAs a user I want ${title.toLowerCase()}.\n## Acceptance criteria\n- [ ] ${title} works.\n`,
+      );
+    };
+    const steps: MockStep[] = [];
+    if (created) {
+      steps.push(
+        write(
+          created[3]!,
+          `---\nkind: epic\nid: ${epicId}\ntitle: ${created[2]}\napproval: draft\nrequirements: [${requirement}]\n---\n## Goal\n${created[2]}.\n## Value\nTeams discuss work where it happens.\n## Acceptance criteria\n- [ ] ${created[2]} is delivered.\n`,
+        ),
+      );
+    }
+    const titles = ['Comment list', 'Add a comment', 'Mention teammates', 'Comment notifications'];
+    const first = `US-${String(next).padStart(3, '0')}`;
+    for (const [i, title] of titles.slice(0, done.length > 0 ? 3 : 4).entries()) {
+      steps.push(storyFile(title, i === 1 ? `depends_on:\n  - id: ${first}\n    rationale: Comments are listed first.\n` : ''));
+    }
+    if (done[0]) steps.push(storyFile(`Show comments in ${done[0].title}`, `reworks: [${done[0].id}]\n`));
+    if (notStarted[0])
+      steps.push({
+        type: 'tool',
+        toolName: 'Edit',
+        input: { file_path: notStarted[0], old_string: '## Description', new_string: '## Description\nAlso shows the number of comments.' },
+      });
+    return [...steps, { type: 'result', text: 'Epic and stories written.' }];
+  }
+  if (request.kind === 'generate' || request.kind === 'refine') {
+    // The target folder below the project's specification root (US-078), or the folder of a refined artifact.
+    const target = /Write only files inside (\S+)\//.exec(prompt)?.[1] ?? /Edit only (\S+)\/[^/\s]+\.md /.exec(prompt)?.[1] ?? '';
+    if (target.endsWith('/02_requirements'))
+      return [write(`${target}/functional_requirements.md`, REQUIREMENTS), { type: 'result', text: 'Requirements written.' }];
+    if (target.endsWith('/03_design')) return [write(`${target}/design.md`, DESIGN), { type: 'result', text: 'Design written.' }];
+    // US-113 (FR-011): test scenarios referencing a requirement and a story.
+    if (target.endsWith('/05_test_concepts'))
+      return [write(`${target}/accounts.md`, TEST_CONCEPTS), { type: 'result', text: 'Test concepts written.' }];
+    if (target.endsWith('/04_user_stories/epics'))
+      return [write(`${target}/EP-001-accounts.md`, EPIC), { type: 'result', text: 'Epics written.' }];
+    if (target.endsWith('/04_user_stories')) {
+      return [
+        write(`${target}/US-001-log-in.md`, story('US-001', 'Log in')),
+        write(
+          `${target}/US-002-log-out.md`,
           story('US-002', 'Log out slow', 'depends_on:\n  - id: US-001\n    rationale: Needs a session.\n'),
         ),
-        write('spec/04_user_stories/US-003-remember-me.md', story('US-003', 'Remember me')),
+        write(`${target}/US-003-remember-me.md`, story('US-003', 'Remember me')),
         { type: 'result', text: 'Stories written.' },
       ];
     }
     return [{ type: 'result', text: 'Nothing to do.' }];
   }
+  if (request.kind === 'analyze') {
+    // US-080: current-state drafts below the specification root; the "intrude" variant (analysis limited to a folder
+    // named intrude) also tries a source write (denied by the relay) and changes README.md around the relay.
+    const root = /Write only files inside (\S+)\//.exec(prompt)?.[1] ?? '';
+    const steps: MockStep[] = [
+      write(`${root}/01_intent/intent.md`, ANALYZED_INTENT),
+      write(`${root}/03_design/current_state.md`, ANALYZED_DESIGN),
+      write(`${root}/02_requirements/current_requirements.md`, REQUIREMENTS),
+    ];
+    if (/Limit the analysis to these folders: .*\bintrude\b/.test(prompt)) {
+      steps.push(write('src/intruder.ts', 'export {};\n'), { type: 'sneakWrite', file_path: 'README.md', content: 'overwritten\n' });
+    }
+    return [...steps, { type: 'result', text: 'Current-state drafts written.' }];
+  }
+  if (request.kind === 'impact') {
+    // US-088 (FR-106 acceptance example): the data-model design element, the epic "Task management" and the Done story
+    // implementing the task detail view, found in the element index of the prompt, streamed as IMPACT lines.
+    const find = (pattern: RegExp) => pattern.exec(prompt)?.[1];
+    const found = [
+      ['design', find(/^- ((?:UC|BP|UF)-\d+): .*data model/im), 'medium', 'Comments need a new entity in the task data model.'],
+      ['epic', find(/^- (EP-\d+): Task management/m), 'high', 'Comments extend task management.'],
+      [
+        'story_done',
+        find(/^- (US-\d+): .*detail view.* \(done\)/im),
+        'medium',
+        'Its task detail view must show the comments (rework candidate).',
+      ],
+    ].filter((f) => f[1] !== undefined);
+    const lines = found.map(
+      ([category, targetRef, confidence, reason]) => `IMPACT ${JSON.stringify({ category, targetRef, confidence, reason })}`,
+    );
+    return [
+      { type: 'output', text: 'Analysing code…' },
+      ...lines.map((text): MockStep => ({ type: 'output', text })),
+      { type: 'result', text: 'Impact analysed.' },
+    ];
+  }
+  if (request.kind === 'feature_review') {
+    // US-083 (FR-103 acceptance example): the first round enhances "Users can comment on tasks" and asks about the
+    // formatting; the answer round records it and is done. An idea mentioning "duplicate" is reported as covered.
+    const answer = /→ (.+)$/m.exec(prompt)?.[1]?.trim();
+    const covered = /^Idea: .*\bduplicate\b/im.test(prompt)
+      ? { ref: /^- (FI-\d+):/m.exec(prompt)?.[1] ?? 'FR-001', text: 'Already covered.' }
+      : null;
+    const review = {
+      title: 'Task comments',
+      draft: {
+        problem: 'Team members cannot discuss a task where it lives.',
+        goal: 'Users comment on tasks and mention teammates.',
+        inScope: ['Comments on tasks', '@mentions of teammates'],
+        outOfScope: ['Attachments'],
+        successCriteria: ['A new comment is visible to everyone viewing the task'],
+        constraints: [],
+        assumptions: answer ? [`Comments use ${answer}`] : [],
+      },
+      overlaps: [],
+      conflicts: [],
+      suggestedEpic: null,
+      covered: answer ? null : covered,
+      questions: answer
+        ? []
+        : [
+            {
+              id: 'q1',
+              text: 'Which formatting may comments use?',
+              why: 'Affects storage and rendering.',
+              options: ['Plain text', 'Markdown', 'Rich text'],
+            },
+          ],
+      done: answer !== undefined,
+    };
+    return [
+      { type: 'output', text: 'Reviewing the feature idea…' },
+      { type: 'result', text: `Review done.\n\`\`\`specforge-result\n${JSON.stringify(review)}\n\`\`\`\n` },
+    ];
+  }
   if (request.kind === 'clarify') {
     return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ done: true, items: [] })}\n\`\`\`\n` }];
   }
+  // US-105 (FR-100): the epic completeness check reports a criterion about the password reset email as a gap.
+  if (request.kind === 'quality_check' && prompt.startsWith('Epic completeness check')) {
+    const criteria = [...prompt.matchAll(/^- ((?:EAC|AC)-\d+): (.*)$/gm)].map(([, id, text]) =>
+      /password reset email/i.test(text!)
+        ? {
+            id,
+            covered: false,
+            explanation: 'Password reset email not covered',
+            followUp: { title: 'Send the password reset email', description: 'No story sends the password reset email.' },
+          }
+        : { id, covered: true, explanation: 'Covered by the changes.' },
+    );
+    return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ criteria })}\n\`\`\`\n` }];
+  }
   if (request.kind === 'quality_check') return [{ type: 'result', text: '```specforge-result\n{"findings":[]}\n```\n' }];
+  // US-111 AC-3: two options for an open question, the second recommended.
+  if (request.kind === 'decision_options') {
+    const options = [
+      { label: 'Plain text', description: 'Simple to store and render.', recommended: false },
+      { label: 'Markdown', description: 'Rich formatting, sanitised on rendering.', recommended: true },
+    ];
+    return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ options })}\n\`\`\`\n` }];
+  }
+  // US-097/US-098 (FR-091): a chat request to fix a typo edits README.md and runs a build through the permission relay
+  // (the mock does not execute shell commands; tests write the command's output while the request is pending).
+  if (request.kind === 'chat' && /\btypo\b/i.test(prompt))
+    return [
+      { type: 'tool', toolName: 'Edit', input: { file_path: 'README.md', old_string: 'teh', new_string: 'the' } },
+      ...(/\bbuild\b/i.test(prompt) ? [{ type: 'tool' as const, toolName: 'Bash', input: { command: 'echo built > build.log' } }] : []),
+      { type: 'result', text: 'Fixed the typo in README.md.' },
+    ];
+  // US-098 AC-4: a chat request to change a requirement edits the requirements file.
+  if (request.kind === 'chat' && /\brequirement\b/i.test(prompt))
+    return [
+      {
+        type: 'tool',
+        toolName: 'Edit',
+        input: { file_path: 'spec/02_requirements/fr.md', old_string: 'Users log in.', new_string: 'Users log in with SSO.' },
+      },
+      { type: 'result', text: 'Changed FR-001.' },
+    ];
   if (request.kind === 'chat')
     return [
-      { type: 'output', text: 'Read-only answer.' },
-      { type: 'result', text: 'Read-only answer.' },
+      { type: 'output', text: 'Here is my answer.' },
+      { type: 'result', text: 'Here is my answer.' },
     ];
   if (request.kind === 'implement' || request.kind === 'correct') {
     const story = /user story (US-\d+): (.*?)\./.exec(prompt);
@@ -85,7 +340,15 @@ export function testAgentScript(request: RunRequest): MockStep[] {
       { type: 'output', text: `Implementing ${id}…` },
       write(`src/${id.toLowerCase()}.ts`, `export const ${id.replace('-', '_')} = true;\n`),
     ];
+    // US-109 (FR-090): a title naming a cost ("costs $0.42") makes the run report that usage.
+    const cost = /costs \$(\d+(?:\.\d+)?)/.exec(prompt)?.[1];
+    if (cost) steps.push({ type: 'usage', usage: { costUsd: Number(cost), inputTokens: 1000, outputTokens: 100 } });
+    // US-107 (FR-070): stories about the session all edit the same file, so parallel runs overlap.
+    if (/\bsession\b/i.test(title)) steps.push(write('src/auth/session.ts', `export const session = '${id}';\n`));
     if (/\bhang\b/i.test(title)) return [...steps, { type: 'hang' }];
+    // US-078: a probe story also tries to write below `docs/spec` (denied where that is the specification root) and
+    // into a top-level `spec/` folder (allowed there, e.g. RSpec tests).
+    if (/\bprobe\b/i.test(title)) steps.push(write('docs/spec/probe.md', '# not allowed\n'), write('spec/probe_spec.rb', 'describe\n'));
     if (/\bslow\b/i.test(title)) steps.push({ type: 'delay', ms: 4000 });
     // US-065 benchmark: 10 lines every 80 ms (125 lines/s) for 16 s.
     if (/\bstream\b/i.test(title)) {
@@ -99,6 +362,9 @@ export function testAgentScript(request: RunRequest): MockStep[] {
   return [{ type: 'result', text: 'PONG' }];
 }
 
+/** The scripted agent reports its provider and model like a real runtime (US-108). */
+const MODEL_STEP: MockStep = { type: 'model', provider: 'Scripted test agent', model: 'test-model' };
+
 export function createTestAgent(): MockAdapter {
-  return new MockAdapter({ script: testAgentScript });
+  return new MockAdapter({ script: (request) => [MODEL_STEP, ...testAgentScript(request)] });
 }

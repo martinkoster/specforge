@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // ContextAssembler (US-050, FR-037, FR-068, FR-099): the prompt of an implementation or correction run — story with
-// acceptance criteria, project instructions, predecessors, epic goal and siblings, linked specification elements,
+// acceptance criteria, project instructions, predecessors, reworked Done stories (US-092), epic goal and siblings, linked specification elements,
 // concurrently running stories, scope rule and result schema — deterministically truncated to a size budget.
-import type { BoardStatus, StartKind } from '@specforge/domain';
+import { specLayout, type BoardStatus, type StartKind } from '@specforge/domain';
 import { RESULT_INSTRUCTION } from './result-parser.js';
 
 export interface StoryInfo {
@@ -24,9 +24,15 @@ export interface ContextInput {
   linked: { id: string; title: string; path: string; text: string | null }[];
   epic: { id: string; title: string; goal: string | null; siblings: StoryInfo[] } | null;
   predecessors: StoryInfo[];
+  /** Done stories a rework story changes, with their story text (FR-109, FR-068, US-092). */
+  reworks?: (StoryInfo & { content: string })[];
   concurrent: { id: string; title: string; touchedFiles: string[] }[];
+  /** Other active or unmerged stories changing the same files (US-107, FR-070). */
+  overlaps?: { storyId: string; title: string; files: string[] }[];
   /** Maximum prompt size in characters. */
   budget: number;
+  /** The project's specification root (US-078); `spec` when absent. */
+  specRoot?: string;
 }
 
 export interface AssembledContext {
@@ -46,12 +52,13 @@ const STATUS: Record<BoardStatus, string> = {
   done: 'Done',
 };
 
-const SYSTEM_APPEND = [
-  'You are working on one user story in an isolated workspace managed by SpecForge.',
-  'Implement only this story. Do not modify files in spec/ or .specforge/; report missing specification changes or missing dependencies in your final message.',
-  'Run the project tests before you finish and summarise what you changed.',
-  RESULT_INSTRUCTION,
-].join('\n');
+const systemAppend = (specRoot: string): string =>
+  [
+    'You are working on one user story in an isolated workspace managed by SpecForge.',
+    `Implement only this story. Do not modify files in ${specRoot}/ or .specforge/; report missing specification changes or missing dependencies in your final message.`,
+    'Run the project tests before you finish and summarise what you changed.',
+    RESULT_INSTRUCTION,
+  ].join('\n');
 
 function stripFrontMatter(content: string): string {
   const text = content.replace(/\r\n/g, '\n');
@@ -97,6 +104,15 @@ export function assembleContext(input: ContextInput): AssembledContext {
   if (input.previousSummary) fixed.push('', '## Summary of the previous run', input.previousSummary.trim());
   if (input.instructions?.trim()) fixed.push('', '## Project instructions & conventions', input.instructions.trim());
   if (input.predecessors.length) fixed.push('', '## Blocking predecessors', ...input.predecessors.map(storyLine));
+  if (input.reworks?.length) {
+    fixed.push('', '## Reworked Done stories', 'This story changes functionality of Done stories; they stay Done.');
+    for (const r of input.reworks) {
+      fixed.push('', `### ${r.id} ${r.title} (${STATUS[r.status]})${r.summary ? `: ${r.summary}` : ''}`);
+      if (r.changedFiles.length) fixed.push(`Changed files: ${r.changedFiles.join(', ')}`);
+      const text = stripFrontMatter(r.content);
+      if (text) fixed.push(text);
+    }
+  }
   if (input.epic) {
     fixed.push('', `## Epic ${input.epic.id}: ${input.epic.title}`);
     if (input.epic.goal) fixed.push(`Goal: ${input.epic.goal}`);
@@ -108,6 +124,15 @@ export function assembleContext(input: ContextInput): AssembledContext {
       '',
       '## Stories running at the same time',
       ...input.concurrent.map((c) => `- ${c.id} ${c.title}${c.touchedFiles.length ? ` — touching ${c.touchedFiles.join(', ')}` : ''}`),
+    );
+  }
+
+  if (input.overlaps?.length) {
+    fixed.push(
+      '',
+      '## Overlapping changes',
+      'These stories change the same files on their own branches; keep your changes compatible:',
+      ...input.overlaps.map((o) => `- ${o.storyId} ${o.title}: ${o.files.join(', ')}`),
     );
   }
 
@@ -130,5 +155,5 @@ export function assembleContext(input: ContextInput): AssembledContext {
   const prompt = [...fixed, ...(linked.length ? ['', '## Linked specification', ...linked.flatMap((l) => [l, ''])] : [])]
     .join('\n')
     .trimEnd();
-  return { prompt, systemAppend: SYSTEM_APPEND, truncated };
+  return { prompt, systemAppend: systemAppend(specLayout(input.specRoot).root), truncated };
 }

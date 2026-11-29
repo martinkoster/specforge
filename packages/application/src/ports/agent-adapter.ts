@@ -69,6 +69,8 @@ export type AgentEvent =
   | { type: 'tool_use'; toolUseId: string; toolName: string; input: unknown }
   | { type: 'tool_result'; toolUseId: string; isError: boolean }
   | { type: 'usage'; usage: AgentUsage }
+  /** Provider and model of the run as far as the adapter can report them (US-108, FR-057). */
+  | { type: 'model'; provider: string | null; model: string | null }
   | { type: 'error'; message: string };
 
 export interface PermissionAsk {

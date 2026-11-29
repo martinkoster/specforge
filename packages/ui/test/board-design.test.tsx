@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KanbanBoard } from '../src/board/KanbanBoard.js';
 import { DashboardArea } from '../src/dashboard/DashboardArea.js';
@@ -166,5 +167,63 @@ describe('US-073 AC-3: no stories yet', () => {
     const stories = await screen.findByRole('region', { name: 'Stories' });
     expect(within(stories).getByText('No stories yet').closest('.empty-state')).not.toBeNull();
     expect(within(stories).getByRole('button', { name: 'Go to User stories' })).toBeInTheDocument();
+  });
+});
+
+describe('US-086 AC-4: potentially impacted cards', () => {
+  it('shows the flag with its source and reason on the card', () => {
+    const flagged = {
+      ...board,
+      columns: board.columns.map((c) =>
+        c.status === 'backlog'
+          ? {
+              ...c,
+              cards: [card('US-001', 'backlog', { impact: { sourceRef: 'FR-003', reason: 'FR-003 changed after it was approved.' } })],
+            }
+          : c,
+      ),
+    };
+    render(<KanbanBoard board={flagged as never} onMove={vi.fn(async () => ({ ok: true }))} />);
+    const us1 = screen.getByRole('article', { name: 'US-001 Story US-001' });
+    expect(within(us1).getByText('Potentially impacted')).toBeInTheDocument();
+    expect(within(us1).getByText('FR-003 changed after it was approved.')).toBeInTheDocument();
+  });
+});
+
+describe('US-091 AC-5: in-flight decisions on cards', () => {
+  it('shows the latest in-flight decision with its feature', () => {
+    const flagged = {
+      ...board,
+      columns: board.columns.map((c) =>
+        c.status === 'review'
+          ? { ...c, cards: [card('US-012', 'review', { inFlight: { decision: 'apply_in_corrections', featureId: 'FI-001' } })] }
+          : c,
+      ),
+    };
+    render(<KanbanBoard board={flagged as never} onMove={vi.fn(async () => ({ ok: true }))} />);
+    const us12 = screen.getByRole('article', { name: 'US-012 Story US-012' });
+    expect(us12).toHaveTextContent('FI-001: Apply in corrections');
+  });
+});
+
+describe('US-092 AC-2: rework stories on cards and in the drawer', () => {
+  const reworked = {
+    ...board,
+    columns: board.columns.map((c) =>
+      c.status === 'done'
+        ? { ...c, cards: [card('US-008', 'done', { reworkedBy: ['US-023'] })] }
+        : c.status === 'backlog'
+          ? { ...c, cards: [card('US-023', 'backlog', { reworks: ['US-008'] })] }
+          : c,
+    ),
+  };
+
+  it('the Done original shows "Reworked by US-xxx"; the rework story shows what it reworks', async () => {
+    render(<KanbanBoard board={reworked as never} onMove={vi.fn(async () => ({ ok: true }))} />);
+    expect(screen.getByRole('article', { name: 'US-008 Story US-008' })).toHaveTextContent('Reworked by US-023');
+    expect(screen.getByRole('article', { name: 'US-023 Story US-023' })).toHaveTextContent('Reworks US-008');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open US-008' }));
+    expect(screen.getByRole('dialog', { name: 'US-008 Story US-008' })).toHaveTextContent('Reworked by US-023');
   });
 });

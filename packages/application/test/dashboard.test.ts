@@ -89,3 +89,68 @@ describe('US-061: dashboard read model', () => {
     expect(buildDashboard({ ...input, runs: many }).activity).toHaveLength(10);
   });
 });
+
+describe('US-078 AC-1: dashboard artifacts below the specification root', () => {
+  it('groups artifacts by the phase folders of docs/spec', () => {
+    const d = buildDashboard({
+      ...input,
+      specRoot: 'docs/spec',
+      artifacts: [
+        { path: 'docs/spec/01_intent/intent.md', kind: 'intent', approval: 'approved', impacted: false },
+        { path: 'docs/spec/04_user_stories/US-001.md', kind: 'story', approval: 'draft', impacted: false },
+        { path: 'spec/02_requirements/fr.md', kind: 'other', approval: 'draft', impacted: false },
+      ],
+    });
+    expect(d.artifacts.map((a) => [a.phase, a.items.map((i) => i.path)])).toEqual([
+      ['intent', ['docs/spec/01_intent/intent.md']],
+      ['requirements', []],
+      ['design', []],
+      ['stories', ['docs/spec/04_user_stories/US-001.md']],
+    ]);
+  });
+});
+
+describe('US-094 AC-3: feature status changes appear in the activity feed', () => {
+  it('merges feature events with the runs by time', () => {
+    const d = buildDashboard({
+      ...input,
+      featureEvents: [
+        { featureId: 'FI-001', title: 'Task comments', status: 'done', at: '2026-10-16T09:30:00.000Z' },
+        { featureId: 'FI-002', title: 'Export', status: 'withdrawn', at: '2026-10-16T07:00:00.000Z' },
+      ],
+    });
+    expect(d.activity.map((a) => [a.runId, a.featureId ?? null, a.label])).toEqual([
+      ['r3', null, 'US-003: implementation running'],
+      [null, 'FI-001', 'FI-001 Task comments: Done'],
+      ['r2', null, 'Specification generate completed'],
+      ['r1', null, 'US-001: implementation completed'],
+      [null, 'FI-002', 'FI-002 Export: Withdrawn'],
+    ]);
+  });
+});
+
+describe('US-098 AC-4: code changes of the chat appear in the activity feed', () => {
+  it('lists them as "Chat change outside Kanban flow" by time', () => {
+    const d = buildDashboard({
+      ...input,
+      chatChanges: [{ runId: 'chat-1', path: 'src/board.ts', at: '2026-10-16T09:30:00.000Z' }],
+    });
+    expect(d.activity.map((a) => [a.runId, a.label])).toEqual([
+      ['r3', 'US-003: implementation running'],
+      ['chat-1', 'Chat change outside Kanban flow: src/board.ts'],
+      ['r2', 'Specification generate completed'],
+      ['r1', 'US-001: implementation completed'],
+    ]);
+  });
+});
+
+describe('US-099 AC-3: reverted chat changes appear in the activity feed', () => {
+  it('lists "Chat change reverted" at the time of the revert', () => {
+    const d = buildDashboard({
+      ...input,
+      runs: [],
+      chatChanges: [{ runId: 'chat-1', path: 'README.md', at: '2026-10-16T09:00:00.000Z', revertedAt: '2026-10-16T09:10:00.000Z' }],
+    });
+    expect(d.activity.map((a) => a.label)).toEqual(['Chat change reverted: README.md', 'Chat change outside Kanban flow: README.md']);
+  });
+});

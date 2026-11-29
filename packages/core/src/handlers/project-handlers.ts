@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Project registry on the IPC contract (US-017): recent projects, rename, remove, locate.
+// Project registry on the IPC contract (US-017, US-115): recent projects, overview, rename, remove, locate.
 import { ProjectRegistry, ProjectRegistryError, type ProjectFolders, type ProjectRecords } from '@specforge/application';
 import type { PhaseInputs } from '@specforge/domain';
 import { IpcError, type ContractHandlers } from '@specforge/ipc-contract';
@@ -9,6 +9,7 @@ export interface ProjectHandlerDeps {
   index: { phaseInputs(projectId: string): PhaseInputs };
   folders: ProjectFolders;
   activeRuns(projectId: string): Promise<number>;
+  pendingDecisions(projectId: string): Promise<number>;
 }
 
 /** Reports registry errors with their own code so the UI can react (e.g. RUNS_ACTIVE). */
@@ -27,9 +28,11 @@ export function createProjectHandlers(deps: ProjectHandlerDeps): ContractHandler
     phaseInputs: async (id) => deps.index.phaseInputs(id),
     // Generation runs are not tracked yet (execution store); phases show their approval state meanwhile.
     generatingPhases: async () => [],
+    pendingDecisions: deps.pendingDecisions,
   });
   return {
     'projects.recent': () => mapped(() => registry.recent()),
+    'projects.overview': () => mapped(() => registry.overview()),
     'projects.rename': ({ projectId, name }) => mapped(async () => (await registry.rename(projectId, name), {})),
     'projects.remove': ({ projectId }) => mapped(async () => (await registry.remove(projectId), {})),
     'projects.locate': ({ projectId, path }) => mapped(async () => (await registry.locate(projectId, path), {})),

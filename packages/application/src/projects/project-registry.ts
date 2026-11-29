@@ -6,6 +6,7 @@ export interface ProjectRecord {
   id: string;
   name: string;
   workspacePath: string;
+  vcsMode: 'git' | 'none';
   lastOpenedAt: string | null;
 }
 
@@ -28,6 +29,8 @@ export interface ProjectActivity {
   activeRuns(projectId: string): Promise<number>;
   phaseInputs(projectId: string): Promise<PhaseInputs>;
   generatingPhases(projectId: string): Promise<SpecPhase[]>;
+  /** Open pending decisions of the project (FR-033). */
+  pendingDecisions(projectId: string): Promise<number>;
 }
 
 export interface RecentProject {
@@ -40,8 +43,29 @@ export interface RecentProject {
   missing: boolean;
 }
 
+/** One row of the Projects area (UC-003, US-115). */
+export interface ProjectOverview {
+  id: string;
+  name: string;
+  path: string;
+  vcsMode: 'git' | 'none';
+  lastOpenedAt: string | null;
+  phaseLabel: string | null;
+  missing: boolean;
+  activeRuns: number;
+  pendingDecisions: number;
+}
+
 export type ProjectRegistryErrorCode =
-  'NOT_FOUND' | 'INVALID_NAME' | 'INVALID_FOLDER' | 'FOLDER_NOT_EMPTY' | 'RUNS_ACTIVE' | 'FOLDER_MISSING' | 'NOT_A_PROJECT';
+  | 'NOT_FOUND'
+  | 'INVALID_NAME'
+  | 'INVALID_FOLDER'
+  | 'FOLDER_NOT_EMPTY'
+  | 'RUNS_ACTIVE'
+  | 'FOLDER_MISSING'
+  | 'NOT_A_PROJECT'
+  | 'INVALID_SPEC_ROOT'
+  | 'NOT_REPOSITORY_ROOT';
 
 export class ProjectRegistryError extends Error {
   constructor(
@@ -75,6 +99,28 @@ export class ProjectRegistry {
           phase,
           phaseLabel: phase ? phaseLabel(phase) : null,
           missing,
+        };
+      }),
+    );
+  }
+
+  /** All registered projects by name with their mode and activity (UC-003). */
+  async overview(): Promise<ProjectOverview[]> {
+    const projects = [...(await this.records.list())].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    return Promise.all(
+      projects.map(async (p) => {
+        const missing = !(await this.folders.exists(p.workspacePath));
+        const phase = missing ? null : currentPhase(await this.activity.phaseInputs(p.id), await this.activity.generatingPhases(p.id));
+        return {
+          id: p.id,
+          name: p.name,
+          path: p.workspacePath,
+          vcsMode: p.vcsMode,
+          lastOpenedAt: p.lastOpenedAt,
+          phaseLabel: phase ? phaseLabel(phase) : null,
+          missing,
+          activeRuns: await this.activity.activeRuns(p.id),
+          pendingDecisions: await this.activity.pendingDecisions(p.id).catch(() => 0),
         };
       }),
     );

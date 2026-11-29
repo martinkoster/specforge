@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Specifications area: artifacts by type, the split-view editor for the selected one (US-025) and AI generation (US-027).
+import { ReviewDecisionsButton } from '../decisions/ReviewDecisionsButton.js';
+import { useBaselines } from './use-baselines.js';
 import { Callout, PageHeader } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
@@ -9,6 +11,7 @@ import { ArtifactAiPanel, headingLine } from './ArtifactAiPanel.js';
 import { EpicsPanel } from './EpicsPanel.js';
 import { GeneratePanel } from './GeneratePanel.js';
 import { TracePanel, elementIdsOf } from './TracePanel.js';
+import { useSpecLayout } from './spec-layout-context.js';
 
 export interface SpecificationsAreaProps {
   session: CoreSession;
@@ -21,8 +24,6 @@ export interface SpecificationsAreaProps {
   initialPath?: string | null;
 }
 
-const PHASE_FOLDER = { requirements: 'spec/02_requirements/', design: 'spec/03_design/', stories: 'spec/04_user_stories/' } as const;
-
 export function SpecificationsArea({
   session,
   projectId,
@@ -30,6 +31,7 @@ export function SpecificationsArea({
   phase = null,
   initialPath = null,
 }: SpecificationsAreaProps) {
+  const layout = useSpecLayout();
   const [groups, setGroups] = useState<ArtifactGroups | undefined>();
   const [selected, setSelected] = useState<string | null>(null);
   const [doc, setDoc] = useState<{ path: string; content: string; hash: string } | undefined>();
@@ -38,6 +40,7 @@ export function SpecificationsArea({
   const [content, setContent] = useState('');
   const [focus, setFocus] = useState<{ line: number; seq: number } | null>(null);
   const [openFindings, setOpenFindings] = useState(0);
+  const baselines = useBaselines(session, projectId);
   /** US-034: element to jump to once its artifact is open; links to unknown IDs in all artifacts. */
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const [linkIssues, setLinkIssues] = useState<{ path: string; message: string }[]>([]);
@@ -86,7 +89,11 @@ export function SpecificationsArea({
 
   return (
     <div className="specifications">
-      <PageHeader title="Specifications" description="Requirements, design and user stories derived from the intent." />
+      <PageHeader
+        title="Specifications"
+        description="Requirements, design and user stories derived from the intent."
+        actions={<ReviewDecisionsButton session={session} projectId={projectId} onApplied={() => void loadList()} />}
+      />
       {error && <p role="alert">{error}</p>}
       {linkIssues.length > 0 && (
         <Callout tone="warning" role="region" label="Link issues" title="Link issues">
@@ -120,7 +127,7 @@ export function SpecificationsArea({
             groups={
               phase
                 ? groups
-                    .map((g) => ({ ...g, artifacts: g.artifacts.filter((a) => a.path.startsWith(PHASE_FOLDER[phase])) }))
+                    .map((g) => ({ ...g, artifacts: g.artifacts.filter((a) => a.path.startsWith(`${layout.folders[phase]}/`)) }))
                     .filter((g) => g.artifacts.length > 0)
                 : groups
             }
@@ -133,6 +140,12 @@ export function SpecificationsArea({
             key={`${doc.path}:${doc.hash}`}
             path={doc.path}
             initial={doc}
+            baselines={baselines.tags}
+            onCompare={baselines.compare(doc.path)}
+            history={{
+              list: () => session.client().query('artifact.history', { projectId, path: doc.path }),
+              compare: (before, after) => session.client().query('artifact.compare', { projectId, path: doc.path, before, after }),
+            }}
             focusLine={focus}
             openFindings={openFindings}
             onContentChange={setContent}

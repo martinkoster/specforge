@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Story card (US-038, US-041, US-043): ID, title, size, approval, execution/queue indicator, dependency badges,
-// conflict files with Re-check, drag handle and the accessible "Move to" control.
+// conflict files with Re-check, rework links (US-092), drag handle and the accessible "Move to" control.
+import { OverlapWarning, type AddOverlapDependency } from './OverlapWarning.js';
 import { GripVertical, Link2, LoaderCircle } from 'lucide-react';
 import { StatusBadge, Tag, statusLabel, statusTone } from '../components/index.js';
 import { Icon, STATUS_ICONS } from '../components/icons.js';
@@ -19,6 +20,13 @@ const SUB_STATE_LABELS: Record<Card['subState'], string | null> = {
   failed: 'Failed',
   interrupted: 'Interrupted',
 };
+
+/** US-091: the latest in-flight decision of the story. */
+const IN_FLIGHT_LABEL = {
+  continue: 'Continue unchanged',
+  cancel: 'Cancel / dequeue',
+  apply_in_corrections: 'Apply in corrections',
+} as const;
 
 export type Highlight = 'selected' | 'predecessor' | 'successor' | 'related' | 'dimmed' | undefined;
 
@@ -40,6 +48,8 @@ export interface StoryCardProps {
   onOpen(): void;
   onToggleDependencies(): void;
   onRecheck?(): void;
+  /** *Add dependency* from the overlap warning (US-107 AC-3). */
+  onAddOverlapDependency?: AddOverlapDependency;
 }
 
 export function StoryCard({
@@ -51,6 +61,7 @@ export function StoryCard({
   onOpen,
   onToggleDependencies,
   onRecheck,
+  onAddOverlapDependency,
   startDisabledReason = null,
   onRecover,
   epicColour = null,
@@ -132,6 +143,23 @@ export function StoryCard({
         </>
       )}
       {card.statusNotice && !conflict && <p className="card-notice">{card.statusNotice}</p>}
+      {card.inFlight && (
+        <p className="card-notice card-in-flight">
+          {card.inFlight.featureId}: {IN_FLIGHT_LABEL[card.inFlight.decision]}
+        </p>
+      )}
+      {(card.reworkedBy?.length ?? 0) > 0 && <p className="card-notice card-rework">Reworked by {card.reworkedBy!.join(', ')}</p>}
+      {(card.reworks?.length ?? 0) > 0 && <p className="card-notice card-rework">Reworks {card.reworks!.join(', ')}</p>}
+      <OverlapWarning
+        storyId={card.storyId}
+        overlaps={card.overlaps ?? []}
+        {...(onAddOverlapDependency ? { onAddDependency: onAddOverlapDependency } : {})}
+      />
+      {card.impact && (
+        <p className="card-notice card-impact" title={`Changed: ${card.impact.sourceRef}`}>
+          <StatusBadge status="impacted" label="Potentially impacted" /> <span>{card.impact.reason}</span>
+        </p>
+      )}
       {onRecover && (card.subState === 'failed' || card.subState === 'interrupted') && (
         <button className="btn btn-secondary" type="button" aria-label={`Recover ${card.storyId}`} onClick={onRecover}>
           Retry / resume…

@@ -87,7 +87,8 @@ export async function createProject(
  * open right after the answer and close the panel themselves (closePendingPanel).
  */
 export async function allowPending(page: Page, options: { close?: boolean } = {}): Promise<void> {
-  const counter = page.getByRole('button', { name: /pending decisions?$/ });
+  // The header counter (the dashboard's runs widget has a button with the same name).
+  const counter = page.locator('button.pending-decisions');
   await page.waitForFunction(
     () => /^[1-9]\d* pending decision/.test(document.querySelector('.pending-decisions')?.textContent ?? ''),
     undefined,
@@ -112,6 +113,12 @@ export async function allowPending(page: Page, options: { close?: boolean } = {}
 export async function closePendingPanel(page: Page): Promise<void> {
   const panel = page.getByRole('dialog', { name: /^Pending decisions/ });
   if ((await panel.count()) > 0) await panel.getByRole('button', { name: 'Close' }).click();
+}
+
+/** Dismisses the toasts that stay until dismissed (warnings, errors); they can cover controls on smaller windows. */
+export async function dismissToasts(page: Page): Promise<void> {
+  const dismiss = page.locator('.toasts').getByRole('button', { name: 'Dismiss' });
+  for (let n = await dismiss.count(); n > 0; n = await dismiss.count()) await dismiss.first().click();
 }
 
 /** Moves a story with the keyboard-accessible "Move to" control and waits until it left its column. */

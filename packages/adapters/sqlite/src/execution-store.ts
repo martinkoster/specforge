@@ -64,6 +64,27 @@ export interface ExecutionSpaceRecord {
   snapshotId: string | null;
 }
 
+/** Usage of a run as reported by the agent runtime (US-109). */
+export interface RunUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+}
+
+/** Provider/model (US-108) and usage (US-109) of a run: the latest `model` and `usage` events the adapter reported. */
+const META_COLUMNS = `(select payload from run_event e where e.run_id = run.id and e.type = 'model' order by seq desc limit 1) as model_event,
+           (select payload from run_event e where e.run_id = run.id and e.type = 'usage' order by seq desc limit 1) as usage_event`;
+
+function runMeta(r: { model_event: string | null; usage_event: string | null }): {
+  provider: string | null;
+  model: string | null;
+  usage: RunUsage | null;
+} {
+  const model = r.model_event ? (JSON.parse(r.model_event) as { provider?: string | null; model?: string | null }) : null;
+  const usage = r.usage_event ? ((JSON.parse(r.usage_event) as { usage?: RunUsage }).usage ?? null) : null;
+  return { provider: model?.provider ?? null, model: model?.model ?? null, usage };
+}
+
 export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   constructor(private readonly sqlite: Sqlite) {}
 
@@ -274,8 +295,8 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
     ).n;
     this.sqlite
       .prepare(
-        `insert into chat_message (id, thread_id, seq, role, text, run_id, tool_uses, recommendations, error, created_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `insert into chat_message (id, thread_id, seq, role, text, run_id, tool_uses, recommendations, error, created_at, baseline_ref,
+           untracked) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         m.id,
@@ -288,6 +309,8 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
         JSON.stringify(m.recommendations),
         m.error ? 1 : 0,
         m.createdAt,
+        m.baselineRef ?? null,
+        JSON.stringify(m.untracked ?? []),
       );
   }
 
@@ -404,6 +427,61 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
     return [...byStory].map(([id, files]) => ({ storyId: id, files }));
   }
 
+  /** Every run of a project with its trigger and reported usage, oldest first (usage overview, US-109). */
+  runUsage(projectId: string): {
+    runId: string;
+    kind: string;
+    storyId: string | null;
+    trigger: string | null;
+    createdAt: string;
+    provider: string | null;
+    model: string | null;
+    usage: RunUsage | null;
+  }[] {
+    const rows = this.sqlite
+      .prepare(
+        `select run.id, run.kind, run.story_id, run.start_trigger, run.created_at, ${META_COLUMNS}
+         from run where project_id = ? order by created_at, rowid`,
+      )
+      .all(projectId) as {
+      id: string;
+      kind: string;
+      story_id: string | null;
+      start_trigger: string | null;
+      created_at: string;
+      model_event: string | null;
+      usage_event: string | null;
+    }[];
+    return rows.map((r) => ({
+      runId: r.id,
+      kind: r.kind,
+      storyId: r.story_id,
+      trigger: r.start_trigger,
+      createdAt: r.created_at,
+      ...runMeta(r),
+    }));
+  }
+
+  /** Overlaps of every story of a project (board cards, US-107). */
+  allOverlaps(projectId: string): Map<string, { storyId: string; files: string[] }[]> {
+    const rows = this.sqlite
+      .prepare(
+        `select own.story_id as own, other.story_id as other, own.path as path from file_touch own
+         join file_touch other on other.project_id = own.project_id and other.path = own.path and other.story_id <> own.story_id
+         where own.project_id = ? group by own.story_id, other.story_id, own.path order by own.story_id, other.story_id, own.path`,
+      )
+      .all(projectId) as { own: string; other: string; path: string }[];
+    const result = new Map<string, { storyId: string; files: string[] }[]>();
+    for (const r of rows) {
+      const list = result.get(r.own) ?? [];
+      const entry = list.find((e) => e.storyId === r.other);
+      if (entry) entry.files.push(r.path);
+      else list.push({ storyId: r.other, files: [r.path] });
+      result.set(r.own, list);
+    }
+    return result;
+  }
+
   /** Runs (and their stories) that touched a file (traceability, US-034). */
   fileRuns(projectId: string, path: string): { runId: string; storyId: string }[] {
     return this.sqlite
@@ -454,12 +532,16 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
     endedAt: string | null;
     touchedFiles: number;
     pendingPrompts: number;
+    provider: string | null;
+    model: string | null;
+    usage: RunUsage | null;
   }[] {
     const runs = this.sqlite
       .prepare(
         `select run.id, run.story_id, run.kind, run.status, run.started_at, run.ended_at, run.created_at,
            (select count(*) from file_touch t where t.run_id = run.id) as touched,
-           (select count(*) from permission_request p where p.run_id = run.id and p.decision is null) as prompts
+           (select count(*) from permission_request p where p.run_id = run.id and p.decision is null) as prompts,
+           ${META_COLUMNS}
          from run where project_id = ? order by created_at desc, rowid desc limit ?`,
       )
       .all(projectId, recent + 20) as {
@@ -472,6 +554,8 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       created_at: string;
       touched: number;
       prompts: number;
+      model_event: string | null;
+      usage_event: string | null;
     }[];
     const active = runs.filter((r) => ['preparing', 'running', 'awaiting_approval'].includes(r.status));
     const ended = runs.filter((r) => !active.includes(r)).slice(0, recent);
@@ -485,6 +569,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       endedAt: r.ended_at,
       touchedFiles: r.touched,
       pendingPrompts: r.prompts,
+      ...runMeta(r),
     });
     const queued = this.queue(projectId)
       .filter((q) => !active.some((r) => r.story_id === q.storyId))
@@ -498,6 +583,9 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
         endedAt: null,
         touchedFiles: 0,
         pendingPrompts: 0,
+        provider: null,
+        model: null,
+        usage: null,
       }));
     return [...active.map(toRow), ...queued, ...ended.map(toRow)];
   }
@@ -718,6 +806,11 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
     return rows.map((r) => ({ id: r.id, storyId: r.story_id, runId: r.run_id, text: (JSON.parse(r.payload) as { text: string }).text }));
   }
 
+  /** A recommendation was accepted or dismissed in the decision review (US-112). */
+  resolveRecommendation(id: string, state: 'accepted' | 'dismissed'): void {
+    this.sqlite.prepare('update recommendation set state = ? where id = ?').run(state, id);
+  }
+
   /** Active write-capable chat/specification runs (non-git workspace writers, FR-116b). */
   activeWorkspaceWriters(projectId: string): number {
     return (
@@ -866,6 +959,8 @@ interface MessageRow {
   recommendations: string;
   error: number;
   created_at: string;
+  baseline_ref: string | null;
+  untracked: string;
 }
 
 const toMessage = (r: MessageRow): ChatMessage => ({
@@ -878,6 +973,8 @@ const toMessage = (r: MessageRow): ChatMessage => ({
   recommendations: JSON.parse(r.recommendations) as ChatMessage['recommendations'],
   error: r.error === 1,
   createdAt: r.created_at,
+  baselineRef: r.baseline_ref,
+  untracked: JSON.parse(r.untracked) as string[],
 });
 
 interface ClarificationRow {

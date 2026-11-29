@@ -11,6 +11,8 @@ import {
   type StoryCommand,
   type StoryDependency,
   deriveEpicStatus,
+  reworkedBy,
+  epicDependencies,
   type EpicProgress,
   type EpicStatus,
 } from '@specforge/domain';
@@ -32,6 +34,8 @@ export interface BoardStoryRow {
   authorisedAt: string | null;
   /** Epic of the story (`epic` front-matter), null = No epic. */
   epicId?: string | null;
+  /** Done stories this rework story changes (`reworks`, US-092). */
+  reworks?: string[];
 }
 
 export interface BoardIndex {
@@ -43,13 +47,28 @@ export interface BoardIndex {
   dependencies(projectId: string): StoryDependency[];
 }
 
-export type BoardCard = Omit<BoardStoryRow, 'order' | 'authorisedAt' | 'epicId'> & {
+export type BoardCard = Omit<BoardStoryRow, 'order' | 'authorisedAt' | 'epicId' | 'reworks'> & {
   epicId: string | null;
+  /** Done stories this story reworks (US-092). */
+  reworks: string[];
+  /** Stories reworking this (Done) story: "Reworked by US-xxx" (US-092 AC-2). */
+  reworkedBy: string[];
   /** Blocking predecessors (`depends_on`). */
   dependsOn: string[];
   /** Related stories in either direction (`related_to`). */
   related: string[];
+  /** Potentially impacted flag of the story (US-086), or null. */
+  impact: { sourceRef: string; reason: string } | null;
+  /** Latest in-flight decision of the story (US-091), or null. */
+  inFlight: { decision: 'continue' | 'cancel' | 'apply_in_corrections'; featureId: string } | null;
+  /** Other active or unmerged stories changing the same files (US-107, FR-070). */
+  overlaps: StoryOverlap[];
 };
+
+export interface StoryOverlap {
+  storyId: string;
+  files: string[];
+}
 
 /** A swimlane of the board by epic (US-039, FR-096). */
 export interface BoardLane {
@@ -59,6 +78,8 @@ export interface BoardLane {
   progress: EpicProgress;
   /** Colour index of the epic tag (0–7); null for "No epic". */
   colour: number | null;
+  /** Epics this epic depends on, derived from blocking story dependencies (US-101, FR-097). */
+  dependsOn: string[];
 }
 
 export interface Board {
@@ -81,6 +102,12 @@ export interface BoardServiceDeps {
   onTransition(projectId: string, storyId: string, command: StoryCommand): void | Promise<void>;
   queueOrder?(projectId: string): string[];
   slots?(projectId: string): { active: number; limit: number };
+  /** Potentially impacted flags by story (US-086). */
+  impacts?(projectId: string): ReadonlyMap<string, { sourceRef: string; reason: string }>;
+  /** Latest in-flight decision by story (US-091). */
+  inFlight?(projectId: string): ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>;
+  /** Overlapping file changes by story (`file_touch`, US-107). */
+  overlaps?(projectId: string): ReadonlyMap<string, StoryOverlap[]>;
   /** Epics in lane order with the stored epic-review outcome (US-039). */
   epics?(projectId: string): { id: string; title: string; laneOrder: number | null; reviewOutcome: string | null }[];
   /** The story branch was merged (FR-115). */
@@ -100,9 +127,21 @@ function sortColumn(rows: BoardStoryRow[]): BoardStoryRow[] {
   });
 }
 
-const toCard = ({ order: _o, authorisedAt: _a, epicId, ...card }: BoardStoryRow, deps: readonly StoryDependency[]): BoardCard => ({
+const toCard = (
+  { order: _o, authorisedAt: _a, epicId, reworks, ...card }: BoardStoryRow,
+  deps: readonly StoryDependency[],
+  impacts: ReadonlyMap<string, { sourceRef: string; reason: string }>,
+  inFlight: ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>,
+  reworked: ReadonlyMap<string, string[]>,
+  overlaps: ReadonlyMap<string, StoryOverlap[]>,
+): BoardCard => ({
   ...card,
   epicId: epicId ?? null,
+  reworks: reworks ?? [],
+  reworkedBy: reworked.get(card.storyId) ?? [],
+  impact: impacts.get(card.storyId) ?? null,
+  inFlight: inFlight.get(card.storyId) ?? null,
+  overlaps: overlaps.get(card.storyId) ?? [],
   dependsOn: deps.filter((d) => d.type === 'blocking' && d.from === card.storyId).map((d) => d.to),
   related: [
     ...new Set(
@@ -122,29 +161,45 @@ export class BoardService {
   board(projectId: string): Board {
     const rows = this.deps.index.stories(projectId);
     const dependencies = this.deps.index.dependencies(projectId);
+    const impacts = this.deps.impacts?.(projectId) ?? new Map<string, { sourceRef: string; reason: string }>();
+    const inFlight = this.deps.inFlight?.(projectId) ?? new Map<string, NonNullable<BoardCard['inFlight']>>();
+    const reworked = reworkedBy(rows.map((r) => ({ storyId: r.storyId, reworks: r.reworks ?? [] })));
+    const overlaps = this.deps.overlaps?.(projectId) ?? new Map<string, StoryOverlap[]>();
     return {
       columns: BOARD_STATUSES.map((status) => ({
         status,
-        cards: sortColumn(rows.filter((r) => r.status === status)).map((r) => toCard(r, dependencies)),
+        cards: sortColumn(rows.filter((r) => r.status === status)).map((r) =>
+          toCard(r, dependencies, impacts, inFlight, reworked, overlaps),
+        ),
       })),
-      lanes: this.lanes(projectId, rows),
+      lanes: this.lanes(projectId, rows, dependencies),
       queue: this.deps.queueOrder?.(projectId) ?? [],
       slots: this.deps.slots?.(projectId) ?? { active: 0, limit: 0 },
     };
   }
 
-  private lanes(projectId: string, rows: readonly BoardStoryRow[]): BoardLane[] {
+  private lanes(projectId: string, rows: readonly BoardStoryRow[], dependencies: readonly StoryDependency[]): BoardLane[] {
     const epics = this.deps.epics?.(projectId) ?? [];
     if (epics.length === 0) return [];
     // Colours follow the epic IDs, so an epic keeps its colour when lanes are reordered.
     const colourOf = new Map([...epics].sort((a, b) => a.id.localeCompare(b.id)).map((e, i) => [e.id, i % 8]));
+    const epicEdges = epicDependencies(
+      rows.map((r) => ({ id: r.storyId, epicId: r.epicId ?? null })),
+      dependencies,
+    );
     const lane = (epicId: string | null, title: string, reviewOutcome: string | null): BoardLane => {
       const stories = rows.filter((r) => (r.epicId ?? null) === epicId);
       const derived = deriveEpicStatus(
         stories.map((r) => ({ status: r.status, size: r.size, merged: this.deps.merged?.(projectId, r.storyId) ?? false })),
         reviewOutcome,
       );
-      return { epicId, title, ...derived, colour: epicId ? colourOf.get(epicId)! : null };
+      return {
+        epicId,
+        title,
+        ...derived,
+        colour: epicId ? colourOf.get(epicId)! : null,
+        dependsOn: epicEdges.filter((e) => e.from === epicId).map((e) => e.to),
+      };
     };
     const ordered = [...epics].sort((a, b) => (a.laneOrder ?? Infinity) - (b.laneOrder ?? Infinity) || a.id.localeCompare(b.id));
     return [...ordered.map((e) => lane(e.id, e.title, e.reviewOutcome)), lane(null, 'No epic', null)];

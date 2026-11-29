@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Review of a completed story (US-057, UC-022, UF-06): outcome, summary, tests, coverage, open issues, overlap
 // warnings; the story's own changed files with diffs; Log, Permissions and Context tabs; Open in editor.
+import { OverlapWarning } from '../board/OverlapWarning.js';
 import { Callout, Skeleton } from '../components/index.js';
 import { useEffect, useState } from 'react';
 import type { CommandOutput as QueryOutputCommand, QueryOutput } from '@specforge/ipc-contract';
@@ -57,6 +58,12 @@ function Corrections({
   useEffect(() => {
     if (!open) return;
     void session.client().query('review.correctionOptions', { projectId, storyId }).then(setOptions, onFail);
+    // US-091 AC-4: feedback stored by *Apply in corrections* is pre-filled; the user still sends it.
+    void session
+      .client()
+      .query('inflight.feedback', { projectId, storyId })
+      .then((r) => r.feedback && setFeedback((current) => (current.trim() === '' ? r.feedback! : current)))
+      .catch(() => undefined);
   }, [open, session, projectId, storyId]);
 
   if (!open) {
@@ -253,7 +260,7 @@ export function ReviewPanel({ session, projectId, storyId, onDecided }: ReviewPa
       </div>
       {tab === 'review' && (
         <>
-          <Summary session={session} projectId={projectId} runId={runId} review={review} result={result} />
+          <Summary session={session} projectId={projectId} storyId={storyId} runId={runId} review={review} result={result} />
           <Decision
             session={session}
             projectId={projectId}
@@ -273,12 +280,14 @@ export function ReviewPanel({ session, projectId, storyId, onDecided }: ReviewPa
 function Summary({
   session,
   projectId,
+  storyId,
   runId,
   review,
   result,
 }: {
   session: CoreSession;
   projectId: string;
+  storyId: string;
   runId: string;
   review: Review;
   result: Result;
@@ -336,13 +345,13 @@ function Summary({
       )}
       {review.overlaps.length > 0 && (
         <Callout tone="warning" role="region" label="Warnings" title="Warnings">
-          <ul>
-            {review.overlaps.map((o) => (
-              <li key={o.storyId}>
-                Overlaps with {o.storyId}: {o.files.join(', ')}
-              </li>
-            ))}
-          </ul>
+          <OverlapWarning
+            storyId={storyId}
+            overlaps={review.overlaps}
+            onAddDependency={(to, type, rationale) =>
+              session.client().command('stories.addDependency', { projectId, from: storyId, to, type, rationale })
+            }
+          />
         </Callout>
       )}
       <section aria-label="Changed files">

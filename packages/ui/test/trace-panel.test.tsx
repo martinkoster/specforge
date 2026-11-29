@@ -94,3 +94,49 @@ describe('US-034 AC-1: a story, run or file as the trace root', () => {
     expect(within(panel).queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
   });
 });
+
+describe('US-081 AC-3: feature trace types', () => {
+  it('labels introduces / changes / reworks links of a feature intent', async () => {
+    traces['element:FI-003'] = {
+      node: { kind: 'element', id: 'FI-003', label: 'FI-003: Comments', path: 'spec/01_intent/FI-003-comments.md', exists: true },
+      upstream: [],
+      downstream: [
+        { kind: 'element', id: 'FR-012', label: 'FR-012: Tasks', path: 'x', exists: true, linkType: 'changes' },
+        { kind: 'story', id: 'US-020', label: 'US-020: Comment list', path: 'y', exists: true, linkType: 'introduces' },
+        { kind: 'element', id: 'UC-004', label: 'UC-004: Discuss', path: 'z', exists: true },
+      ],
+      issues: [],
+    };
+    const session = await fakeCore({ 'trace.get': async ({ target }) => traces[`${target.kind}:${target.id}`] as never });
+    render(<TracePanel session={session} projectId="p1" elements={['FI-003']} onNavigate={() => undefined} />);
+
+    const down = await screen.findByRole('list', { name: 'Downstream' });
+    expect(
+      within(down)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['FR-012: Tasks changes', 'US-020: Comment list introduces', 'UC-004: Discuss']);
+  });
+
+  it('extracts the feature intent id from its front-matter', () => {
+    expect(elementIdsOf('---\nkind: feature_intent\nid: FI-003\n---\n## Problem')).toEqual(['FI-003']);
+  });
+});
+
+describe('US-092 AC-2: the traceability panel of a reworked story', () => {
+  it('shows "Reworked by US-xxx" for downstream rework stories', async () => {
+    traces['element:US-008'] = {
+      node: { kind: 'story', id: 'US-008', label: 'US-008: Export', path: 'spec/04_user_stories/US-008.md', exists: true },
+      upstream: [],
+      downstream: [
+        { kind: 'story', id: 'US-023', label: 'US-023: Export as XLSX', path: 'a', exists: true, linkType: 'reworks' },
+        { kind: 'story', id: 'US-030', label: 'US-030: Later', path: 'b', exists: true },
+      ],
+      issues: [],
+    };
+    const session = await fakeCore({ 'trace.get': async ({ target }) => traces[`${target.kind}:${target.id}`] as never });
+    render(<TracePanel session={session} projectId="p1" elements={['US-008']} onNavigate={() => undefined} />);
+    const panel = await screen.findByRole('region', { name: 'Trace' });
+    expect(await within(panel).findByText('Reworked by US-023')).toBeInTheDocument();
+  });
+});

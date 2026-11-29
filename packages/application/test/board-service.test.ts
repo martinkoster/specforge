@@ -79,6 +79,11 @@ describe('US-038 AC-1: five columns with cards', () => {
         epicId: null,
         dependsOn: [],
         related: [],
+        impact: null,
+        inFlight: null,
+        reworks: [],
+        reworkedBy: [],
+        overlaps: [],
       },
     ]);
     expect(board.columns[0]!.cards[0]).toMatchObject({ storyId: 'US-003', approval: 'draft', size: null });
@@ -303,6 +308,7 @@ describe('US-039 AC-1/AC-4: epic lanes', () => {
         status: 'not_started',
         progress: { done: 0, total: 1, doneWeight: 0, totalWeight: 3 },
         colour: 1,
+        dependsOn: [],
       },
       {
         epicId: 'EP-001',
@@ -310,6 +316,7 @@ describe('US-039 AC-1/AC-4: epic lanes', () => {
         status: 'in_progress',
         progress: { done: 1, total: 2, doneWeight: 2, totalWeight: 7 },
         colour: 0,
+        dependsOn: [],
       },
       {
         epicId: null,
@@ -317,6 +324,7 @@ describe('US-039 AC-1/AC-4: epic lanes', () => {
         status: 'not_started',
         progress: { done: 0, total: 1, doneWeight: 0, totalWeight: 3 },
         colour: null,
+        dependsOn: [],
       },
     ]);
     expect(board.columns.flatMap((c) => c.cards).map((c) => [c.storyId, c.epicId])).toEqual([
@@ -340,5 +348,120 @@ describe('US-065 AC-3 / US-038: moves of one project are serialised', () => {
     expect(second).toEqual({ ok: true });
     expect(transitions).toEqual([['US-001', 'startImplementation']]);
     expect(stories.get('US-001')).toMatchObject({ status: 'in_progress', subState: 'queued' });
+  });
+});
+
+describe('US-086 AC-4: Potentially impacted flags on cards', () => {
+  it('cards carry the impact flag of their story', () => {
+    const rows = [story('US-001', 'backlog'), story('US-002', 'backlog')];
+    const index: BoardIndex = {
+      stories: () => rows,
+      storyPath: () => undefined,
+      setSubState: () => undefined,
+      setOrder: () => undefined,
+      setAuthorisedAt: () => undefined,
+      dependencies: () => [],
+    };
+    const service = new BoardService({
+      index,
+      files: () => ({ read: async () => undefined, writeAtomic: async () => '' }),
+      reindex: async () => undefined,
+      now: () => 't',
+      impacts: () => new Map([['US-002', { sourceRef: 'FR-003', reason: 'FR-003 changed after it was approved.' }]]),
+    });
+    const cards = service.board('p1').columns[0]!.cards;
+    expect(cards.find((c) => c.storyId === 'US-002')?.impact).toEqual({
+      sourceRef: 'FR-003',
+      reason: 'FR-003 changed after it was approved.',
+    });
+    expect(cards.find((c) => c.storyId === 'US-001')?.impact).toBeNull();
+  });
+});
+
+describe('US-092: rework stories on the board', () => {
+  it('AC-2: the original story stays Done and its card shows the stories reworking it', () => {
+    const { service } = setup([
+      story('US-008', 'done'),
+      story('US-023', 'backlog', { reworks: ['US-008'] }),
+      story('US-024', 'ready', { reworks: ['US-008'] }),
+    ]);
+    const cards = service.board('p1').columns.flatMap((c) => c.cards);
+    expect(cards.find((c) => c.storyId === 'US-008')).toMatchObject({ status: 'done', reworkedBy: ['US-023', 'US-024'] });
+    expect(cards.find((c) => c.storyId === 'US-023')).toMatchObject({ reworks: ['US-008'], reworkedBy: [] });
+  });
+
+  it('AC-4: a rework story moves through the board like any other story', async () => {
+    const { service, stories, transitions } = setup([story('US-008', 'done'), story('US-023', 'ready', { reworks: ['US-008'] })]);
+    await expect(service.move('p1', 'US-023', 'in_progress')).resolves.toEqual({ ok: true });
+    expect(stories.get('US-023')!.status).toBe('in_progress');
+    expect(transitions).toEqual([['US-023', 'startImplementation']]);
+    expect(stories.get('US-008')!.status).toBe('done');
+  });
+});
+
+describe('US-101 AC-2: lane headers show derived epic dependencies', () => {
+  it('a lane depends on the epics its stories block on (FR-097 acceptance)', () => {
+    const rows = [story('US-003', 'done', { epicId: 'EP-001' }), story('US-012', 'backlog', { epicId: 'EP-002' })];
+    const index: BoardIndex = {
+      stories: () => rows,
+      storyPath: () => undefined,
+      setSubState: () => undefined,
+      setOrder: () => undefined,
+      setAuthorisedAt: () => undefined,
+      dependencies: () => [{ from: 'US-012', to: 'US-003', type: 'blocking' }],
+    };
+    const service = new BoardService({
+      index,
+      files: () => ({ read: async () => undefined, writeAtomic: async () => '' }),
+      reindex: async () => undefined,
+      now: () => 't',
+      onTransition: () => undefined,
+      epics: () => [
+        { id: 'EP-001', title: 'Accounts', laneOrder: 1, reviewOutcome: null },
+        { id: 'EP-002', title: 'Tasks', laneOrder: 2, reviewOutcome: null },
+      ],
+    });
+    expect(service.board('p1').lanes.map((l) => [l.epicId, l.dependsOn])).toEqual([
+      ['EP-001', []],
+      ['EP-002', ['EP-001']],
+      [null, []],
+    ]);
+  });
+});
+
+describe('US-107 AC-1: overlap warnings on the cards', () => {
+  it('a card names the other active or unmerged stories changing the same files (FR-070)', () => {
+    const rows = [story('US-003', 'in_progress'), story('US-004', 'review'), story('US-005', 'ready')];
+    const index: BoardIndex = {
+      stories: () => rows,
+      storyPath: () => undefined,
+      setSubState: () => undefined,
+      setOrder: () => undefined,
+      setAuthorisedAt: () => undefined,
+      dependencies: () => [],
+    };
+    const service = new BoardService({
+      index,
+      files: () => ({ read: async () => undefined, writeAtomic: async () => '' }),
+      reindex: async () => undefined,
+      now: () => 't',
+      onTransition: () => undefined,
+      overlaps: () =>
+        new Map([
+          ['US-003', [{ storyId: 'US-004', files: ['src/auth/session.ts'] }]],
+          ['US-004', [{ storyId: 'US-003', files: ['src/auth/session.ts'] }]],
+        ]),
+    });
+    const cards = Object.fromEntries(
+      service
+        .board('p1')
+        .columns.flatMap((c) => c.cards)
+        .map((c) => [c.storyId, c.overlaps]),
+    );
+    expect(cards).toEqual({
+      'US-003': [{ storyId: 'US-004', files: ['src/auth/session.ts'] }],
+      'US-004': [{ storyId: 'US-003', files: ['src/auth/session.ts'] }],
+      'US-005': [],
+    });
   });
 });

@@ -2,9 +2,9 @@
 // @vitest-environment happy-dom
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { CONTRACT_VERSION, IpcError, serveContract, type ContractHandlers, type PortLike } from '@specforge/ipc-contract';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
 import { App } from '../src/App.js';
 import { CoreSession } from '../src/core/core-session.js';
@@ -202,7 +202,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(screen.queryByRole('dialog', { name: 'Create new project' })).toBeNull();
   });
 
-  it('US-068 AC-3: a non-empty folder without metadata is rejected with the Release 2 hint', async () => {
+  it('US-068 AC-3 / US-079 AC-1: a non-empty folder without metadata is rejected with the adopt hint', async () => {
     let creates = 0;
     const session = await connect({
       ...projectCore().handlers,
@@ -217,7 +217,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Create new project' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'C:\\code\\app is not empty. Choose an empty folder — adopting existing code arrives in Release 2.',
+      'C:\\code\\app is not empty. Choose an empty folder, or use "Adopt existing code" for a folder that already contains code.',
     );
     expect(screen.queryByRole('dialog', { name: 'Create new project' })).toBeNull();
     expect(creates).toBe(0);
@@ -266,19 +266,79 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 
-  it('US-019 AC-1 / US-068 AC-4: explains a non-empty folder without SpecForge metadata', async () => {
+  it('US-019 AC-1 / US-079 AC-1: "Open existing project" on a non-empty folder without metadata offers "Adopt this folder"', async () => {
+    const core = projectCore();
+    const adopted: unknown[] = [];
+    const analyses: unknown[] = [];
+    let opens = 0;
     const session = await connect({
-      ...projectCore().handlers,
-      'projects.inspectFolder': async () => ({ kind: 'notEmpty' as const }),
+      ...core.handlers,
+      'projects.inspectFolder': async () => ({ kind: 'notEmpty' as const, git: 'root' as const, suggestedSpecRoot: 'spec' }),
+      'projects.checkSpecRoot': async () => ({ problem: null }),
       'projects.open': async () => {
-        throw new IpcError('NOT_A_PROJECT', 'The folder C:\\plain has no SpecForge metadata (.specforge/project.yaml).');
+        opens++;
+        throw new Error('unexpected');
+      },
+      'projects.adopt': async (input) => {
+        adopted.push(input);
+        return core.open({ ...opened(), name: input.name, path: input.path, specRoot: input.specRoot });
+      },
+      // US-080: "Analyse the codebase now" is checked by default.
+      'specs.analyze': async (input) => {
+        analyses.push(input);
+        return { ok: true as const, runId: 'run-a' };
       },
     });
     render(<App session={session} testMode={false} pickFolder={async () => 'C:\\plain'} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Open existing project' }));
+    const offer = await screen.findByRole('region', { name: 'Folder with existing code' });
+    expect(offer).toHaveTextContent('C:\\plain has no SpecForge metadata');
+    await userEvent.click(within(offer).getByRole('button', { name: 'Adopt this folder' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adopt existing code' });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Adopt' })).toBeEnabled());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Adopt' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('no SpecForge metadata');
+    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(adopted).toEqual([{ name: 'plain', path: 'C:\\plain', specRoot: 'spec', initGit: false }]);
+    expect(analyses).toEqual([{ projectId: 'p9' }]);
+    expect(screen.queryByRole('region', { name: 'Folder with existing code' })).toBeNull();
+    expect(opens).toBe(0);
+  });
+
+  it('US-079 AC-1: the start card "Adopt existing code" picks a folder and opens the adopt dialog; empty and project folders are routed', async () => {
+    const core = projectCore();
+    const titles: string[] = [];
+    let kind: 'notEmpty' | 'project' | 'empty' = 'notEmpty';
+    const session = await connect({
+      ...core.handlers,
+      'projects.inspectFolder': async () =>
+        kind === 'notEmpty' ? { kind, git: 'none' as const, suggestedSpecRoot: 'docs/spec' } : { kind },
+      'projects.checkSpecRoot': async () => ({ problem: null }),
+      'projects.open': async () => core.open(opened()),
+      'projects.adopt': async (input) => core.open({ ...opened(), name: input.name, path: input.path }),
+    });
+    const pickFolder = async (title: string) => {
+      titles.push(title);
+      return 'C:\\code\\rails';
+    };
+    render(<App session={session} testMode={false} pickFolder={pickFolder} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Adopt existing code' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adopt existing code' });
+    expect(within(dialog).getByRole('textbox', { name: 'Specification folder' })).toHaveValue('docs/spec');
+    expect(titles).toEqual(['Choose the folder with your existing code']);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Adopt existing code' })).toBeNull();
+
+    kind = 'empty';
+    await userEvent.click(screen.getByRole('button', { name: 'Adopt existing code' }));
+    const create = await screen.findByRole('dialog', { name: 'Create new project' });
+    await userEvent.click(within(create).getByRole('button', { name: 'Cancel' }));
+
+    kind = 'project';
+    await userEvent.click(screen.getByRole('button', { name: 'Adopt existing code' }));
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('cancelling the folder picker does nothing', async () => {
@@ -331,6 +391,66 @@ describe('US-018/US-019: project flows in the renderer', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Close project' }));
     expect(await screen.findByRole('button', { name: 'Create new project' })).toBeInTheDocument();
+  });
+
+  it('US-115: the Projects area lists all projects while one is open; rename and switch go to the core', async () => {
+    const core = projectCore();
+    core.open(opened());
+    let rows = [
+      {
+        id: 'p9',
+        name: 'Task Manager',
+        path: 'C:\\work\\task-manager',
+        vcsMode: 'git' as const,
+        lastOpenedAt: null,
+        phaseLabel: 'Intent · not started',
+        missing: false,
+        activeRuns: 1,
+        pendingDecisions: 2,
+      },
+      {
+        id: 'p7',
+        name: 'Billing',
+        path: 'C:\\work\\billing',
+        vcsMode: 'none' as const,
+        lastOpenedAt: null,
+        phaseLabel: null,
+        missing: false,
+        activeRuns: 0,
+        pendingDecisions: 0,
+      },
+    ];
+    const switched: string[] = [];
+    const session = await connect({
+      ...core.handlers,
+      'projects.overview': async () => rows,
+      'projects.rename': async ({ projectId, name }) => {
+        rows = rows.map((r) => (r.id === projectId ? { ...r, name } : r));
+        return {};
+      },
+      'projects.openById': async ({ projectId }) => {
+        switched.push(projectId);
+        return core.open({ ...opened(), id: projectId, name: 'Billing' });
+      },
+    });
+    render(<App session={session} testMode={false} pickFolder={async () => null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Projects' }));
+    const table = await screen.findByRole('table', { name: 'Registered projects' });
+    const current = within(table).getByRole('row', { name: /^Task Manager/ });
+    expect(within(current).getByLabelText('2 pending decisions')).toBeInTheDocument();
+    expect(within(current).getByRole('button', { name: 'Close Task Manager' })).toBeInTheDocument();
+
+    await userEvent.click(within(table).getByRole('button', { name: 'Actions for Billing' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByRole('textbox', { name: 'Project name' });
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Billing v2{Enter}');
+    expect(await screen.findByRole('row', { name: /^Billing v2/ })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to Billing v2' }));
+    expect(switched).toEqual(['p7']);
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 });
 
@@ -651,5 +771,125 @@ describe('US-041 / US-043: Kanban area actions', () => {
     } as unknown as typeof ResizeObserver;
     await userEvent.click(screen.getByRole('radio', { name: 'Dependency graph' }));
     expect(await screen.findByRole('region', { name: 'Dependency graph' })).toBeInTheDocument();
+  });
+});
+
+describe('US-082 AC-1: opening the feature wizard', () => {
+  it('opens from the dashboard split button and with Ctrl+Shift+F from any screen', async () => {
+    const core = projectCore();
+    core.open(opened());
+    const session = await connect({
+      ...core.handlers,
+      'phases.status': async () => ({
+        phases: (['intent', 'requirements', 'design', 'stories', 'kanban'] as const).map((phase) => ({
+          phase,
+          state: phase === 'intent' ? ('approved' as const) : ('not_started' as const),
+          step: 'write' as const,
+          enabled: true,
+          unapprovedInputs: [],
+        })),
+        recommended: 'requirements' as const,
+        maintenance: false,
+      }),
+      'features.wizard.drafts': async () => [],
+      'epics.list': async () => ({ epics: [], uncovered: [] }),
+    });
+    render(<App session={session} testMode={false} pickFolder={async () => null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '＋ Add feature' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Add feature' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add feature' })).toBeNull());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Kanban' }));
+    await userEvent.keyboard('{Control>}{Shift>}F{/Shift}{/Control}');
+    expect(await screen.findByRole('dialog', { name: 'Add feature' })).toBeInTheDocument();
+  });
+});
+
+describe('US-095 AC-1/AC-3: capturing ideas and turning them into features', () => {
+  const phasesWithIntent = async () => ({
+    phases: (['intent', 'requirements', 'design', 'stories', 'kanban'] as const).map((phase) => ({
+      phase,
+      state: phase === 'intent' ? ('approved' as const) : ('not_started' as const),
+      step: 'write' as const,
+      enabled: true,
+      unapprovedInputs: [],
+    })),
+    recommended: 'requirements' as const,
+    maintenance: false,
+  });
+  const ideaRow = {
+    id: 'IDEA-001',
+    text: 'Export board as PDF',
+    note: null,
+    source: 'shortcut',
+    createdAt: '2026-11-20',
+    state: 'new' as const,
+    featureId: null,
+    dismissReason: null,
+  };
+
+  it('Ctrl+Shift+I opens the capture popover from any screen; the Add feature menu offers Capture idea', async () => {
+    const core = projectCore();
+    core.open(opened());
+    const capture = vi.fn(async () => ideaRow);
+    const session = await connect({
+      ...core.handlers,
+      'phases.status': phasesWithIntent,
+      'features.wizard.drafts': async () => [],
+      'features.list': async () => [],
+      'ideas.list': async () => ({ ideas: [], untriaged: 0 }),
+      'ideas.capture': capture,
+      'epics.list': async () => ({ epics: [], uncovered: [] }),
+    });
+    render(<App session={session} testMode={false} pickFolder={async () => null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'More ways to add a feature' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Capture idea' }));
+    const menuDialog = await screen.findByRole('dialog', { name: 'Capture idea' });
+    await userEvent.click(within(menuDialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Capture idea' })).toBeNull());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Kanban' }));
+    await userEvent.keyboard('{Control>}{Shift>}I{/Shift}{/Control}');
+    const dialog = await screen.findByRole('dialog', { name: 'Capture idea' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Idea' }), 'Export board as PDF{Enter}');
+    expect(capture).toHaveBeenCalledWith({ projectId: 'p9', text: 'Export board as PDF', source: 'shortcut' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Capture idea' })).toBeNull());
+  });
+
+  it('Turn into feature opens the wizard pre-filled and creates the draft for the idea', async () => {
+    const core = projectCore();
+    core.open(opened());
+    const create = vi.fn(async ({ draft }: { draft: { text: string } }) => ({
+      id: 'wiz-1',
+      projectId: 'p9',
+      step: 'describe' as const,
+      draft,
+      featureId: null,
+      updatedAt: 't',
+    }));
+    const session = await connect({
+      ...core.handlers,
+      'phases.status': phasesWithIntent,
+      'features.wizard.drafts': async () => [],
+      'features.list': async () => [],
+      'ideas.list': async () => ({ ideas: [ideaRow], untriaged: 1 }),
+      'features.wizard.create': create as never,
+      'features.wizard.update': (async ({ draft }: { draft: { text: string } }) => ({ ...(await create({ draft })) })) as never,
+      'epics.list': async () => ({ epics: [], uncovered: [] }),
+    });
+    render(<App session={session} testMode={false} pickFolder={async () => null} />);
+
+    const inbox = await screen.findByRole('region', { name: 'Idea inbox' });
+    await userEvent.click(await within(inbox).findByRole('button', { name: 'Turn into feature' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Add feature' });
+    expect(within(sheet).getByRole('textbox', { name: /What would you like/ })).toHaveValue('Export board as PDF');
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: 'p9', sourceIdea: 'IDEA-001', draft: { text: 'Export board as PDF' } }),
+      ),
+    );
   });
 });

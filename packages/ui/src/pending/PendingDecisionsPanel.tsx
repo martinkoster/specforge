@@ -7,32 +7,76 @@ import { PermissionPrompt, type PermissionDecision, type PermissionPromptProps }
 
 export type PendingGroups = QueryOutput<'pending.list'>;
 
+export type ImpactFlags = QueryOutput<'impact.flags'>;
+
 export interface PendingDecisionsPanelProps {
   groups: PendingGroups;
+  /** Potentially impacted elements and stories (US-086). */
+  impacts?: ImpactFlags;
+  onClearImpact?(elementId: string): Promise<void>;
   onDecide(permissionId: string, decision: PermissionDecision): ReturnType<PermissionPromptProps['onDecide']>;
   onOpenBoard(storyId: string): void;
+  /** Opens the epic review of an epic whose stories are all Done (US-104). */
+  onReviewEpic?(epicId: string): void;
+  /** *Review decisions (n open)* (US-111 AC-2). */
+  decisions?: React.ReactNode;
   onClose(): void;
 }
 
-const LABELS: Record<'failed' | 'interrupted' | 'blocked' | 'review' | 'recommendation', string> = {
+const LABELS: Record<'failed' | 'interrupted' | 'blocked' | 'review' | 'epic_review' | 'recommendation', string> = {
   failed: 'Run failed',
   interrupted: 'Run interrupted',
   blocked: 'Blocked (conflict)',
   review: 'In Review',
+  epic_review: 'Epic review',
   recommendation: 'Recommendation',
 };
 
-export function PendingDecisionsPanel({ groups, onDecide, onOpenBoard, onClose }: PendingDecisionsPanelProps) {
-  const count = groups.reduce((n, g) => n + g.items.length, 0);
+export function PendingDecisionsPanel({
+  groups,
+  impacts = [],
+  onClearImpact,
+  onDecide,
+  onOpenBoard,
+  onReviewEpic,
+  decisions,
+  onClose,
+}: PendingDecisionsPanelProps) {
+  const count = groups.reduce((n, g) => n + g.items.length, 0) + impacts.length;
   return (
     <Drawer title="Pending decisions" label={`Pending decisions (${count})`} onClose={onClose}>
-      {groups.length === 0 && (
+      {decisions}
+      {impacts.length > 0 && (
+        <section aria-label="Potentially impacted" className="pending-group">
+          <h3>Potentially impacted</h3>
+          {impacts.map((f) => (
+            <div key={f.elementId} className="pending-item">
+              <span className="badge badge-warning">Impacted</span>{' '}
+              <span>
+                {f.elementId}
+                {f.orphaned ? ' (no longer exists)' : ''} — {f.reason}
+              </span>{' '}
+              {onClearImpact && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  type="button"
+                  aria-label={`Clear flag of ${f.elementId}`}
+                  onClick={() => void onClearImpact(f.elementId)}
+                >
+                  Clear flag
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+      {groups.length === 0 && impacts.length === 0 && (
         <EmptyState compact title="Nothing is waiting for you." description="Permission requests, reviews and failed runs appear here." />
       )}
       {groups.map((group) => {
         const label = group.storyId ? `${group.storyId} ${group.title}` : group.title;
         return (
-          <section key={group.storyId ?? group.runId} aria-label={label} className="pending-group">
+          <section key={group.storyId ?? group.runId ?? group.epicId} aria-label={label} className="pending-group">
             <h3>{label}</h3>
             {group.items.map((item, index) =>
               item.kind === 'permission' ? (
@@ -51,6 +95,11 @@ export function PendingDecisionsPanel({ groups, onDecide, onOpenBoard, onClose }
             {group.storyId && group.items.some((i) => i.kind !== 'permission') && (
               <button className="btn btn-secondary" type="button" onClick={() => onOpenBoard(group.storyId!)}>
                 Open on the board
+              </button>
+            )}
+            {group.epicId && onReviewEpic && (
+              <button className="btn btn-primary" type="button" onClick={() => onReviewEpic(group.epicId!)}>
+                Review epic
               </button>
             )}
           </section>

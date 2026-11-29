@@ -68,15 +68,30 @@ export function agentEnvironment(base: Record<string, string | undefined>, run: 
   return { ...env, ...run, CLAUDE_AGENT_SDK_CLIENT_APP: 'specforge' };
 }
 
+/** The AI provider a run's configuration selects (US-108, FR-057); null when none is configured. */
+export function providerOf(env: Record<string, string>): string | null {
+  if (env.CLAUDE_CODE_USE_BEDROCK) return 'Amazon Bedrock';
+  if (env.CLAUDE_CODE_USE_VERTEX) return 'Google Vertex AI';
+  if (env.CLAUDE_CODE_USE_FOUNDRY) return 'Microsoft Foundry';
+  if (env.ANTHROPIC_API_KEY) return 'Anthropic API';
+  return null;
+}
+
 /** Maps one Agent SDK message to adapter events (ADR-008); `result` messages are handled by the run. */
-export function mapSdkMessage(message: SdkMessage): AgentEvent[] {
+export function mapSdkMessage(message: SdkMessage, provider: string | null = null): AgentEvent[] {
   const blocks = (): Array<Record<string, unknown>> => {
     const content = (message.message as { content?: unknown } | undefined)?.content;
     return Array.isArray(content) ? (content as Array<Record<string, unknown>>) : [];
   };
   switch (message.type) {
     case 'system':
-      return message.subtype === 'init' ? [{ type: 'session', sessionId: String(message.session_id) }] : [];
+      // US-108: the init message names the model; the provider follows from the run's configuration.
+      return message.subtype === 'init'
+        ? [
+            { type: 'session', sessionId: String(message.session_id) },
+            { type: 'model', provider, model: typeof message.model === 'string' ? message.model : null },
+          ]
+        : [];
     case 'assistant':
       return blocks().flatMap((b): AgentEvent[] => {
         if (b.type === 'text' && typeof b.text === 'string' && b.text !== '') return [{ type: 'output', text: b.text }];
@@ -191,7 +206,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       let session: string | undefined;
       let result: SdkMessage | undefined;
       for await (const message of messages) {
-        for (const event of mapSdkMessage(message)) {
+        for (const event of mapSdkMessage(message, providerOf(request.config.env ?? {}))) {
           if (event.type === 'session') {
             if (session) continue;
             session = event.sessionId;

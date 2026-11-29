@@ -9,6 +9,7 @@ import type { CoreSession } from '../core/core-session.js';
 import { ExecDefaultsForm, type ExecDefaults } from '../settings/ExecDefaultsForm.js';
 
 type SetupData = QueryOutput<'setup.state'>;
+type Environment = QueryOutput<'setup.environment'>;
 type Step = SetupData['steps'][number];
 type StepId = Step['id'];
 type Provider = CommandInput<'setup.saveProvider'>['provider'];
@@ -34,10 +35,24 @@ export interface SetupWizardProps {
   onDone(): void;
   /** Opened from the "AI functions disabled" banner: start at the first incomplete step (US-013 AC-3). */
   startAtFirstIncomplete?: boolean;
+  /** Re-opened from Settings (US-110): start at this step. */
+  initialStep?: StepId;
+  /** Re-opened from Settings: *Back to Settings* leaves the wizard without finishing or skipping it. */
+  onClose?(): void;
 }
 
-function RuntimePanel({ session, step, reload }: { session: CoreSession; step: Step; reload(): Promise<void> }) {
-  const [path, setPath] = useState('');
+function RuntimePanel({
+  session,
+  step,
+  reload,
+  initialPath,
+}: {
+  session: CoreSession;
+  step: Step;
+  reload(): Promise<void>;
+  initialPath: string;
+}) {
+  const [path, setPath] = useState(initialPath);
   const [result, setResult] = useState<{ ok: boolean; text: string } | undefined>();
 
   const recheck = async (): Promise<void> => {
@@ -84,9 +99,20 @@ const PROVIDERS: { kind: Provider['kind']; label: string }[] = [
   { kind: 'foundry', label: 'Microsoft Foundry' },
 ];
 
-function ProviderPanel({ session, reload }: { session: CoreSession; reload(): Promise<void> }) {
-  const [kind, setKind] = useState<Provider['kind']>('anthropic_api_key');
-  const [fields, setFields] = useState<Record<string, string>>({});
+function ProviderPanel({
+  session,
+  reload,
+  current,
+}: {
+  session: CoreSession;
+  reload(): Promise<void>;
+  current: Environment['provider'] | null;
+}) {
+  const configured = PROVIDERS.find((p) => p.kind === current?.kind)?.kind;
+  const [kind, setKind] = useState<Provider['kind']>(configured ?? 'anthropic_api_key');
+  const [fields, setFields] = useState<Record<string, string>>(current?.fields ?? {});
+  /** US-110 AC-3: the configured provider keeps its stored key when the key field stays empty. */
+  const storedKey = configured === kind && (current?.settings.some((s) => s.value === null) ?? false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const field = (name: string, label: string, secret = false) => (
@@ -143,6 +169,7 @@ function ProviderPanel({ session, reload }: { session: CoreSession; reload(): Pr
           </label>
         ))}
       </fieldset>
+      {storedKey && <p className="hint">A key is stored — leave the key field empty to keep it.</p>}
       {kind === 'anthropic_api_key' && field('apiKey', 'API key', true)}
       {kind === 'bedrock' && (
         <>
@@ -241,9 +268,11 @@ function DefaultsPanel({ session, reload }: { session: CoreSession; reload(): Pr
   );
 }
 
-export function SetupWizard({ session, onDone, startAtFirstIncomplete = false }: SetupWizardProps) {
+export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, initialStep, onClose }: SetupWizardProps) {
   const [data, setData] = useState<SetupData | undefined>();
-  const [current, setCurrent] = useState<StepId>('runtime');
+  const [current, setCurrent] = useState<StepId>(initialStep ?? 'runtime');
+  /** Current values (US-110 AC-3): the panels start from the configured runtime path and provider. */
+  const [environment, setEnvironment] = useState<Environment | null>(null);
   const [confirmSkip, setConfirmSkip] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
@@ -262,6 +291,10 @@ export function SetupWizard({ session, onDone, startAtFirstIncomplete = false }:
         if (incomplete) setCurrent(incomplete.id);
       })
       .catch((e: unknown) => setError(message(e)));
+    session
+      .client()
+      .query('setup.environment', {})
+      .then(setEnvironment, () => setEnvironment(null));
   }, [session, startAtFirstIncomplete]);
 
   const run = (fn: () => Promise<void>) => () => void fn().catch((e: unknown) => setError(message(e)));
@@ -275,9 +308,15 @@ export function SetupWizard({ session, onDone, startAtFirstIncomplete = false }:
     <div className="setup-wizard">
       <header className="setup-header">
         <h1>Set up SpecForge</h1>
-        <button className="btn btn-secondary" type="button" onClick={() => setConfirmSkip(true)}>
-          Skip setup
-        </button>
+        {onClose ? (
+          <button className="btn btn-secondary" type="button" onClick={onClose}>
+            Back to Settings
+          </button>
+        ) : (
+          <button className="btn btn-secondary" type="button" onClick={() => setConfirmSkip(true)}>
+            Skip setup
+          </button>
+        )}
       </header>
       <div className="setup-layout">
         <nav aria-label="Setup steps">
@@ -299,8 +338,23 @@ export function SetupWizard({ session, onDone, startAtFirstIncomplete = false }:
         <section aria-label={step.label} className="setup-panel">
           <h2>{step.label}</h2>
           {error && <p role="alert">{error}</p>}
-          {current === 'runtime' && <RuntimePanel session={session} step={step} reload={reload} />}
-          {current === 'provider' && <ProviderPanel session={session} reload={reload} />}
+          {current === 'runtime' && (
+            <RuntimePanel
+              key={environment?.runtime.path ?? ''}
+              session={session}
+              step={step}
+              reload={reload}
+              initialPath={environment?.runtime.path ?? ''}
+            />
+          )}
+          {current === 'provider' && (
+            <ProviderPanel
+              key={environment?.provider.kind ?? 'none'}
+              session={session}
+              reload={reload}
+              current={environment?.provider ?? null}
+            />
+          )}
           {current === 'git' && <p>{step.detail}</p>}
           {current === 'rules' && <RulesPanel session={session} reload={reload} />}
           {current === 'defaults' && <DefaultsPanel session={session} reload={reload} />}

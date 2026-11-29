@@ -65,7 +65,7 @@ describe('US-057 AC-1: review summary', () => {
     expect(within(panel).getByText('3 passed, 0 failed (3 run)')).toBeInTheDocument();
     expect(within(panel).getByText('88 %')).toBeInTheDocument();
     expect(within(panel).getByRole('region', { name: 'Open issues' })).toHaveTextContent('Rate limiting');
-    expect(within(panel).getByRole('region', { name: 'Warnings' })).toHaveTextContent('Overlaps with US-002: README.md');
+    expect(within(panel).getByRole('region', { name: 'Warnings' })).toHaveTextContent('Overlap with US-002: README.md');
   });
 
   it('explains a missing result or a story without runs', async () => {
@@ -273,5 +273,22 @@ describe('US-059: request corrections', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Feedback for the agent' }), 'Fix it.');
     await userEvent.click(screen.getByRole('button', { name: 'Start a fresh run on the same branch' }));
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ feedback: 'Fix it.', fresh: true }));
+  });
+});
+
+describe('US-091 AC-4: pending in-flight feedback pre-fills Request corrections', () => {
+  it('fills the feedback from an Apply in corrections decision; the user still sends it', async () => {
+    const requested = vi.fn(async () => ({ ok: true as const }));
+    const panel = await renderPanel({
+      'inflight.feedback': async () => ({ feedback: 'FI-001 changed the specifications: changed FR-020.' }),
+      'review.correctionOptions': async () => ({ resumable: true, reason: null }),
+      'review.requestCorrections': requested,
+    });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Request corrections…' }));
+    const box = await within(panel).findByRole('textbox', { name: 'Feedback for the agent' });
+    await vi.waitFor(() => expect(box).toHaveValue('FI-001 changed the specifications: changed FR-020.'));
+    expect(requested).not.toHaveBeenCalled();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Send to the agent' }));
+    expect(requested).toHaveBeenCalledWith(expect.objectContaining({ feedback: 'FI-001 changed the specifications: changed FR-020.' }));
   });
 });

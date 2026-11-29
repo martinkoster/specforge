@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Settings area (UF-08): agent defaults, project overrides, execution defaults and effective approval rules
-// (US-014 AC-3, US-015).
+// (US-014 AC-3, US-015); environment status with re-run health check and setup wizard (US-110).
 import { PageHeader } from '../components/index.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -8,16 +8,18 @@ import type { CoreSession } from '../core/core-session.js';
 import { AgentSettingsForm } from './AgentSettingsForm.js';
 import { AppearanceSettings, type ThemeBridge } from './AppearanceSettings.js';
 import { EffectiveRules, type EffectiveRuleRow } from './EffectiveRules.js';
+import { EnvironmentStatus, type SetupStepTarget } from './EnvironmentStatus.js';
 import { ExecDefaultsForm } from './ExecDefaultsForm.js';
 import { ProjectSettingsForm, type ProjectSettingsView } from './ProjectSettingsForm.js';
+import { useSpecLayout } from '../specs/spec-layout-context.js';
 
 type SettingsData = QueryOutput<'settings.get'>;
 
 export interface SettingsAreaProps {
   session: CoreSession;
   projectId: string | null;
-  /** Opens the setup wizard again (UF-08). */
-  onOpenSetup?(): void;
+  /** Opens the setup wizard again (UF-08), optionally at a step (US-110). */
+  onOpenSetup?(step?: SetupStepTarget): void;
   /** Colour theme preference (US-077); absent outside Electron. */
   theme?: ThemeBridge;
 }
@@ -38,6 +40,7 @@ export function SettingsNav({ sections, onSelect }: { sections: readonly { id: s
 const scrollToSection = (id: string): void => document.getElementById(`settings-${id}`)?.scrollIntoView?.({ block: 'start' });
 
 export function SettingsArea({ session, projectId, onOpenSetup, theme }: SettingsAreaProps) {
+  const layout = useSpecLayout();
   const [data, setData] = useState<SettingsData | undefined>();
   const [rules, setRules] = useState<EffectiveRuleRow[]>([]);
   const [project, setProject] = useState<ProjectSettingsView | undefined>();
@@ -86,7 +89,7 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
         {...(onOpenSetup
           ? {
               actions: (
-                <button className="btn btn-secondary" type="button" onClick={onOpenSetup}>
+                <button className="btn btn-secondary" type="button" onClick={() => onOpenSetup()}>
                   Run setup again
                 </button>
               ),
@@ -95,6 +98,7 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
       />
       <SettingsNav
         sections={[
+          { id: 'environment', label: 'Environment' },
           ...(theme ? [{ id: 'appearance', label: 'Appearance' }] : []),
           { id: 'agent', label: 'Agent' },
           ...(projectId ? [{ id: 'project', label: 'Project' }] : []),
@@ -103,6 +107,9 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
         ]}
         onSelect={scrollToSection}
       />
+      <div id="settings-environment" className="settings-card">
+        <EnvironmentStatus session={session} {...(onOpenSetup ? { onOpenSetup } : {})} />
+      </div>
       {theme && (
         <div id="settings-appearance" className="settings-card">
           <AppearanceSettings theme={theme} />
@@ -135,6 +142,9 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
           )}
           {projectId && project && (
             <div id="settings-project" className="settings-card">
+              <p className="field-hint">
+                Specification folder: <code>{layout.root}/</code> (set when the project was created or adopted)
+              </p>
               <ProjectSettingsForm
                 view={project}
                 onSave={(settings) => session.client().command('projectSettings.save', { projectId, settings })}

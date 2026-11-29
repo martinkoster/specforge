@@ -11,6 +11,8 @@ export interface MenuItem {
   onSelect(): void;
   disabled?: boolean;
   danger?: boolean;
+  /** Secondary line under the label, e.g. why the item is disabled (US-115). */
+  hint?: string;
 }
 
 export interface MenuProps {
@@ -32,11 +34,18 @@ export function Menu({ label, items, trigger }: MenuProps) {
           {items.map((item) => (
             <RadixMenu.Item
               key={item.label}
-              className={item.danger ? 'menu-item menu-item-danger' : 'menu-item'}
+              className={`menu-item${item.danger ? ' menu-item-danger' : ''}${item.hint ? ' menu-item-hinted' : ''}`}
               disabled={item.disabled ?? false}
               onSelect={() => item.onSelect()}
             >
-              {item.label}
+              {item.hint ? (
+                <span className="menu-item-text">
+                  <span>{item.label}</span>
+                  <span className="menu-item-hint">{item.hint}</span>
+                </span>
+              ) : (
+                item.label
+              )}
             </RadixMenu.Item>
           ))}
         </RadixMenu.Content>

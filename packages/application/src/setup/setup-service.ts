@@ -63,12 +63,58 @@ export interface SetupDeps {
   store: SetupStore;
   secrets: SecretStore;
   runtime(): Promise<{ found: boolean; path?: string; version?: string }>;
+  /** The stored Claude Code executable (environment status, US-110); undefined when none was detected or verified. */
+  runtimeRecord?(): { path: string; version: string | null; verified: boolean; exists: boolean } | undefined;
   gitVersion(): Promise<string | null>;
   globalRuleCount(): number;
   execDefaultsSaved(): boolean;
   connectionTest(env: Record<string, string>): Promise<ConnectionResult>;
   /** The available agent adapter, if any. */
   agent?(): Promise<AgentProbe | undefined>;
+}
+
+/** Environment status in Settings (US-110, FR-075); never contains secret values. */
+export interface EnvironmentStatus {
+  runtime: { status: StepStatus; path: string | null; version: string | null; verified: boolean; detail: string };
+  provider: {
+    status: StepStatus;
+    kind: string | null;
+    label: string | null;
+    connection: 'ok' | 'failed' | 'untested' | null;
+    /** Agent environment of the provider; `value: null` = a secret kept in the OS credential store. */
+    settings: { name: string; value: string | null }[];
+    /** Non-secret form fields (pre-filled when the setup wizard is re-opened). */
+    fields: Record<string, string>;
+  };
+  git: { status: StepStatus; version: string | null; detail: string };
+  rules: { count: number };
+}
+
+export const PROVIDER_LABELS: Record<string, string> = {
+  anthropic_api_key: 'Anthropic API key',
+  bedrock: 'Amazon Bedrock',
+  vertex: 'Google Vertex AI',
+  foundry: 'Microsoft Foundry',
+};
+
+/** Form field of the setup wizard for a non-secret provider variable. */
+const FIELD_OF: Record<string, string> = {
+  AWS_REGION: 'region',
+  AWS_PROFILE: 'profile',
+  CLOUD_ML_REGION: 'region',
+  ANTHROPIC_VERTEX_PROJECT_ID: 'projectId',
+  ANTHROPIC_FOUNDRY_RESOURCE: 'resource',
+};
+
+function gitStatus(version: string | null): EnvironmentStatus['git'] {
+  if (!version)
+    return { status: 'missing', version: null, detail: 'Git not found — projects run in non-git mode (one run at a time, snapshots).' };
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  const at = (m: number, n: number) => major > m || (major === m && minor >= n);
+  if (!at(2, 30)) return { status: 'warning', version, detail: `Git ${version} is too old: SpecForge needs Git 2.30 or newer.` };
+  return at(2, 38)
+    ? { status: 'ok', version, detail: 'Worktrees and in-memory integration merges (merge-tree).' }
+    : { status: 'ok', version, detail: 'Worktrees; integration merges use a scratch worktree (Git 2.38 or newer recommended).' };
 }
 
 export interface SetupStep {
@@ -234,11 +280,71 @@ export class SetupService {
   }
 
   async saveProvider(input: ProviderInput): Promise<{ ok: true } | { ok: false; errors: string[] }> {
-    const { env, secrets, errors } = providerEnv(input);
+    // US-110 AC-3: re-saving the configured provider with an empty key keeps the stored key.
+    const record = this.deps.store.setup();
+    let effective: ProviderInput = input;
+    if ((input.kind === 'anthropic_api_key' || input.kind === 'foundry') && record.providerKind === input.kind && !input.apiKey.trim()) {
+      const name = input.kind === 'foundry' ? 'ANTHROPIC_FOUNDRY_API_KEY' : 'ANTHROPIC_API_KEY';
+      const stored = await this.deps.secrets.get(secretRef(name));
+      if (stored !== undefined) effective = { ...input, apiKey: stored };
+    }
+    const { env, secrets, errors } = providerEnv(effective);
     if (errors.length > 0) return { ok: false, errors };
     for (const [name, value] of Object.entries(secrets)) await this.deps.secrets.set(secretRef(name), value);
     this.deps.store.setProvider(input.kind, { env });
     return { ok: true };
+  }
+
+  /** Environment status for Settings (US-110 AC-1): runtime, provider (no secret values), Git and rules. */
+  async environment(): Promise<EnvironmentStatus> {
+    const record = this.deps.store.setup();
+    const stored = this.deps.runtimeRecord?.();
+    let runtime: EnvironmentStatus['runtime'];
+    if (stored) {
+      const version = stored.version ?? 'unknown';
+      runtime = !stored.exists
+        ? {
+            status: 'missing',
+            path: stored.path,
+            version: stored.version,
+            verified: stored.verified,
+            detail: `Claude Code is no longer at ${stored.path}. Install it again or verify another path.`,
+          }
+        : {
+            status: stored.verified ? 'ok' : 'warning',
+            path: stored.path,
+            version: stored.version,
+            verified: stored.verified,
+            detail: `Claude Code ${version} at ${stored.path} (${stored.verified ? 'verified' : 'not verified'})`,
+          };
+    } else {
+      const found = await this.deps.runtime();
+      runtime = found.found
+        ? {
+            status: 'ok',
+            path: found.path ?? null,
+            version: found.version ?? null,
+            verified: true,
+            detail: `Claude Code ${found.version} at ${found.path}`,
+          }
+        : { status: 'missing', path: null, version: null, verified: false, detail: 'Claude Code was not found.' };
+    }
+    const env = (record.providerConfig.env ?? []) as ProviderEnv[];
+    const connection =
+      record.providerKind === null ? null : record.providerOk === true ? 'ok' : record.providerOk === false ? 'failed' : 'untested';
+    return {
+      runtime,
+      provider: {
+        status: connection === null ? 'missing' : connection === 'ok' ? 'ok' : 'warning',
+        kind: record.providerKind,
+        label: record.providerKind ? (PROVIDER_LABELS[record.providerKind] ?? record.providerKind) : null,
+        connection,
+        settings: env.map((e) => ({ name: e.name, value: 'secretRef' in e ? null : e.value })),
+        fields: Object.fromEntries(env.flatMap((e) => ('secretRef' in e || !FIELD_OF[e.name] ? [] : [[FIELD_OF[e.name]!, e.value]]))),
+      },
+      git: gitStatus(await this.deps.gitVersion()),
+      rules: { count: this.deps.globalRuleCount() },
+    };
   }
 
   /** The configured provider's agent environment with secrets resolved (connection test and every run). */

@@ -113,6 +113,10 @@ export interface KanbanBoardProps {
   /** Initial epic filter (an epic clicked on the dashboard, US-061 AC-3). */
   initialEpicFilter?: string | null;
   onRecheck?(storyId: string): Promise<MoveOutcome>;
+  /** *Start epic* in the lane header (US-102). */
+  onStartEpic?(epicId: string): void;
+  /** *Review epic* in the header of a lane whose stories are all Done (US-104). */
+  onReviewEpic?(epicId: string): void;
   onAddDependency?(storyId: string, dependency: Dependency & { rationale?: string }): ReturnType<DependencyEditorProps['onAdd']>;
   onRemoveDependency?(storyId: string, dependency: Dependency): ReturnType<DependencyEditorProps['onRemove']>;
 }
@@ -131,6 +135,8 @@ export function KanbanBoard({
   onSetEpic,
   onReorderLanes,
   initialEpicFilter = null,
+  onStartEpic,
+  onReviewEpic,
 }: KanbanBoardProps) {
   const [rejection, setRejection] = useState<string | undefined>();
   /** US-039: collapsed lanes, epic filter, lane being dragged, pending lane change of a card. */
@@ -251,6 +257,12 @@ export function KanbanBoard({
       {...(onRecover ? { onRecover: () => onRecover(card.storyId) } : {})}
       onOpen={() => setOpen(card.storyId)}
       onToggleDependencies={() => setSelected((s) => (s === card.storyId ? null : card.storyId))}
+      {...(onAddDependency
+        ? {
+            onAddOverlapDependency: (to: string, type: 'related' | 'blocking', rationale: string) =>
+              onAddDependency(card.storyId, { to, type, rationale }),
+          }
+        : {})}
       {...(onRecheck
         ? {
             onRecheck: () => void onRecheck(card.storyId).then((o) => setRejection(o.ok ? undefined : `${card.storyId}: ${o.reason}`)),
@@ -318,7 +330,7 @@ export function KanbanBoard({
                   className={`lane${lane.colour !== null ? ` epic-colour-${lane.colour}` : ''}`}
                 >
                   <header
-                    className="lane-header"
+                    className={`lane-header${lane.status === 'ready_for_review' ? ' lane-header-review' : ''}`}
                     draggable={lane.epicId !== null}
                     onDragStart={() => setDraggedLane(lane.epicId)}
                     onDragOver={(e) => draggedLane && lane.epicId && e.preventDefault()}
@@ -348,6 +360,33 @@ export function KanbanBoard({
                       {done}/{total} done · {doneWeight}/{totalWeight} points
                     </span>
                     <progress value={doneWeight} max={Math.max(totalWeight, 1)} aria-label={`Progress of ${name}`} />
+                    {(lane.dependsOn?.length ?? 0) > 0 && (
+                      <span className="hint lane-depends">depends on {lane.dependsOn!.join(', ')}</span>
+                    )}
+                    {lane.epicId &&
+                      onReviewEpic &&
+                      (lane.status === 'ready_for_review' || lane.status === 'done' || lane.status === 'merged') && (
+                        <button
+                          className={`btn btn-sm ${lane.status === 'ready_for_review' ? 'btn-primary' : 'btn-secondary'}`}
+                          type="button"
+                          aria-label={`Review epic ${lane.epicId}`}
+                          onClick={() => onReviewEpic(lane.epicId!)}
+                        >
+                          {lane.status === 'ready_for_review' ? 'Review epic' : 'Epic review'}
+                        </button>
+                      )}
+                    {lane.epicId && onStartEpic && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        type="button"
+                        aria-label={`Start epic ${lane.epicId}`}
+                        disabled={aiDisabledReason !== null}
+                        title={aiDisabledReason ?? undefined}
+                        onClick={() => onStartEpic(lane.epicId!)}
+                      >
+                        Start epic
+                      </button>
+                    )}
                     {lane.epicId && (
                       <>
                         <button

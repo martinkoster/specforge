@@ -21,6 +21,8 @@ export interface ProjectWorkspace {
   workspacePath: string;
   vcsMode: 'git' | 'none';
   baseBranch: string | null;
+  /** Specification root (US-078). */
+  specRoot?: string;
   files: WorkspaceFiles;
   reindex(path: string): Promise<unknown>;
 }
@@ -200,12 +202,19 @@ export class ContextPromptBuilder implements RunPromptBuilder {
       .dependencies(projectId)
       .filter((d) => d.from === storyId && d.type === 'blocking')
       .map((d) => info(d.to));
+    // US-092 AC-3: a rework story gets the Done stories it changes with their text, run summary and changed files.
+    const reworks = [];
+    for (const id of stories.get(storyId)?.reworks ?? []) {
+      const path = this.index.storyPath(projectId, id);
+      reworks.push({ ...info(id), content: path ? await read(path) : '' });
+    }
     const instructions = (await read(INSTRUCTIONS_PATH)).trim() || null;
     // US-059: review feedback; a fresh agent session also gets the summary of the run being corrected.
     const correction = request.startKind === 'correct' ? this.store.correction(projectId, storyId) : undefined;
     const previousSummary = correction?.fresh ? this.store.latestSummary(projectId, storyId) : null;
 
     const assembled = assembleContext({
+      ...(ws.specRoot ? { specRoot: ws.specRoot } : {}),
       story: { id: storyId, title: stories.get(storyId)?.title ?? storyId, content: storyPath ? await read(storyPath) : '' },
       startKind: request.startKind,
       ...(correction ? { feedback: correction.feedback } : {}),
@@ -214,9 +223,14 @@ export class ContextPromptBuilder implements RunPromptBuilder {
       linked,
       epic,
       predecessors,
+      reworks,
       concurrent: this.store
         .activeStories(projectId, storyId)
         .map((id) => ({ id, title: stories.get(id)?.title ?? id, touchedFiles: this.store.touchedFiles(projectId, id) })),
+      // US-107 AC-2: correction rounds learn which other stories change the same files.
+      ...(request.startKind === 'correct'
+        ? { overlaps: this.store.overlaps(projectId, storyId).map((o) => ({ ...o, title: stories.get(o.storyId)?.title ?? o.storyId })) }
+        : {}),
       budget: this.budget,
     });
     this.store.setContextDigest(request.runId, [assembled.prompt, '', '--- System prompt appendix ---', assembled.systemAppend].join('\n'));

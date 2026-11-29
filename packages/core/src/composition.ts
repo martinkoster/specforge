@@ -7,13 +7,35 @@ import { isAbsolute, join } from 'node:path';
 import { ClaudeCodeAdapter, detectClaudeCode, systemEnvironment, verifyClaudeCode } from '@specforge/agent-claude-code';
 import {
   ApprovalService,
-  SPEC_TARGET_FOLDERS,
+  specTargetFolder,
   specCommitMessage,
   SpecRunService,
   ChatService,
   buildDashboard,
   EpicService,
+  EpicReviewService,
+  ArtifactHistoryService,
+  DecisionService,
   mustHaveRequirementIds,
+  FeatureService,
+  FeatureError,
+  IdeaError,
+  IdeaService,
+  PlanService,
+  BaselineError,
+  BaselineService,
+  type WorkspaceBaselines,
+  DeltaError,
+  DeltaService,
+  ImpactError,
+  ImpactFlagService,
+  ImpactService,
+  FeatureReviewService,
+  FeatureWizardError,
+  FeatureWizardService,
+  type AgentEvent,
+  type WizardDraft,
+  type WizardRecord,
   TraceService,
   mergeOrder,
   ClarificationService,
@@ -23,6 +45,7 @@ import {
   MergeDetector,
   type GenerationTarget,
   ArtifactAccessError,
+  ApprovalError,
   ArtifactService,
   BoardService,
   ProjectService,
@@ -42,12 +65,34 @@ import {
   type AgentAdapter,
   type SecretStore,
 } from '@specforge/application';
-import { ExecutionSpaceManager, GitClient, GitVcs, SpecCommits } from '@specforge/git';
-import { nextStep, orderQueue, phaseStepper, unapprovedInputs, type SpecPhase } from '@specforge/domain';
+import { ExecutionSpaceManager, FileHistory, GitClient, GitVcs, SpecBaselines, SpecCommits, WorkspaceTrees } from '@specforge/git';
+import {
+  DEFAULT_SPEC_ROOT,
+  maintenanceMode,
+  nextStep,
+  orderQueue,
+  phaseStepper,
+  specLayout,
+  usageTotals,
+  unapprovedInputs,
+  type SpecPhase,
+} from '@specforge/domain';
 import { IpcError, type ContractHandlers, type EventName, type EventPayload } from '@specforge/ipc-contract';
 import {
   AgentRuntimeRepository,
+  ChangeSetRepository,
+  EpicChoiceRepository,
+  FeatureEventRepository,
+  BaselineRepository,
+  ChatChangeRepository,
+  EpicReviewRepository,
+  ArtifactRevisionRepository,
+  DecisionItemRepository,
   ExecutionStore,
+  FeatureWizardRepository,
+  ImpactFlagRepository,
+  ImpactItemRepository,
+  InFlightDecisionRepository,
   IndexRepository,
   PermissionRequestRepository,
   PermissionRuleRepository,
@@ -56,7 +101,7 @@ import {
   openDatabase,
 } from '@specforge/sqlite';
 import { identify, killOrphan, killTree, listDescendants } from '@specforge/process';
-import { SnapshotStore } from '@specforge/snapshot';
+import { DEFAULT_EXCLUSIONS, SnapshotBaselines, SnapshotStore } from '@specforge/snapshot';
 import { ProjectFolderProbe, WorkspaceFiles } from '@specforge/workspace-fs';
 import { createDependencyHandlers } from './handlers/dependency-handlers.js';
 import { createProjectHandlers } from './handlers/project-handlers.js';
@@ -122,10 +167,14 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ProjectRegistryError || e instanceof ArtifactAccessError) throw new IpcError(e.code, e.message);
+    if (e instanceof ProjectRegistryError || e instanceof ArtifactAccessError || e instanceof ApprovalError)
+      throw new IpcError(e.code, e.message);
     throw e;
   }
 }
+
+/** Display names of agent runtimes: usage is labelled "as reported by <runtime>" (US-109). */
+const RUNTIME_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', mock: 'the test agent' };
 
 export async function createCore(options: CoreOptions): Promise<Core> {
   const database = openDatabase({ dir: options.appDataDir });
@@ -135,7 +184,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const contexts = new ProjectContexts({
     index,
     watch: options.watch ?? true,
-    onIndexed: (projectId) => projectChanged(projectId),
+    onIndexed: (projectId) => {
+      syncFeatures(projectId);
+      projectChanged(projectId);
+    },
     onReconcile: (projectId, event) => {
       if (event.type === 'story-added') void epics.storiesAdded(projectId, [event.storyId]).catch(() => undefined);
     },
@@ -143,17 +195,34 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const execution = new ExecutionStore(database.sqlite);
   // Runs and system transitions may concern a project that is not open: workspace access by project path.
   const paths = new Map<string, string>();
+  // Specification root per project (US-078, ADR-024), from project.yaml via the registry cache.
+  const specRoots = new Map<string, string>();
+  const specRootOf = (projectId: string): string => specRoots.get(projectId) ?? DEFAULT_SPEC_ROOT;
   const workspaceFiles = (projectId: string): WorkspaceFiles => {
     const current = contexts.current;
     if (current?.projectId === projectId) return current.files;
     const path = paths.get(projectId);
     if (!path) throw new IpcError('NOT_FOUND', `Unknown project ${projectId}.`);
-    return new WorkspaceFiles(path);
+    return new WorkspaceFiles(path, { artifactRoots: [specRootOf(projectId), '.specforge'] });
   };
-  const reindexIn = (projectId: string, path: string) => {
+  const reindexIn = async (projectId: string, path: string) => {
     const current = contexts.current;
-    if (current?.projectId === projectId) return current.indexer.reindex(projectId, path);
-    return new WorkspaceIndexer(workspaceFiles(projectId), index).reindex(projectId, path);
+    const result =
+      current?.projectId === projectId
+        ? await current.indexer.reindex(projectId, path)
+        : await new WorkspaceIndexer(workspaceFiles(projectId), index).reindex(projectId, path);
+    syncFeatures(projectId);
+    return result;
+  };
+  // US-081 AC-4: the derived feature lifecycle is written back after index changes (idempotent; one pass at a time).
+  const syncing = new Set<string>();
+  const syncFeatures = (projectId: string): void => {
+    if (syncing.has(projectId)) return;
+    syncing.add(projectId);
+    void features
+      .sync(projectId)
+      .catch(() => undefined)
+      .finally(() => syncing.delete(projectId));
   };
   let emit: CoreEventEmitter | undefined;
   /** The dashboard read model is recomputed on request; this tells the UI to re-read it (US-060 AC-3, NFR-030). */
@@ -192,7 +261,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     launcher: { launch: (request) => runs.launch(request) },
   });
   const board = new BoardService({
+    inFlight: (projectId) =>
+      new Map(
+        [...inFlightDecisions.latestByStory(projectId)].map(([storyId, d]) => [storyId, { decision: d.decision, featureId: d.featureId }]),
+      ),
+    impacts: (projectId) => new Map(impactFlags.list(projectId).map((f) => [f.elementId, { sourceRef: f.sourceRef, reason: f.reason }])),
     index,
+    // US-107: overlapping file changes of active or unmerged stories.
+    overlaps: (projectId) => execution.allOverlaps(projectId),
     files: (projectId) => workspaceFiles(projectId),
     reindex: (projectId, path) => reindexIn(projectId, path),
     now: () => new Date().toISOString(),
@@ -217,14 +293,295 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   const artifacts = new ArtifactService({
     index,
+    impactedPaths: (projectId) => index.impactedPaths(projectId),
     files: (projectId) => contexts.require(projectId).files,
     reindex: (projectId, path) => contexts.require(projectId).indexer.reindex(projectId, path),
   });
+  // US-086: Potentially impacted flags (FR-017, FR-071) from element changes detected by the index.
+  const impactFlags = new ImpactFlagService({
+    store: new ImpactFlagRepository(database.sqlite),
+    index: {
+      linkSources: (projectId, id) => index.linkSources(projectId, id),
+      dependents: (projectId, storyId) => index.dependents(projectId, storyId),
+      elementPath: (projectId, id) => index.elementPath(projectId, id),
+    },
+    now: () => new Date().toISOString(),
+  });
+  // US-089: delta runs change their target folder temporarily — no impact flags for those changes.
+  const suppressedFolders = new Set<string>();
+  index.onElementsChanged = (projectId, changes, path) => {
+    for (const key of suppressedFolders) {
+      const [p, folder] = key.split('\u0000') as [string, string];
+      if (p === projectId && path.startsWith(`${folder}/`)) return;
+    }
+    impactFlags.elementsChanged(projectId, changes);
+  };
+
+  // US-087: trace-based feature impact, edited and approved by the user (impact_item).
+  const impact = new ImpactService({
+    element: (projectId, id) => index.element(projectId, id),
+    allLinks: (projectId) => index.allLinks(projectId),
+    stories: (projectId) => index.stories(projectId).map((s) => ({ id: s.storyId, status: s.status, epicId: s.epicId ?? null })),
+    storyRuns: (projectId, storyId) =>
+      execution
+        .runs(projectId)
+        .filter((r) => r.storyId === storyId)
+        .map((r) => ({ runId: r.id, status: r.status })),
+    storyFiles: (projectId, storyId) => execution.touchedFiles(projectId, storyId),
+    store: new ImpactItemRepository(database.sqlite),
+    newId: randomUUID,
+    // US-088: the read-only `impact` agent run.
+    get agent() {
+      return {
+        adapter: agentAdapter,
+        runs: execution,
+        workspace: (projectId: string) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+        context: (projectId: string, featureId: string) => {
+          const status = new Map(index.stories(projectId).map((s) => [s.storyId, s.status]));
+          const elements = index
+            .elementsOfTypes(projectId, ['fr', 'nfr', 'con', 'uc', 'bp', 'uf', 'adr', 'epic', 'story', 'other'])
+            .map((e) => `- ${e.id}: ${e.title}${status.has(e.id) ? ` (${status.get(e.id)!})` : ''}`);
+          return { featurePath: index.features(projectId).find((f) => f.id === featureId)?.path ?? featureId, elements };
+        },
+        env: runEnv,
+        config: runConfig,
+        permissions: broker,
+        implementationActive: (projectId: string) => execution.activeImplementationRuns(projectId) > 0,
+        aiDisabledReason: () => setup.aiDisabledReason(),
+        onUpdated: (projectId: string, featureId: string) => {
+          if (!closing) emit?.('features.impactUpdated', { projectId, featureId });
+        },
+        emit: (runId: string, event: AgentEvent, seq: number) => {
+          if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+        },
+        now: () => new Date().toISOString(),
+      };
+    },
+  });
+  const impactCall = async <T>(fn: () => T): Promise<T> => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof ImpactError) throw new IpcError('INVALID_REQUEST', e.message);
+      throw e;
+    }
+  };
+
+  // US-091: in-flight decisions when applying change sets.
+  const inFlightDecisions = new InFlightDecisionRepository(database.sqlite);
+  // US-089: delta generation as reviewable change sets.
+  const deltas = new DeltaService({
+    inFlight: {
+      links: (projectId) => index.allLinks(projectId),
+      stories: (projectId) =>
+        index.stories(projectId).map((s) => ({ id: s.storyId, title: s.title, status: s.status, subState: s.subState })),
+      save: (decision) => inFlightDecisions.save(decision),
+      flag: (projectId, storyId, sourceRef, reason) => impactFlags.flagDirect(projectId, storyId, sourceRef, reason),
+      moveToReady: async (projectId, storyId) => {
+        const moved = await board.move(projectId, storyId, 'ready', null);
+        if (!moved.ok) throw new Error(moved.reason);
+      },
+    },
+    store: new ChangeSetRepository(database.sqlite),
+    epicChoices: new EpicChoiceRepository(database.sqlite),
+    specIndex: (projectId) => index.specIndexView(projectId),
+    get adapter() {
+      return agentAdapter;
+    },
+    runs: execution,
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
+    scope: (projectId, featureId) =>
+      impact
+        .view(projectId, featureId)
+        .items.filter((i) => i.confirmed)
+        .map((i) => ({ targetRef: i.targetRef, reason: i.reason })),
+    featurePath: (projectId, featureId) => index.features(projectId).find((f) => f.id === featureId)?.path ?? featureId,
+    elements: (projectId) => index.elementPaths(projectId),
+    folderFiles: (projectId, folder) => index.paths(projectId).filter((p) => p.startsWith(`${folder}/`)),
+    files: (projectId) => workspaceFiles(projectId),
+    snapshots: {
+      capture: async (projectId, folder) => {
+        const dir = specFolder(projectId, folder);
+        await mkdir(dir, { recursive: true });
+        return (await specSnapshots(projectId).create(dir, { exclusions: [] })).id;
+      },
+      changes: async (projectId, folder, id) =>
+        (await specSnapshots(projectId).diff(id, specFolder(projectId, folder))).map((c) => ({ ...c, path: `${folder}/${c.path}` })),
+      restore: async (projectId, folder, id) => {
+        await specSnapshots(projectId).restore(id, specFolder(projectId, folder));
+      },
+    },
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    markDraft: (projectId, paths, runId) => approvals.markDraftAfterAiChange(projectId, paths, runId),
+    artifactApproval: (projectId, path) => index.artifacts(projectId).find((a) => a.path === path)?.approval,
+    suppress: (projectId, folder, active) => {
+      const key = `${projectId}\u0000${folder}`;
+      if (active) suppressedFolders.add(key);
+      else suppressedFolders.delete(key);
+    },
+    env: (projectId) => runEnv(projectId),
+    config: (projectId) => runConfig(projectId),
+    permissions: { ask: (run, ask) => broker.ask(run, ask) },
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    onUpdated: (projectId, featureId) => {
+      if (closing) return;
+      emit?.('features.deltaUpdated', { projectId, featureId });
+      projectChanged(projectId);
+    },
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    newId: randomUUID,
+    now: () => new Date().toISOString(),
+  });
+  const featureCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof FeatureError) throw new IpcError('INVALID_REQUEST', e.message);
+      throw e;
+    }
+  };
+  const deltaCall = async <T>(fn: () => T): Promise<T> => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof DeltaError) throw new IpcError('INVALID_REQUEST', e.message);
+      throw e;
+    }
+  };
+
+  // US-081: feature intents with derived lifecycle and typed trace links.
+  const featureEvents = new FeatureEventRepository(database.sqlite);
+  const features = new FeatureService({
+    delta: (projectId, featureId, phase) => deltas.state(projectId, featureId, phase),
+    acceptedDelta: (projectId, featureId) => deltas.acceptedDelta(projectId, featureId),
+    decisions: (projectId, featureId) =>
+      inFlightDecisions.byFeature(projectId, featureId).map((d) => ({ storyId: d.storyId, decision: d.decision, decidedAt: d.decidedAt })),
+    impact: (projectId, featureId) => impact.state(projectId, featureId),
+    impactView: (projectId, featureId) => impact.view(projectId, featureId),
+    index,
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    // US-094: status changes for the activity feed; withdrawal discards open change sets and deletes chosen stories.
+    recordEvent: (event) => {
+      featureEvents.save(event);
+      projectChanged(event.projectId);
+    },
+    events: (projectId, featureId) => featureEvents.byFeature(projectId, featureId),
+    changeSets: {
+      open: (projectId, featureId) => deltas.openSets(projectId, featureId),
+      discard: (projectId, featureId) => deltas.discardOpen(projectId, featureId),
+    },
+    storyPath: (projectId, storyId) => index.storyPath(projectId, storyId),
+    removeFile: (projectId, path) => workspaceFiles(projectId).remove(path),
+    now: () => new Date().toISOString(),
+  });
+  /** zod's optional fields may be present as undefined; drafts store only the given fields. */
+  const compact = (draft: { [K in keyof WizardDraft]: WizardDraft[K] | undefined }): WizardDraft =>
+    Object.fromEntries(Object.entries(draft).filter(([, v]) => v !== undefined)) as unknown as WizardDraft;
+  // US-102/US-103: Start epic, implementation waves and Start wave (each move a human authorisation, FR-022).
+  const plans = new PlanService({
+    stories: (projectId) =>
+      index
+        .stories(projectId)
+        .map((s) => ({ storyId: s.storyId, title: s.title, status: s.status, epicId: s.epicId ?? null, size: s.size })),
+    dependencies: (projectId) => index.dependencies(projectId),
+    limit: (projectId) => projectSettings.limit(projectId, vcsModes.get(projectId) ?? 'git'),
+    move: (projectId, storyId) => board.move(projectId, storyId, 'in_progress', null),
+  });
+  const planCall = async <T>(fn: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+    }
+  };
+  // US-095: the idea inbox in `01_intent/ideas.md`.
+  const ideas = new IdeaService({
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    ideasPath: (projectId) => `${specLayout(specRootOf(projectId)).folders.intent}/ideas.md`,
+    ideas: (projectId) => index.ideas(projectId),
+    featureIds: (projectId) => index.features(projectId).map((f) => f.id),
+    now: () => new Date().toISOString(),
+  });
+  const ideaCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      const result = await fn();
+      return result;
+    } catch (e) {
+      if (e instanceof IdeaError) throw new IpcError('INVALID_REQUEST', e.message);
+      throw e;
+    }
+  };
+  // US-096: spec baselines as annotated Git tags on the base branch.
+  const specBaselines = { get: () => new SpecBaselines(git) };
+  const baselines = new BaselineService({
+    vcsMode: (projectId) => vcsModes.get(projectId) ?? 'none',
+    baseBranch: async (projectId) => (await projects.get(projectId))?.baseBranch ?? null,
+    uncommittedSpecFiles: async (projectId) => (await specCommits(projectId).status(specFolder(projectId, '.'))).map((f) => f.path),
+    git: {
+      create: (projectId, input) => specBaselines.get().create(specFolder(projectId, '.'), input),
+      fileAt: (projectId, tag, path) => specBaselines.get().fileAt(specFolder(projectId, '.'), tag, path),
+    },
+    store: new BaselineRepository(database.sqlite),
+    features: (projectId) => features.list(projectId).map((f) => ({ id: f.id, title: f.title, status: f.status })),
+    epics: (projectId) => index.epics(projectId).map((e) => ({ id: e.id, title: e.title, featureId: e.featureId })),
+    files: (projectId) => workspaceFiles(projectId),
+    now: () => new Date().toISOString(),
+  });
+  const baselineCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof BaselineError) throw new IpcError('INVALID_REQUEST', e.message);
+      throw e;
+    }
+  };
+  // US-082: resumable feature wizard drafts (ADR-025).
+  const wizardStore = new FeatureWizardRepository(database.sqlite);
+  const wizards = new FeatureWizardService({
+    store: wizardStore,
+    featureIds: (projectId) => index.features(projectId).map((f) => f.id),
+    specRoot: (projectId) => specRootOf(projectId),
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    approve: async (projectId, path) => {
+      await approvals.approve(projectId, path);
+      await reindexIn(projectId, path);
+    },
+    ideaTurned: (projectId, ideaId, featureId) => ideas.turnedIntoFeature(projectId, ideaId, featureId),
+    newId: randomUUID,
+    now: () => new Date().toISOString(),
+  });
+  const wizardView = (w: WizardRecord) => ({
+    id: w.id,
+    projectId: w.projectId,
+    step: w.step,
+    draft: w.draft,
+    featureId: w.featureId,
+    updatedAt: w.updatedAt,
+  });
+  const wizardCall = async <T>(fn: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof FeatureWizardError) throw new IpcError('INVALID_REQUEST', e.message);
+      throw e;
+    }
+  };
   const approvals = new ApprovalService({
     index,
     files: (projectId) => workspaceFiles(projectId),
     reindex: (projectId, path) => reindexIn(projectId, path),
     now: () => new Date().toISOString(),
+    storyStatus: (projectId, storyId) => index.stories(projectId).find((s) => s.storyId === storyId)?.status,
   });
   let currentProjectId: string | null = null;
 
@@ -236,7 +593,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       indexAll: async (id) => {
         const project = await projects.get(id);
         if (!project) throw new IpcError('NOT_FOUND', `Unknown project ${id}.`);
-        await contexts.activate(id, project.workspacePath);
+        specRoots.set(id, project.specRoot);
+        await contexts.activate(id, project.workspacePath, project.specRoot);
+        syncFeatures(id);
       },
     },
     newId: randomUUID,
@@ -268,9 +627,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const rules = new PermissionRuleRepository(database.sqlite);
   const runtimes = new AgentRuntimeRepository(database.sqlite);
   // US-045: the verified Claude Code executable of the user (Settings → Agent runtime, US-010).
+  // FR-075: a verified executable that was removed afterwards counts as missing (limited mode).
   const claudeExecutable = (): string | undefined => {
     const runtime = runtimes.get('claude-code');
-    return runtime?.verifiedAt ? runtime.executablePath : undefined;
+    return runtime?.verifiedAt && existsSync(runtime.executablePath) ? runtime.executablePath : undefined;
   };
   const agentAdapter: AgentAdapter | undefined =
     options.agentAdapter ??
@@ -287,9 +647,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     secrets: options.secrets ?? NO_SECRET_STORAGE,
     runtime: async () => {
       const runtime = runtimes.get('claude-code');
-      return runtime?.verifiedAt
+      return runtime?.verifiedAt && existsSync(runtime.executablePath)
         ? { found: true, path: runtime.executablePath, version: runtime.detectedVersion ?? 'unknown' }
         : { found: false };
+    },
+    runtimeRecord: () => {
+      const runtime = runtimes.get('claude-code');
+      return runtime
+        ? {
+            path: runtime.executablePath,
+            version: runtime.detectedVersion ?? null,
+            verified: runtime.verifiedAt !== null,
+            exists: existsSync(runtime.executablePath),
+          }
+        : undefined;
     },
     gitVersion: async () => {
       try {
@@ -321,6 +692,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       workspacePath: project.workspacePath,
       vcsMode: project.vcsMode,
       baseBranch: project.baseBranch,
+      specRoot: project.specRoot,
       files: workspaceFiles(projectId),
       reindex: (path) => reindexIn(projectId, path),
     };
@@ -336,6 +708,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const broker = new PermissionBroker({
     store: new PermissionRequestRepository(database.sqlite),
     fileExists: (path) => existsSync(path),
+    specRoot: specRootOf,
+    // US-097 AC-4: file_touch holds the files of active and unmerged stories (cleared on merge or reject).
+    overlaps: (projectId, paths) => [...new Set(paths.flatMap((p) => execution.fileRuns(projectId, p).map((r) => r.storyId)))].sort(),
     rules: (projectId) => rules.effective(projectId),
     runs: { setAwaitingPermission: (runId, waiting) => execution.setRunStatus(runId, waiting ? 'awaiting_approval' : 'running') },
     now: () => new Date().toISOString(),
@@ -357,6 +732,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       permissions: broker.pending().filter((p) => p.projectId === projectId),
       storyOfRun: (runId) => execution.run(runId)?.storyId ?? null,
       recommendations: execution.openRecommendations(projectId),
+      epicsReady: epicReviews.awaitingReview(projectId),
     });
   const runEnv = async (projectId: string) => {
     const [provider, agent] = await Promise.all([setup.providerEnv(), settings.resolveEnvWithSecrets(projectId)]);
@@ -420,7 +796,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     if (!workspace) throw new Error(`Unknown project ${projectId}.`);
     return join(workspace, ...folder.split('/'));
   };
-  const specCommits = new SpecCommits(git);
+  const specCommits = (projectId: string) => new SpecCommits(git, specRootOf(projectId));
   const reviewFiles = new ReviewFiles({
     store: execution,
     workspace: (projectId) => specFolder(projectId, '.'),
@@ -446,7 +822,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     files: { read: async (projectId, path) => (await workspaceFiles(projectId).read(path))?.content ?? null },
     index: (projectId) => index.specIndexView(projectId),
     adapter: agentAdapter,
-    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
     implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
     epics: (projectId) => index.epics(projectId),
     env: runEnv,
@@ -457,11 +837,27 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       for (const path of changed) await reindexIn(projectId, path);
     },
     aiDisabledReason: () => setup.aiDisabledReason(),
+    // US-080 AC-5: analyze runs snapshot the whole workspace; changes outside the specification root are restored.
+    workspaceGuard: {
+      capture: async (projectId) =>
+        (await specSnapshots(projectId).create(specFolder(projectId, '.'), { exclusions: DEFAULT_EXCLUSIONS })).id,
+      changedOutside: async (projectId, id, root) =>
+        (await specSnapshots(projectId).diff(id, specFolder(projectId, '.')))
+          .map((c) => c.path)
+          .filter((path) => path !== root && !path.startsWith(`${root}/`)),
+      restore: async (projectId, id, changed) => {
+        await specSnapshots(projectId).restorePaths(id, specFolder(projectId, '.'), changed);
+        for (const path of changed) await reindexIn(projectId, path).catch(() => undefined);
+      },
+    },
     onKept: (review) => {
       quality.proposalKept(review.runId);
       // New stories reopen a Done epic (US-039 AC-4, FR-095).
       const added = review.files.filter((f) => f.change === 'A').flatMap((f) => index.storyByPath(review.projectId, f.path)?.storyId ?? []);
       if (added.length > 0) void epics.storiesAdded(review.projectId, added).catch(() => undefined);
+      // US-106 AC-2: accepted spec-run writes are local revisions in non-git mode.
+      for (const f of review.files.filter((x) => x.change !== 'D'))
+        void history.record(review.projectId, f.path, review.runId).catch(() => undefined);
     },
     onWritersChanged: (projectId) => void scheduler.post({ type: 'WorkspaceWriterChanged', projectId }).catch(() => undefined),
     onReviewReady: (review) => {
@@ -475,6 +871,38 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
   });
 
+  // US-083: AI review and clarification of wizard drafts (read-only feature_review runs).
+  const reviews = new FeatureReviewService({
+    wizards: wizardStore,
+    runs: execution,
+    adapter: agentAdapter,
+    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    context: (projectId) => {
+      const elements = index.elementsOfTypes(projectId, ['fr', 'nfr', 'epic', 'adr']);
+      const of = (type: string) => elements.filter((e) => e.type === type).map((e) => ({ id: e.id, title: e.title }));
+      return {
+        intentPath: specLayout(specRootOf(projectId)).intentPath,
+        requirements: [...of('fr'), ...of('nfr')],
+        epics: of('epic'),
+        adrs: of('adr'),
+        features: index.features(projectId).map((f) => ({ id: f.id, title: f.title, path: f.path })),
+      };
+    },
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    onUpdated: (w) => {
+      if (!closing) emit?.('features.wizardUpdated', { projectId: w.projectId, wizardId: w.id });
+    },
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    now: () => new Date().toISOString(),
+  });
   // US-013 AC-1: capabilities are published after each health check; losing them never stops active runs (AC-4).
   setup.onCapabilities((capabilities) => {
     if (!closing) emit?.('capabilities.changed', capabilities);
@@ -489,7 +917,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const quality = new QualityService({
     store: execution,
     adapter: agentAdapter,
-    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
     env: runEnv,
     config: runConfig,
     permissions: broker,
@@ -512,7 +944,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const clarifications = new ClarificationService({
     store: execution,
     adapter: agentAdapter,
-    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
     env: runEnv,
     config: runConfig,
     permissions: broker,
@@ -542,6 +978,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     element: (projectId, id) => index.element(projectId, id),
     linkTargets: (projectId, id) => index.linkTargets(projectId, id),
     linkSources: (projectId, id) => index.linkSources(projectId, id),
+    linkType: (projectId, source, target) => index.linkType(projectId, source, target),
+    impact: (projectId, id) => impactFlags.list(projectId).find((f) => f.elementId === id)?.reason,
     storyRuns: (projectId, storyId) =>
       execution
         .runs(projectId)
@@ -565,7 +1003,134 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     files: (projectId) => workspaceFiles(projectId),
     reindex: (projectId, path) => reindexIn(projectId, path),
     approve: (projectId, path) => approvals.approve(projectId, path),
+    specRoot: specRootOf,
   });
+  // US-106: artifact history — git log + working state, or local revisions with blobs in the snapshot object store.
+  const fileHistory = new FileHistory();
+  const revisionRepository = new ArtifactRevisionRepository(database.sqlite);
+  const history = new ArtifactHistoryService({
+    mode: (projectId) => vcsModes.get(projectId) ?? 'git',
+    git: {
+      log: (projectId, path) => fileHistory.log(specFolder(projectId, '.'), path),
+      fileAt: (projectId, rev, path) => fileHistory.fileAt(specFolder(projectId, '.'), rev, path),
+    },
+    revisions: revisionRepository,
+    blobs: (projectId) => {
+      const store = new SnapshotStore(snapshotRoot(options.appDataDir, projectId));
+      return {
+        put: (content) => store.putObject(Buffer.from(content, 'utf8')),
+        get: (hash) => {
+          try {
+            return store.readObject(hash).toString('utf8');
+          } catch {
+            return undefined;
+          }
+        },
+      };
+    },
+    read: async (projectId, path) => (await workspaceFiles(projectId).read(path))?.content,
+    now: () => new Date().toISOString(),
+  });
+  // US-111/US-112: decision review — open items from intent, requirements and design plus open recommendations.
+  const decisionItems = new DecisionItemRepository(database.sqlite);
+  const decisions = new DecisionService({
+    store: decisionItems,
+    artifacts: async (projectId) => {
+      const layout = specLayout(specRootOf(projectId));
+      const files = workspaceFiles(projectId);
+      const result: { path: string; content: string }[] = [];
+      for (const a of index.artifacts(projectId)) {
+        const phase = layout.phaseOf(a.path);
+        if (phase !== 'intent' && phase !== 'requirements' && phase !== 'design') continue;
+        const file = await files.read(a.path);
+        if (file) result.push({ path: a.path, content: file.content });
+      }
+      return result;
+    },
+    recommendations: (projectId) => execution.openRecommendations(projectId).map((r) => ({ id: r.id, text: r.text })),
+    resolveRecommendation: (id, state) => execution.resolveRecommendation(id, state),
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    runs: {
+      createRun: (projectId, run) => execution.createRun(projectId, run),
+      setRunStatus: (runId, status, reason) => execution.setRunStatus(runId, status, reason),
+      markStarted: (runId, at) => execution.markStarted(runId, at),
+      setSessionId: (runId, sessionId) => execution.setSessionId(runId, sessionId),
+      appendEvents: (runId, events) => execution.appendEvents(runId, events),
+    },
+    adapter: agentAdapter,
+    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    newId: randomUUID,
+    now: () => new Date().toISOString(),
+    onChanged: (projectId) => {
+      if (closing) return;
+      emit?.('decisions.changed', { projectId });
+      projectChanged(projectId);
+    },
+  });
+  const decisionCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+    }
+  };
+  // US-104/US-105: epic review with checklist, follow-up stories and the AI completeness check.
+  const epicReviews = new EpicReviewService({
+    index: {
+      epics: (projectId) => index.epics(projectId),
+      stories: (projectId) => index.stories(projectId),
+      merged: (projectId, storyId) => index.mergedAt(projectId, storyId) !== null,
+    },
+    runs: {
+      runs: (projectId) => execution.runs(projectId),
+      result: (runId) => {
+        const r = execution.runResult(runId);
+        return r ? { summary: r.result?.summary ?? null, files: r.computedFiles } : undefined;
+      },
+      createRun: (projectId, run) => execution.createRun(projectId, run),
+      setRunStatus: (runId, status, reason) => execution.setRunStatus(runId, status, reason),
+      markStarted: (runId, at) => execution.markStarted(runId, at),
+      setSessionId: (runId, sessionId) => execution.setSessionId(runId, sessionId),
+      appendEvents: (runId, events) => execution.appendEvents(runId, events),
+    },
+    state: new EpicReviewRepository(database.sqlite),
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: (projectId, path) => reindexIn(projectId, path),
+    storiesFolder: (projectId) => specLayout(specRootOf(projectId)).folders.stories,
+    adapter: agentAdapter,
+    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    now: () => new Date().toISOString(),
+    onChanged: (projectId, epicId) => {
+      if (closing) return;
+      emit?.('epicReview.changed', { projectId, epicId });
+      emit?.('pending.changed', { projectId });
+      projectChanged(projectId);
+    },
+  });
+  const epicReviewCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+    }
+  };
   const mustHaves = async (projectId: string) => {
     const files = workspaceFiles(projectId);
     const ids: string[] = [];
@@ -582,10 +1147,53 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   };
 
   // US-062: read-only project chat.
+  // US-098 (ADR-026): per-message workspace baselines — git temporary-index trees, non-git incremental snapshots.
+  const workspaceTrees = { get: () => new WorkspaceTrees(git) };
+  const chatSnapshots = (projectId: string) =>
+    new SnapshotBaselines(new SnapshotStore(snapshotRoot(options.appDataDir, projectId)), DEFAULT_EXCLUSIONS);
+  const chatChanges = new ChatChangeRepository(database.sqlite);
+  const chatBaselines: WorkspaceBaselines = {
+    capture: (projectId) =>
+      vcsModes.get(projectId) === 'none'
+        ? chatSnapshots(projectId).capture(specFolder(projectId, '.'))
+        : workspaceTrees.get().capture(specFolder(projectId, '.')),
+    changes: (projectId, baseline) =>
+      vcsModes.get(projectId) === 'none'
+        ? chatSnapshots(projectId).changes(specFolder(projectId, '.'), baseline)
+        : workspaceTrees.get().changes(specFolder(projectId, '.'), baseline),
+    content: async (projectId, ref) =>
+      vcsModes.get(projectId) === 'none'
+        ? chatSnapshots(projectId).content(ref)
+        : workspaceTrees.get().content(specFolder(projectId, '.'), ref),
+    ignored: async (projectId, paths) =>
+      vcsModes.get(projectId) === 'none'
+        ? chatSnapshots(projectId).ignored(paths)
+        : workspaceTrees.get().ignored(specFolder(projectId, '.'), paths),
+  };
   const chat = new ChatService({
+    baselines: chatBaselines,
+    // US-099: reverts restore the baseline content; reverted files are re-indexed and shown in the activity feed.
+    files: (projectId) => workspaceFiles(projectId),
+    onReverted: async (projectId, records) => {
+      for (const r of records) await reindexIn(projectId, r.path).catch(() => undefined);
+      projectChanged(projectId);
+      if (!closing) emit?.('chat.message', { projectId, threadId: records[0]!.threadId });
+    },
+    changes: chatChanges,
+    // US-098 AC-4: changed specifications become Draft and are re-indexed (impact flags); the activity feed re-reads.
+    onChanges: async (projectId, records, runId) => {
+      const spec = records.filter((r) => r.isSpec && r.change !== 'D').map((r) => r.path);
+      if (spec.length) await approvals.markDraftAfterAiChange(projectId, spec, runId);
+      for (const r of records) await reindexIn(projectId, r.path).catch(() => undefined);
+      projectChanged(projectId);
+    },
     store: execution,
     adapter: agentAdapter,
-    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
     env: runEnv,
     config: runConfig,
     permissions: broker,
@@ -611,7 +1219,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const nextStepOf = (projectId: string, vcsMode: 'git' | 'none') => {
     const stories = index.stories(projectId);
     const generating = (Object.keys(GENERATED_PHASE) as GenerationTarget[])
-      .filter((t) => execution.openSpecReview(projectId, SPEC_TARGET_FOLDERS[t])?.state === 'running')
+      .filter((t) => execution.openSpecReview(projectId, specTargetFolder(t, specRootOf(projectId)))?.state === 'running')
       .map((t) => GENERATED_PHASE[t]!);
     return nextStep({
       setupComplete: setup.capabilities()?.aiAvailable ?? false,
@@ -619,16 +1227,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       failedRuns: stories.filter((s) => s.subState === 'failed' || s.subState === 'interrupted').map((s) => s.storyId),
       reviewStories: stories.filter((s) => s.status === 'review').map((s) => s.storyId),
       conflictStories: stories.filter((s) => s.subState === 'blocked_conflict').map((s) => s.storyId),
-      epicsAwaitingReview: [],
+      epicsAwaitingReview: epicReviews.awaitingReview(projectId).map((e) => e.epicId),
       decisionsInFlight: 0,
       phases: index.phaseInputs(projectId),
       generating,
-      openDecisions: 0,
+      openDecisions: decisionItems.list(projectId).filter((d) => d.state === 'open' || d.state === 'deferred').length,
       readyStories: stories.filter((s) => s.status === 'ready').length,
       freeSlots: Math.max(0, projectSettings.limit(projectId, vcsMode) - execution.activeImplementationRuns(projectId)),
       approvedUnmerged: index.unmergedDoneStories(projectId).length,
       storyCount: stories.length,
       doneStories: stories.filter((s) => s.status === 'done').length,
+      features: features.progress(projectId),
     });
   };
 
@@ -663,6 +1272,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   for (const p of await projects.list()) {
     vcsModes.set(p.id, vcsModes.get(p.id) ?? p.vcsMode);
     paths.set(p.id, p.workspacePath);
+    specRoots.set(p.id, specRoots.get(p.id) ?? p.specRoot);
   }
   await scheduler.post({ type: 'Startup' });
 
@@ -696,8 +1306,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       index,
       folders,
       activeRuns: async (id) => execution.activeImplementationRuns(id) + execution.activeWorkspaceWriters(id),
+      pendingDecisions: async (id) => pendingCount(pendingOf(id)),
     }),
     'projects.create': (input) => opened(() => service.create(input)),
+    'projects.adopt': (input) => opened(() => service.adopt(input)),
     'projects.open': ({ path }) => opened(() => service.open(path)),
     'projects.openById': ({ projectId }) => opened(() => service.openById(projectId)),
     'projects.close': async () => {
@@ -712,8 +1324,25 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'artifact.approve': ({ projectId, path }) => mapped(() => approvals.approve(projectId, path)),
     'artifacts.generationCheck': async ({ projectId, target }) => approvals.check(projectId, target),
     'artifact.read': ({ projectId, path }) => mapped(() => artifacts.read(projectId, path)),
-    'artifact.save': ({ projectId, path, content, expectedHash }) => mapped(() => artifacts.save(projectId, path, content, expectedHash)),
+    // US-106: in non-git mode every save is a local revision (the content before the first save included).
+    'artifact.save': ({ projectId, path, content, expectedHash }) =>
+      mapped(async () => {
+        await history.beforeWrite(projectId, path);
+        const saved = await artifacts.save(projectId, path, content, expectedHash);
+        if (saved.ok) await history.record(projectId, path);
+        return saved;
+      }),
+    'artifact.history': ({ projectId, path }) => mapped(() => history.history(projectId, path)),
+    'artifact.compare': ({ projectId, path, before, after }) =>
+      mapped(async () => {
+        try {
+          return await history.compare(projectId, path, before, after);
+        } catch (e) {
+          throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+        }
+      }),
     'setup.state': () => setup.state(),
+    'setup.environment': () => setup.environment(),
     'setup.saveProvider': async ({ provider }) => rechecked(await setup.saveProvider(provider)),
     'setup.testConnection': async () => rechecked(await setup.testConnection()),
     'capabilities.get': async () => setup.capabilities() ?? setup.checkCapabilities(),
@@ -784,20 +1413,136 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       specRuns.start({ projectId, target, instruction, ...(epicIds ? { epicIds } : {}) }),
     'specs.refine': async ({ projectId, path, section, instruction }) =>
       specRuns.refine({ projectId, path, instruction, ...(section ? { section } : {}) }),
+    'specs.analyze': async ({ projectId, limitTo }) => specRuns.analyze({ projectId, ...(limitTo ? { limitTo } : {}) }),
+    'features.wizard.create': async ({ projectId, draft, sourceIdea }) =>
+      wizardView(wizards.create(projectId, compact(draft), sourceIdea ? { sourceIdea } : {})),
+    'baselines.create': ({ projectId, tag }) =>
+      baselineCall(async () => {
+        const record = await baselines.create(projectId, tag);
+        projectChanged(projectId);
+        return record;
+      }),
+    'ideas.capture': ({ projectId, text, note, source }) =>
+      ideaCall(async () => {
+        const idea = await ideas.capture(projectId, { text, note: note ?? null, source });
+        projectChanged(projectId);
+        return idea;
+      }),
+    'ideas.merge': ({ projectId, ideaId, featureId }) =>
+      ideaCall(async () => {
+        const idea = await ideas.merge(projectId, ideaId, featureId);
+        projectChanged(projectId);
+        return idea;
+      }),
+    'ideas.dismiss': ({ projectId, ideaId, reason }) =>
+      ideaCall(async () => {
+        const idea = await ideas.dismiss(projectId, ideaId, reason);
+        projectChanged(projectId);
+        return idea;
+      }),
+    'features.wizard.update': ({ wizardId, step, draft }) =>
+      wizardCall(() => wizardView(wizards.update(wizardId, { step, draft: compact(draft) }))),
+    'impact.propose': ({ projectId, featureId }) => impactCall(() => impact.propose(projectId, featureId)),
+    'impact.add': ({ projectId, featureId, ref }) =>
+      impactCall(() => {
+        impact.add(projectId, featureId, ref);
+        return impact.view(projectId, featureId);
+      }),
+    'impact.remove': async ({ projectId, featureId, itemId }) => {
+      impact.remove(projectId, itemId);
+      return impact.view(projectId, featureId);
+    },
+    'delta.generate': ({ projectId, featureId, phase }) => deltas.generate(projectId, featureId, phase),
+    'delta.decide': ({ itemId, decision }) => deltaCall(() => deltas.decide(itemId, decision)),
+    'delta.acceptAll': ({ changeSetId }) => deltaCall(() => deltas.acceptAll(changeSetId)),
+    'features.withdraw': ({ projectId, featureId, deleteStories }) =>
+      featureCall(async () => {
+        const result = await features.withdraw(projectId, featureId, { deleteStories });
+        projectChanged(projectId);
+        return result;
+      }),
+    'delta.chooseEpic': ({ projectId, featureId, choice }) => deltaCall(() => deltas.chooseEpic(projectId, featureId, choice)),
+    'delta.apply': async ({ changeSetId, decisions }) => {
+      try {
+        const result = await deltas.apply(changeSetId, decisions ?? {});
+        // US-106 AC-2: applied delta writes are local revisions in non-git mode.
+        const projectId = new ChangeSetRepository(database.sqlite).set(changeSetId)?.projectId;
+        if ('applied' in result && projectId) for (const path of result.applied) await history.record(projectId, path);
+        return result;
+      } catch (e) {
+        if (e instanceof DeltaError) throw new IpcError('INVALID_REQUEST', e.message);
+        throw e;
+      }
+    },
+    'impact.analyse': ({ projectId, featureId }) => impact.analyse(projectId, featureId),
+    'impact.cancel': async ({ projectId, featureId }) => {
+      await impact.cancel(projectId, featureId);
+      return {};
+    },
+    'impact.approve': ({ projectId, featureId }) =>
+      impactCall(() => {
+        const view = impact.approve(projectId, featureId);
+        projectChanged(projectId);
+        return view;
+      }),
+    'impact.clear': async ({ projectId, elementId }) => {
+      impactFlags.clear(projectId, elementId);
+      projectChanged(projectId);
+      return {};
+    },
+    'features.wizard.discard': async ({ wizardId }) => {
+      wizards.discard(wizardId);
+      return {};
+    },
+    'features.wizard.review': ({ wizardId }) => reviews.review(wizardId),
+    'features.wizard.answer': ({ wizardId, answers }) => reviews.answer(wizardId, answers),
+    'features.wizard.editPart': ({ wizardId, partId, removed, text }) =>
+      wizardCall(() => {
+        reviews.editPart(wizardId, partId, { ...(removed !== undefined ? { removed } : {}), ...(text !== undefined ? { text } : {}) });
+        return wizardView(wizards.get(wizardId)!);
+      }),
+    'features.wizard.deferQuestion': ({ wizardId, questionId }) =>
+      wizardCall(() => {
+        reviews.deferQuestion(wizardId, questionId);
+        return wizardView(wizards.get(wizardId)!);
+      }),
+    'features.wizard.dismissCovered': ({ wizardId }) =>
+      wizardCall(() => {
+        reviews.dismissCovered(wizardId);
+        return wizardView(wizards.get(wizardId)!);
+      }),
+    'features.wizard.withdraw': async ({ wizardId }) => {
+      reviews.withdraw(wizardId);
+      return {};
+    },
+    'features.wizard.merge': ({ wizardId, featureId }) => wizardCall(() => reviews.mergeInto(wizardId, featureId)),
+    'features.wizard.save': ({ wizardId, title, approve }) =>
+      wizardCall(async () => {
+        const saved = await wizards.save(wizardId, { title, approve });
+        const projectId = wizards.get(wizardId)?.projectId ?? currentProjectId;
+        if (projectId) projectChanged(projectId);
+        return saved;
+      }),
     'specs.keep': async ({ runId }) => specRuns.keep(runId),
     'specs.discard': async ({ runId }) => specRuns.discard(runId),
     'specs.fix': async ({ runId }) => specRuns.fix(runId),
     'specs.review': async ({ runId }) => specRuns.review(runId) ?? null,
-    'specs.openReview': async ({ projectId, target }) => execution.openSpecReview(projectId, SPEC_TARGET_FOLDERS[target]) ?? null,
+    'specs.openAnalysis': async ({ projectId }) => specRuns.openAnalysis(projectId) ?? null,
+    'specs.analysisAvailable': async ({ projectId }) => {
+      const workspace = paths.get(projectId);
+      return { available: workspace !== undefined && (await service.hasCode(workspace, specRootOf(projectId))) };
+    },
+    'specs.openReview': async ({ projectId, target }) =>
+      execution.openSpecReview(projectId, specTargetFolder(target, specRootOf(projectId))) ?? null,
     'specCommit.status': async ({ projectId }) => {
       const workspace = paths.get(projectId);
       if (!workspace || vcsModes.get(projectId) !== 'git') return { files: [], message: '' };
-      const files = await specCommits.status(workspace);
+      const files = await specCommits(projectId).status(workspace);
       return { files, message: files.length > 0 ? specCommitMessage(files) : '' };
     },
-    'specCommit.diff': async ({ projectId, path }) => ({ patch: await specCommits.diff(specFolder(projectId, '.'), path) }),
+    'specCommit.diff': async ({ projectId, path }) => ({ patch: await specCommits(projectId).diff(specFolder(projectId, '.'), path) }),
     'specCommit.commit': async ({ projectId, paths: files, message }) => {
-      const result = await mapped(() => specCommits.commit(specFolder(projectId, '.'), files, message));
+      const result = await mapped(() => specCommits(projectId).commit(specFolder(projectId, '.'), files, message));
       if (result.ok) {
         projectChanged(projectId);
         void merges.check(projectId);
@@ -890,6 +1635,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       execution.setCorrection(projectId, storyId, { feedback: feedback.trim(), fresh: fresh ?? false });
       const moved = await board.move(projectId, storyId, 'in_progress', null);
       if (!moved.ok) execution.setCorrection(projectId, storyId, previous ?? null);
+      // US-091: pending in-flight feedback was used for this correction.
+      else inFlightDecisions.clearFeedback(projectId, storyId);
       return moved;
     },
     'review.get': async ({ projectId, storyId }) => ({
@@ -920,7 +1667,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'quality.applyFix': async ({ findingId }) => quality.applyFix(findingId),
     'quality.dismiss': async ({ findingId, reason }) => quality.dismiss(findingId, reason),
     'intent.create': async ({ projectId }) => {
-      const path = 'spec/01_intent/intent.md';
+      const path = specLayout(specRootOf(projectId)).intentPath;
       const files = workspaceFiles(projectId);
       if (await files.read(path)) throw new IpcError('CONFLICT', `${path} already exists.`);
       await files.writeAtomic(path, INTENT_TEMPLATE, { expectedHash: null });
@@ -965,25 +1712,73 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'phases.status': async ({ projectId }) => {
       const inputs = index.phaseInputs(projectId);
-      const PHASE_OF_FOLDER: Record<string, SpecPhase> = {
-        '01_intent': 'intent',
-        '02_requirements': 'requirements',
-        '03_design': 'design',
-        '04_user_stories': 'stories',
-      };
+      const layout = specLayout(specRootOf(projectId));
+      const CHECKED_PHASES: readonly string[] = ['intent', 'requirements', 'design', 'stories'];
       const qualityChecked = execution
         .runs(projectId)
         .filter((r) => r.kind === 'quality_check' && r.status === 'completed' && r.startTrigger?.startsWith('QualityCheck '))
-        .map((r) => PHASE_OF_FOLDER[r.startTrigger!.slice('QualityCheck '.length).split('/')[1] ?? ''])
-        .filter((p): p is SpecPhase => p !== undefined);
+        .map((r) => layout.phaseOf(r.startTrigger!.slice('QualityCheck '.length)))
+        .filter((p): p is SpecPhase => p !== undefined && CHECKED_PHASES.includes(p));
       const generating = (Object.keys(GENERATED_PHASE) as GenerationTarget[])
-        .filter((t) => execution.openSpecReview(projectId, SPEC_TARGET_FOLDERS[t])?.state === 'running')
+        .filter((t) => execution.openSpecReview(projectId, specTargetFolder(t, specRootOf(projectId)))?.state === 'running')
         .map((t) => GENERATED_PHASE[t]!);
       const stepper = phaseStepper(inputs, { storyCount: index.storyIds(projectId).length, generating, qualityChecked });
-      return { ...stepper, phases: stepper.phases.map((p) => ({ ...p, unapprovedInputs: unapprovedInputs(p.phase, inputs) })) };
+      // US-084 AC-4: Maintenance once all initial epics (not created by a feature) are Done.
+      const featureOf = new Map(index.epics(projectId).map((e) => [e.id, e.featureId]));
+      const maintenance = maintenanceMode(
+        board
+          .board(projectId)
+          .lanes.filter((l) => l.epicId !== null)
+          .map((l) => ({ featureId: featureOf.get(l.epicId!) ?? null, done: l.status === 'done' || l.status === 'merged' })),
+      );
+      return {
+        ...stepper,
+        maintenance,
+        phases: stepper.phases.map((p) => ({ ...p, unapprovedInputs: unapprovedInputs(p.phase, inputs) })),
+      };
     },
     'trace.get': async ({ projectId, target }) => trace.trace(projectId, target),
     'trace.issues': async ({ projectId }) => trace.issues(projectId),
+    'impact.flags': async ({ projectId }) => impactFlags.list(projectId),
+    'impact.view': async ({ projectId, featureId }) => impact.view(projectId, featureId),
+    'delta.changeSet': async ({ projectId, featureId, phase }) => deltas.view(projectId, featureId, phase) ?? null,
+    'ideas.list': async ({ projectId }) => ideas.list(projectId),
+    'board.startEpicPreview': async ({ projectId, epicId }) => plans.epicPreview(projectId, epicId),
+    'decisions.list': ({ projectId }) => decisions.open(projectId),
+    'decisions.proposeOptions': ({ itemId }) => decisionCall(() => decisions.proposeOptions(itemId)),
+    'decisions.decide': ({ itemId, option, answer, defer }) =>
+      decisionCall(() =>
+        decisions.decide(itemId, {
+          ...(option !== undefined ? { option } : {}),
+          ...(answer !== undefined ? { answer } : {}),
+          ...(defer !== undefined ? { defer } : {}),
+        }),
+      ),
+    'decisions.preview': ({ projectId }) => decisions.preview(projectId),
+    'decisions.apply': ({ projectId }) => decisionCall(() => decisions.apply(projectId)),
+    'epicReview.get': ({ projectId, epicId }) => epicReviewCall(() => epicReviews.get(projectId, epicId)),
+    'epicReview.confirm': ({ projectId, epicId, checklist }) =>
+      epicReviewCall(async () => (await epicReviews.confirm(projectId, epicId, checklist), {})),
+    'epicReview.skip': ({ projectId, epicId }) => epicReviewCall(async () => (await epicReviews.skip(projectId, epicId), {})),
+    'epicReview.addFollowUp': ({ projectId, epicId, title, description }) =>
+      epicReviewCall(() => epicReviews.addFollowUp(projectId, epicId, { title, ...(description !== undefined ? { description } : {}) })),
+    'epicReview.aiCheck': ({ projectId, epicId }) => epicReviewCall(() => epicReviews.aiCheck(projectId, epicId)),
+    'plan.get': async ({ projectId }) => plans.plan(projectId),
+    'plan.wavePreview': ({ projectId, wave }) => planCall(() => plans.wavePreview(projectId, wave)),
+    'baselines.offer': ({ projectId }) => baselineCall(() => baselines.offer(projectId)),
+    'baselines.list': async ({ projectId }) => baselines.list(projectId),
+    'baselines.compare': ({ projectId, tag, path }) => baselineCall(() => baselines.compare(projectId, tag, path)),
+    'delta.epicProposal': async ({ projectId, featureId }) => deltas.epicProposal(projectId, featureId),
+    'inflight.feedback': async ({ projectId, storyId }) => ({ feedback: inFlightDecisions.pendingFeedback(projectId, storyId) }),
+    'features.list': async ({ projectId }) => features.list(projectId),
+    'features.get': async ({ projectId, featureId }) => features.get(projectId, featureId) ?? null,
+    'features.withdrawPreview': async ({ projectId, featureId }) => featureCall(async () => features.withdrawPreview(projectId, featureId)),
+    'features.wizard.get': async ({ wizardId }) => {
+      const w = wizards.get(wizardId);
+      return w ? wizardView(w) : null;
+    },
+    'features.wizard.drafts': async ({ projectId }) => wizards.drafts(projectId),
+    'features.wizard.preview': ({ wizardId, title }) => wizardCall(() => wizards.preview(wizardId, title)),
     'epics.list': async ({ projectId }) => ({
       epics: index.epics(projectId).map((e) => ({
         id: e.id,
@@ -1010,11 +1805,42 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           .artifacts(projectId)
           .map((a) => ({ path: a.path, kind: a.kind, approval: a.approval, impacted: impacted.has(a.path) })),
         lanes: board.board(projectId).lanes,
+        specRoot: specRootOf(projectId),
+        chatChanges: chatChanges
+          .recent(projectId, 10)
+          .filter((c) => !c.isSpec)
+          .map((c) => ({ runId: c.runId, path: c.path, at: c.createdAt, revertedAt: c.revertedAt })),
+        featureEvents: featureEvents.recent(projectId, 10).map((e) => ({
+          featureId: e.featureId,
+          title: index.features(projectId).find((f) => f.id === e.featureId)?.title ?? e.featureId,
+          status: e.status,
+          at: e.at,
+        })),
       });
     },
     'chat.threads': async ({ projectId }) =>
       chat.threads(projectId).map((t) => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, active: chat.isAnswering(t.id) })),
-    'chat.messages': async ({ threadId }) => chat.messages(threadId).map(({ threadId: _t, ...m }) => m),
+    'chat.messages': async ({ threadId }) =>
+      chat.messages(threadId).map(({ threadId: _t, baselineRef: _b, changes, ...m }) => ({
+        ...m,
+        changes: changes.map((c) => ({ id: c.id, path: c.path, change: c.change, isSpec: c.isSpec, revertedAt: c.revertedAt })),
+      })),
+    'chat.revert': async ({ runId, changeId, confirm }) => {
+      try {
+        if (runId) return await chat.revert({ runId, ...(confirm ? { confirm } : {}) });
+        if (changeId) return await chat.revert({ changeId, ...(confirm ? { confirm } : {}) });
+        throw new Error('Name the message (runId) or the file (changeId) to revert.');
+      } catch (e) {
+        throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+      }
+    },
+    'chat.changeDiff': async ({ changeId }) => {
+      try {
+        return await chat.changeDiff(changeId);
+      } catch (e) {
+        throw new IpcError('INVALID_REQUEST', e instanceof Error ? e.message : String(e));
+      }
+    },
     'runs.active': async () =>
       runs.activeRuns().map((r) => ({
         runId: r.runId,
@@ -1037,8 +1863,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const titles = new Map(index.stories(projectId).map((s) => [s.storyId, s.title]));
       return execution.runsOverview(projectId).map((r) => ({ ...r, title: (r.storyId && titles.get(r.storyId)) || r.storyId || r.kind }));
     },
-    'runs.list': async ({ projectId }) =>
-      execution.runs(projectId).map((r) => ({
+    'usage.summary': async ({ projectId, since }) => ({
+      runtime: RUNTIME_NAMES[agentAdapter?.type ?? ''] ?? agentAdapter?.type ?? 'the agent runtime',
+      ...usageTotals(execution.runUsage(projectId), since),
+    }),
+    'runs.list': async ({ projectId }) => {
+      const meta = new Map(execution.runUsage(projectId).map((r) => [r.runId, r]));
+      return execution.runs(projectId).map((r) => ({
         id: r.id,
         storyId: r.storyId,
         kind: r.kind,
@@ -1048,7 +1879,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         configSnapshot: r.configSnapshot,
         createdAt: r.createdAt,
         endedAt: r.endedAt,
-      })),
+        provider: meta.get(r.id)?.provider ?? null,
+        model: meta.get(r.id)?.model ?? null,
+        usage: meta.get(r.id)?.usage ?? null,
+      }));
+    },
     'projectSettings.get': ({ projectId }) => projectSettings.get(projectId),
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
@@ -1059,13 +1894,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'board.recheck': ({ projectId, storyId }) => board.recheck(projectId, storyId),
     'board.move': ({ projectId, storyId, to, beforeStoryId }) => board.move(projectId, storyId, to, beforeStoryId),
+    'board.startEpic': ({ projectId, epicId }) => plans.startEpic(projectId, epicId),
+    'plan.startWave': ({ projectId, wave }) => planCall(() => plans.startWave(projectId, wave)),
     'projects.gitAvailable': async () => ({ available: await service.gitAvailable() }),
     'projects.inspectFolder': ({ path }) => service.inspectFolder(path),
+    'projects.checkSpecRoot': async ({ path, specRoot }) => ({ problem: await service.specRootProblem(path, specRoot) }),
     'shell.state': async () => {
       const current = currentProjectId ? await projects.get(currentProjectId) : undefined;
       return {
         projects: (await projects.list()).map((p) => ({ id: p.id, name: p.name })),
         currentProjectId: current?.id ?? null,
+        specRoot: current ? specRootOf(current.id) : null,
         vcs: current
           ? current.vcsMode === 'git'
             ? { mode: 'git' as const, branch: current.baseBranch }

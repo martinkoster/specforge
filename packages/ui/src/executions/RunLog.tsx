@@ -26,6 +26,8 @@ export function formatEvent(type: string, payload: unknown): string {
     message?: string;
     sessionId?: string;
     usage?: unknown;
+    model?: string | null;
+    provider?: string | null;
   };
   switch (type) {
     case 'output':
@@ -40,6 +42,8 @@ export function formatEvent(type: string, payload: unknown): string {
       return `Session ${e.sessionId ?? ''}`;
     case 'usage':
       return `Usage ${JSON.stringify(e.usage ?? {})}`;
+    case 'model':
+      return `Model ${e.model ?? 'n/a'}${e.provider ? ` via ${e.provider}` : ''}`;
     default:
       return type;
   }

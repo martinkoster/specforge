@@ -24,6 +24,7 @@ const SpecReview = z.object({
         'dependency_cycle',
         'missing_rationale',
         'incomplete',
+        'invalid_rework',
       ]),
       message: z.string(),
     }),
@@ -62,6 +63,156 @@ const TraceNode = z.object({
   path: z.string().optional(),
   runId: z.string().optional(),
   exists: z.boolean(),
+  linkType: z.string().optional(),
+  impact: z.string().optional(),
+});
+/** US-087: the feature impact list. */
+const ImpactItem = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  featureId: z.string(),
+  category: z.enum(['requirement', 'design', 'adr', 'epic', 'story_not_started', 'story_in_flight', 'story_done', 'run', 'code_area']),
+  targetRef: z.string(),
+  reason: z.string(),
+  confidence: z.enum(['high', 'medium', 'low']),
+  origin: z.enum(['trace', 'agent', 'user']),
+  confirmed: z.boolean(),
+});
+const ImpactView = z.object({
+  state: z.enum(['not_started', 'analysing', 'proposed', 'confirmed']),
+  items: z.array(ImpactItem),
+  columns: z.object({ specs: z.array(ImpactItem), work: z.array(ImpactItem), code: z.array(ImpactItem) }),
+  analysing: z.boolean(),
+});
+/** US-089: a delta change set with its items. */
+const ChangeSetView = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  featureId: z.string(),
+  phase: z.enum(['requirements', 'design', 'stories']),
+  runId: z.string(),
+  state: z.enum(['running', 'open', 'failed', 'discarded', 'applied']),
+  reason: z.string().nullable(),
+  createdAt: z.string(),
+  items: z.array(
+    z.object({
+      id: z.string(),
+      changeSetId: z.string(),
+      path: z.string(),
+      elementId: z.string().nullable(),
+      kind: z.enum(['new', 'modified', 'deprecated']),
+      before: z.string().nullable(),
+      after: z.string(),
+      patch: z.string(),
+      state: z.enum(['open', 'accepted', 'discarded', 'applied']),
+    }),
+  ),
+});
+/** US-095: an idea of the idea inbox (`01_intent/ideas.md`). */
+const Idea = z.object({
+  id: z.string(),
+  text: z.string(),
+  note: z.string().nullable(),
+  source: z.string(),
+  createdAt: z.string(),
+  state: z.enum(['new', 'turned_into_feature', 'merged', 'dismissed']),
+  featureId: z.string().nullable(),
+  dismissReason: z.string().nullable(),
+});
+/** US-096: a spec baseline (annotated Git tag). */
+const Baseline = z.object({
+  projectId: z.string(),
+  tag: z.string(),
+  commit: z.string(),
+  createdAt: z.string(),
+  featureIds: z.array(z.string()),
+  epicIds: z.array(z.string()),
+  notes: z.string(),
+});
+/** US-093 AC-1: the epic proposal of a feature's Epic & stories phase and the approved choice. */
+const EpicProposal = z.object({
+  newEpic: z.object({ id: z.string(), title: z.string() }),
+  extend: z.array(z.object({ id: z.string(), title: z.string(), reason: z.string() })),
+  choice: z
+    .object({
+      projectId: z.string(),
+      featureId: z.string(),
+      mode: z.enum(['new', 'extend']),
+      epicIds: z.array(z.string()),
+      title: z.string().nullable(),
+      decidedAt: z.string(),
+    })
+    .nullable(),
+});
+const FeaturePhase = z.enum(['intent', 'impact', 'requirements', 'design', 'stories', 'kanban', 'epic_review']);
+const FeatureView = z.object({
+  id: z.string(),
+  title: z.string(),
+  approval: z.enum(['draft', 'approved']),
+  status: z.enum(['draft', 'approved', 'in_delivery', 'done', 'withdrawn']),
+  sourceIdea: z.string().nullable(),
+  baseline: z.string().nullable(),
+  path: z.string(),
+  storyCount: z.number().int(),
+  /** US-084/US-085: feature-scoped stepper with soft gates, the current phase, next step and story progress. */
+  phases: z.array(
+    z.object({
+      phase: FeaturePhase,
+      state: z.enum(['not_started', 'in_progress', 'awaiting_approval', 'approved', 'impacted']),
+      unapprovedEarlier: z.array(FeaturePhase),
+      enabled: z.boolean(),
+    }),
+  ),
+  current: FeaturePhase,
+  nextStep: z.string().nullable(),
+  progress: z.object({ done: z.number().int(), total: z.number().int() }),
+});
+const WizardDraft = z.object({
+  text: z.string().max(20_000),
+  motivation: z.string().max(5_000).optional(),
+  targetUsers: z.string().max(1_000).optional(),
+  priority: z.enum(['must', 'should', 'could']).optional(),
+  epicId: z.string().optional(),
+  title: z.string().max(200).optional(),
+});
+const WizardStep = z.enum(['describe', 'review', 'clarify', 'save']);
+/** US-083: the AI review of a wizard draft (maintained by the core). */
+const FeatureReview = z.object({
+  state: z.enum(['running', 'ready', 'failed']),
+  runId: z.string(),
+  reason: z.string().nullable(),
+  parts: z.array(
+    z.object({
+      id: z.string(),
+      section: z.enum(['problem', 'goal', 'in_scope', 'out_of_scope', 'success', 'constraints', 'assumptions']),
+      text: z.string(),
+      origin: z.enum(['user', 'ai']),
+      removed: z.boolean(),
+    }),
+  ),
+  overlaps: z.array(z.object({ ref: z.string(), text: z.string() })),
+  conflicts: z.array(z.object({ ref: z.string(), text: z.string() })),
+  suggestedEpic: z.object({ id: z.string(), reason: z.string() }).nullable(),
+  covered: z.object({ ref: z.string(), text: z.string(), dismissed: z.boolean() }).nullable(),
+  questions: z.array(
+    z.object({
+      id: z.string(),
+      text: z.string(),
+      why: z.string(),
+      options: z.array(z.string()),
+      answer: z.string().nullable(),
+      deferred: z.boolean(),
+    }),
+  ),
+  done: z.boolean(),
+});
+const FeatureWizard = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  step: WizardStep,
+  draft: WizardDraft.extend({ review: FeatureReview.optional() }),
+  featureId: z.string().nullable(),
+  updatedAt: z.string(),
 });
 const ChatMessageView = z.object({
   id: z.string(),
@@ -72,6 +223,32 @@ const ChatMessageView = z.object({
   recommendations: z.array(z.object({ type: z.string(), storyId: z.string().optional(), text: z.string() })),
   error: z.boolean(),
   createdAt: z.string(),
+  /** US-098: the files this answer changed and those that are not tracked. */
+  changes: z
+    .array(
+      z.object({
+        id: z.string(),
+        path: z.string(),
+        change: z.enum(['A', 'M', 'D']),
+        isSpec: z.boolean(),
+        revertedAt: z.string().nullable(),
+      }),
+    )
+    .optional(),
+  untracked: z.array(z.string()).optional(),
+});
+/** US-111: an open decision item. */
+const DecisionItem = z.object({
+  id: z.string(),
+  type: z.enum(['question', 'assumption', 'adr', 'recommendation']),
+  sourceRef: z.string(),
+  title: z.string(),
+  context: z.string(),
+  options: z.array(z.object({ label: z.string(), description: z.string(), recommended: z.boolean() })),
+  state: z.enum(['open', 'decided', 'deferred', 'applied']),
+  decision: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  optionsRunId: z.string().nullable(),
 });
 const SpecStart = z.union([z.object({ ok: z.literal(true), runId: z.string() }), z.object({ ok: z.literal(false), reason: z.string() })]);
 const SpecDecision = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
@@ -79,7 +256,15 @@ const SpecDecision = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: 
 export const CONTRACT_VERSION = '1.0.0';
 
 const Vcs = z.union([z.object({ mode: z.literal('git'), branch: z.string().nullable() }), z.object({ mode: z.literal('none') })]);
-const OpenedProject = z.object({ id: z.string(), name: z.string(), path: z.string(), vcs: Vcs, isolationWarning: z.string().nullable() });
+const OpenedProject = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+  vcs: Vcs,
+  /** Specification root, workspace-relative (US-078, ADR-024). */
+  specRoot: z.string().optional(),
+  isolationWarning: z.string().nullable(),
+});
 const BoardStatus = z.enum(['backlog', 'ready', 'in_progress', 'review', 'done']);
 const ExecSubState = z.enum(['none', 'queued', 'blocked_conflict', 'preparing', 'running', 'awaiting_permission', 'failed', 'interrupted']);
 const MoveOutcome = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
@@ -118,10 +303,12 @@ const PendingPermission = z.object({
   cwd: z.string(),
   outsideWorkspace: z.boolean(),
   requestedAt: z.string(),
+  /** Stories whose touched files the write overlaps (US-097 AC-4). */
+  overlaps: z.array(z.string()).optional(),
 });
 const PendingItem = z.union([
   z.object({ kind: z.literal('permission'), permission: PendingPermission }),
-  z.object({ kind: z.enum(['failed', 'interrupted', 'blocked', 'review']), detail: z.string() }),
+  z.object({ kind: z.enum(['failed', 'interrupted', 'blocked', 'review', 'epic_review']), detail: z.string() }),
   z.object({ kind: z.literal('recommendation'), detail: z.string(), id: z.string(), runId: z.string() }),
 ]);
 const DependencyType = z.enum(['blocking', 'related']);
@@ -154,6 +341,11 @@ export const CONTRACT = {
     },
     'projects.create': {
       input: z.object({ name: z.string(), path: z.string().min(1), initGit: z.boolean() }),
+      output: OpenedProject,
+    },
+    // US-079: bring a folder with existing code under SpecForge (UC-030).
+    'projects.adopt': {
+      input: z.object({ name: z.string(), path: z.string().min(1), specRoot: z.string(), initGit: z.boolean() }),
       output: OpenedProject,
     },
     'projects.open': {
@@ -274,6 +466,203 @@ export const CONTRACT = {
         instruction: z.string().trim().min(1).max(20_000),
       }),
       output: SpecStart,
+    },
+    /** Codebase analysis of an adopted project into draft specifications (US-080, UC-030). */
+    'specs.analyze': {
+      input: z.object({ projectId: z.string().min(1), limitTo: z.array(z.string().min(1)).optional() }),
+      output: SpecStart,
+    },
+    /** Feature wizard (US-082, UC-043): drafts stored after every step (ADR-025), saved as FI-xxx-<slug>.md. */
+    'features.wizard.create': {
+      /** `sourceIdea`: *Turn into feature* of an idea (US-095 AC-3). */
+      input: z.object({ projectId: z.string().min(1), draft: WizardDraft, sourceIdea: z.string().min(1).optional() }),
+      output: FeatureWizard,
+    },
+    /** US-111 AC-3: options for an item without options (read-only `decision_options` run). */
+    'decisions.proposeOptions': { input: z.object({ itemId: z.string().min(1) }), output: SpecStart },
+    /** US-112: decide one item (option, own answer or defer). */
+    'decisions.decide': {
+      input: z.object({
+        itemId: z.string().min(1),
+        option: z.string().min(1).optional(),
+        answer: z.string().max(5000).optional(),
+        defer: z.boolean().optional(),
+      }),
+      output: DecisionItem,
+    },
+    /** US-112 AC-2: write the decisions back; the changed artifacts become Draft. */
+    'decisions.apply': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({ applied: z.number().int(), files: z.array(z.string()) }),
+    },
+    /** US-104: *Confirm epic Done* with the ticked epic acceptance criteria. */
+    'epicReview.confirm': {
+      input: z.object({ projectId: z.string().min(1), epicId: z.string().min(1), checklist: z.array(z.string()) }),
+      output: z.object({}),
+    },
+    'epicReview.skip': { input: z.object({ projectId: z.string().min(1), epicId: z.string().min(1) }), output: z.object({}) },
+    /** US-104/US-105: a follow-up story in the epic (Backlog, Draft); the epic is In progress again. */
+    'epicReview.addFollowUp': {
+      input: z.object({
+        projectId: z.string().min(1),
+        epicId: z.string().min(1),
+        title: z.string().min(1).max(200),
+        description: z.string().max(10_000).optional(),
+      }),
+      output: z.object({ storyId: z.string(), path: z.string() }),
+    },
+    /** US-105: AI completeness check (read-only `quality_check` run, target epic). */
+    'epicReview.aiCheck': { input: z.object({ projectId: z.string().min(1), epicId: z.string().min(1) }), output: SpecStart },
+    /** US-102: moves the Ready stories of an epic to In Progress, each a human authorisation. */
+    'board.startEpic': {
+      input: z.object({ projectId: z.string().min(1), epicId: z.string().min(1) }),
+      output: z.object({
+        started: z.array(z.string()),
+        failed: z.array(z.object({ storyId: z.string(), reason: z.string() })),
+        skipped: z.array(z.object({ storyId: z.string(), status: BoardStatus })),
+      }),
+    },
+    /** US-103 AC-3: moves the Ready stories of a wave (0-based) to In Progress. */
+    'plan.startWave': {
+      input: z.object({ projectId: z.string().min(1), wave: z.number().int().nonnegative() }),
+      output: z.object({
+        started: z.array(z.string()),
+        failed: z.array(z.object({ storyId: z.string(), reason: z.string() })),
+        skipped: z.array(z.object({ storyId: z.string(), status: BoardStatus })),
+      }),
+    },
+    /** US-096 AC-2: creates the spec baseline tag on the base branch. */
+    'baselines.create': {
+      input: z.object({ projectId: z.string().min(1), tag: z.string().min(1).max(200) }),
+      output: Baseline,
+    },
+    /** US-099: reverts the changes of a chat message (`runId`) or one file (`changeId`); `confirm` overrides later edits. */
+    'chat.revert': {
+      input: z.object({
+        runId: z.string().min(1).optional(),
+        changeId: z.string().min(1).optional(),
+        confirm: z.boolean().optional(),
+      }),
+      output: z.union([
+        z.object({ reverted: z.array(z.string()) }),
+        z.object({
+          needsConfirmation: z.array(
+            z.object({ changeId: z.string(), path: z.string(), baseline: z.string(), chat: z.string(), current: z.string() }),
+          ),
+        }),
+      ]),
+    },
+    /** US-095: capture and triage ideas. */
+    'ideas.capture': {
+      input: z.object({
+        projectId: z.string().min(1),
+        text: z.string().min(1).max(500),
+        note: z.string().max(5_000).optional(),
+        source: z.enum(['menu', 'dashboard', 'shortcut', 'chat']),
+      }),
+      output: Idea,
+    },
+    'ideas.merge': {
+      input: z.object({ projectId: z.string().min(1), ideaId: z.string().min(1), featureId: z.string().min(1) }),
+      output: Idea,
+    },
+    'ideas.dismiss': {
+      input: z.object({ projectId: z.string().min(1), ideaId: z.string().min(1), reason: z.string().min(1).max(1_000) }),
+      output: Idea,
+    },
+    'features.wizard.update': {
+      input: z.object({ wizardId: z.string().min(1), step: WizardStep, draft: WizardDraft }),
+      output: FeatureWizard,
+    },
+    'features.wizard.discard': { input: z.object({ wizardId: z.string().min(1) }), output: z.object({}) },
+    /** Feature impact (US-087): propose the trace items, edit, approve. */
+    'impact.propose': { input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }), output: ImpactView },
+    'impact.add': {
+      input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1), ref: z.string().max(500) }),
+      output: ImpactView,
+    },
+    'impact.remove': {
+      input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1), itemId: z.string().min(1) }),
+      output: ImpactView,
+    },
+    'impact.approve': { input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }), output: ImpactView },
+    /** US-089: delta generation as a change set; accept / discard per item. */
+    /** US-094 AC-2: withdraws a feature (terminal); deletes the chosen not-started stories. */
+    'features.withdraw': {
+      input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1), deleteStories: z.array(z.string().min(1)) }),
+      output: z.object({ discarded: z.array(z.string()), deleted: z.array(z.string()), kept: z.array(z.string()) }),
+    },
+    'delta.generate': {
+      input: z.object({
+        projectId: z.string().min(1),
+        featureId: z.string().min(1),
+        phase: z.enum(['requirements', 'design', 'stories']),
+      }),
+      output: SpecStart,
+    },
+    /** US-093 AC-1: approves the epic choice (a new epic, or epics of the impact list to extend). */
+    'delta.chooseEpic': {
+      input: z.object({
+        projectId: z.string().min(1),
+        featureId: z.string().min(1),
+        choice: z.union([
+          z.object({ mode: z.literal('new'), title: z.string().optional() }),
+          z.object({ mode: z.literal('extend'), epicIds: z.array(z.string().min(1)).min(1) }),
+        ]),
+      }),
+      output: EpicProposal,
+    },
+    'delta.decide': { input: z.object({ itemId: z.string().min(1), decision: z.enum(['accept', 'discard']) }), output: ChangeSetView },
+    'delta.acceptAll': { input: z.object({ changeSetId: z.string().min(1) }), output: ChangeSetView },
+    /** US-090: applies the accepted items; files changed since the generation are conflicts (nothing of them applied). */
+    'delta.apply': {
+      input: z.object({
+        changeSetId: z.string().min(1),
+        /** US-091: a decision per affected in-flight story. */
+        decisions: z.record(z.string(), z.enum(['continue', 'cancel', 'apply_in_corrections'])).optional(),
+      }),
+      output: z.union([
+        z.object({ applied: z.array(z.string()), conflicts: z.array(z.string()) }),
+        z.object({
+          needsDecision: z.array(
+            z.object({ storyId: z.string(), title: z.string(), status: z.string(), subState: z.string(), changes: z.array(z.string()) }),
+          ),
+        }),
+      ]),
+    },
+    /** US-088: the read-only `impact` agent run (background), cancel. */
+    'impact.analyse': { input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }), output: SpecStart },
+    'impact.cancel': { input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }), output: z.object({}) },
+    /** *Clear flag* of a potentially impacted element or story (US-086). */
+    'impact.clear': { input: z.object({ projectId: z.string().min(1), elementId: z.string().min(1) }), output: z.object({}) },
+    /** US-083: AI review and clarification of a wizard draft. */
+    'features.wizard.review': { input: z.object({ wizardId: z.string().min(1) }), output: SpecStart },
+    'features.wizard.answer': {
+      input: z.object({ wizardId: z.string().min(1), answers: z.record(z.string(), z.string().max(5_000)) }),
+      output: SpecStart,
+    },
+    'features.wizard.editPart': {
+      input: z.object({
+        wizardId: z.string().min(1),
+        partId: z.string().min(1),
+        removed: z.boolean().optional(),
+        text: z.string().max(5_000).optional(),
+      }),
+      output: FeatureWizard,
+    },
+    'features.wizard.deferQuestion': {
+      input: z.object({ wizardId: z.string().min(1), questionId: z.string().min(1) }),
+      output: FeatureWizard,
+    },
+    'features.wizard.dismissCovered': { input: z.object({ wizardId: z.string().min(1) }), output: FeatureWizard },
+    'features.wizard.withdraw': { input: z.object({ wizardId: z.string().min(1) }), output: z.object({}) },
+    'features.wizard.merge': {
+      input: z.object({ wizardId: z.string().min(1), featureId: z.string().min(1) }),
+      output: z.object({ path: z.string() }),
+    },
+    'features.wizard.save': {
+      input: z.object({ wizardId: z.string().min(1), title: z.string(), approve: z.boolean() }),
+      output: z.object({ featureId: z.string(), path: z.string() }),
     },
     'specs.keep': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
     'specs.discard': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
@@ -443,10 +832,20 @@ export const CONTRACT = {
       input: z.object({}),
       output: z.object({ available: z.boolean() }),
     },
-    // US-068: what a picked folder holds (SpecForge project, empty, or other content).
+    // US-068: what a picked folder holds (SpecForge project, empty, or other content);
+    // US-079: other content also reports its Git state and a suggested specification folder.
     'projects.inspectFolder': {
       input: z.object({ path: z.string().min(1) }),
-      output: z.object({ kind: z.enum(['project', 'empty', 'notEmpty']) }),
+      output: z.object({
+        kind: z.enum(['project', 'empty', 'notEmpty']),
+        git: z.enum(['none', 'root', 'subfolder']).optional(),
+        suggestedSpecRoot: z.string().optional(),
+      }),
+    },
+    // US-079 AC-3: why a specification folder cannot be used for adopting `path` (null: valid).
+    'projects.checkSpecRoot': {
+      input: z.object({ path: z.string().min(1), specRoot: z.string() }),
+      output: z.object({ problem: z.string().nullable() }),
     },
     'artifacts.list': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -454,13 +853,39 @@ export const CONTRACT = {
         z.object({
           kind: z.string(),
           label: z.string(),
-          artifacts: z.array(z.object({ path: z.string(), approval: z.enum(['draft', 'approved']), invalid: z.string().nullable() })),
+          artifacts: z.array(
+            z.object({
+              path: z.string(),
+              approval: z.enum(['draft', 'approved']),
+              invalid: z.string().nullable(),
+              impacted: z.boolean().optional(),
+            }),
+          ),
         }),
       ),
     },
     'artifacts.generationCheck': {
       input: z.object({ projectId: z.string().min(1), target: z.enum(['requirements', 'design', 'epics', 'stories', 'test_concepts']) }),
       output: z.object({ drafts: z.array(z.string()), warning: z.string().nullable() }),
+    },
+    /** US-106: revisions of an artifact (git log + working state, or local revisions in non-git mode), newest first. */
+    'artifact.history': {
+      input: z.object({ projectId: z.string().min(1), path: z.string().min(1) }),
+      output: z.array(
+        z.object({
+          id: z.string(),
+          source: z.enum(['working', 'commit', 'local']),
+          label: z.string(),
+          at: z.string().nullable(),
+          author: z.string().optional(),
+          runId: z.string().nullable().optional(),
+        }),
+      ),
+    },
+    /** US-106: the content of two revisions for the diff view. */
+    'artifact.compare': {
+      input: z.object({ projectId: z.string().min(1), path: z.string().min(1), before: z.string().min(1), after: z.string().min(1) }),
+      output: z.object({ before: z.string(), after: z.string() }),
     },
     'artifact.read': {
       input: z.object({ projectId: z.string().min(1), path: z.string().min(1) }),
@@ -478,6 +903,10 @@ export const CONTRACT = {
       }),
     },
     'specs.review': { input: z.object({ runId: z.string().min(1) }), output: SpecReview.nullable() },
+    /** The running or undecided codebase analysis (US-080). */
+    'specs.openAnalysis': { input: z.object({ projectId: z.string().min(1) }), output: SpecReview.nullable() },
+    /** US-080 AC-1: the workspace holds code besides the specifications (offers *Analyse codebase*). */
+    'specs.analysisAvailable': { input: z.object({ projectId: z.string().min(1) }), output: z.object({ available: z.boolean() }) },
     /** The running or not yet decided specification run of a target (to resume the review). */
     'specs.openReview': {
       input: z.object({ projectId: z.string().min(1), target: z.enum(['requirements', 'design', 'epics', 'stories', 'test_concepts']) }),
@@ -558,6 +987,8 @@ export const CONTRACT = {
           }),
         ),
         recommended: z.enum(['intent', 'requirements', 'design', 'stories', 'kanban']),
+        /** US-084 AC-4: all initial epics are Done. */
+        maintenance: z.boolean(),
       }),
     },
     'clarify.current': { input: z.object({ projectId: z.string().min(1), path: z.string().min(1) }), output: Clarification.nullable() },
@@ -600,6 +1031,204 @@ export const CONTRACT = {
         uncovered: z.array(z.string()),
       }),
     },
+    /** Feature intents with their derived lifecycle (US-081, FR-104). */
+    /** Potentially impacted elements and stories (US-086, FR-017/FR-071); orphaned = the ID no longer exists. */
+    'impact.flags': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.array(
+        z.object({
+          elementId: z.string(),
+          sourceRef: z.string(),
+          reason: z.string(),
+          flaggedAt: z.string(),
+          path: z.string().nullable(),
+          orphaned: z.boolean(),
+        }),
+      ),
+    },
+    'impact.view': { input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }), output: ImpactView },
+    /** US-091: pending correction feedback from *Apply in corrections*. */
+    'inflight.feedback': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({ feedback: z.string().nullable() }),
+    },
+    'delta.changeSet': {
+      input: z.object({
+        projectId: z.string().min(1),
+        featureId: z.string().min(1),
+        phase: z.enum(['requirements', 'design', 'stories']),
+      }),
+      output: ChangeSetView.nullable(),
+    },
+    'board.startEpicPreview': {
+      input: z.object({ projectId: z.string().min(1), epicId: z.string().min(1) }),
+      output: z.object({ start: z.array(z.string()), skipped: z.array(z.object({ storyId: z.string(), status: BoardStatus })) }),
+    },
+    /** US-111: open and deferred decision items (synchronised with the artifacts). */
+    'decisions.list': { input: z.object({ projectId: z.string().min(1) }), output: z.array(DecisionItem) },
+    /** US-112 AC-2: the decided items and the artifact changes before *Apply*. */
+    'decisions.preview': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        decisions: z.array(DecisionItem),
+        changes: z.array(z.object({ path: z.string(), before: z.string(), after: z.string() })),
+      }),
+    },
+    /** US-104: stories with review outcomes, union of changed files, epic acceptance criteria, AI check (US-105). */
+    'epicReview.get': {
+      input: z.object({ projectId: z.string().min(1), epicId: z.string().min(1) }),
+      output: z.object({
+        epic: z.object({
+          id: z.string(),
+          title: z.string(),
+          goal: z.string(),
+          status: z.enum(['not_started', 'in_progress', 'ready_for_review', 'done', 'merged']),
+          progress: z.object({ done: z.number(), total: z.number(), doneWeight: z.number(), totalWeight: z.number() }),
+        }),
+        stories: z.array(
+          z.object({
+            storyId: z.string(),
+            title: z.string(),
+            status: BoardStatus,
+            runId: z.string().nullable(),
+            runs: z.number().int(),
+            corrections: z.number().int(),
+            summary: z.string().nullable(),
+          }),
+        ),
+        files: z.array(
+          z.object({
+            path: z.string(),
+            changes: z.array(
+              z.object({
+                storyId: z.string(),
+                runId: z.string(),
+                change: z.enum(['A', 'M', 'D']),
+                additions: z.number(),
+                deletions: z.number(),
+              }),
+            ),
+          }),
+        ),
+        criteria: z.array(z.object({ id: z.string(), text: z.string(), checked: z.boolean() })),
+        outcome: z.enum(['confirmed', 'skipped']).nullable(),
+        aiCheck: z
+          .object({
+            runId: z.string(),
+            status: z.enum(['running', 'completed', 'failed']),
+            reason: z.string().optional(),
+            items: z.array(
+              z.object({
+                id: z.string(),
+                text: z.string(),
+                covered: z.boolean(),
+                explanation: z.string(),
+                followUp: z.object({ title: z.string(), description: z.string().optional() }).optional(),
+              }),
+            ),
+          })
+          .nullable(),
+      }),
+    },
+    /** US-103: implementation waves, critical path and the derived epic graph. */
+    'plan.get': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        limit: z.number().int(),
+        waves: z.array(
+          z.object({
+            index: z.number().int(),
+            size: z.number(),
+            stories: z.array(
+              z.object({
+                id: z.string(),
+                title: z.string(),
+                status: BoardStatus,
+                epicId: z.string().nullable(),
+                size: z.string().nullable(),
+              }),
+            ),
+          }),
+        ),
+        criticalPath: z.array(z.string()),
+        epicEdges: z.array(z.object({ from: z.string(), to: z.string() })),
+      }),
+    },
+    'plan.wavePreview': {
+      input: z.object({ projectId: z.string().min(1), wave: z.number().int().nonnegative() }),
+      output: z.object({ start: z.array(z.string()), skipped: z.array(z.object({ storyId: z.string(), status: BoardStatus })) }),
+    },
+    'baselines.offer': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        available: z.boolean(),
+        reason: z.string().nullable(),
+        uncommitted: z.array(z.string()),
+        nextTag: z.string(),
+        features: z.array(z.object({ id: z.string(), title: z.string() })),
+        epics: z.array(z.object({ id: z.string(), title: z.string() })),
+      }),
+    },
+    'baselines.list': { input: z.object({ projectId: z.string().min(1) }), output: z.array(Baseline) },
+    /** US-096 AC-3: the file at the baseline and now. */
+    'baselines.compare': {
+      input: z.object({ projectId: z.string().min(1), tag: z.string().min(1), path: z.string().min(1) }),
+      output: z.object({ before: z.string().nullable(), after: z.string().nullable() }),
+    },
+    'ideas.list': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({ ideas: z.array(Idea), untriaged: z.number().int().nonnegative() }),
+    },
+    'delta.epicProposal': {
+      input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }),
+      output: EpicProposal,
+    },
+    'features.list': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.array(FeatureView),
+    },
+    'features.wizard.get': { input: z.object({ wizardId: z.string().min(1) }), output: FeatureWizard.nullable() },
+    'features.wizard.drafts': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.array(z.object({ id: z.string(), title: z.string(), step: WizardStep, updatedAt: z.string() })),
+    },
+    'features.wizard.preview': {
+      input: z.object({ wizardId: z.string().min(1), title: z.string().optional() }),
+      output: z.object({ featureId: z.string(), title: z.string(), path: z.string(), content: z.string() }),
+    },
+    'features.get': {
+      input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }),
+      output: FeatureView.extend({
+        links: z.array(z.object({ id: z.string(), type: z.string() })),
+        impact: ImpactView.nullable(),
+        /** US-091: in-flight decisions of the feature. */
+        decisions: z.array(
+          z.object({ storyId: z.string(), decision: z.enum(['continue', 'cancel', 'apply_in_corrections']), decidedAt: z.string() }),
+        ),
+        /** Status changes (US-094 AC-3), newest first. */
+        events: z
+          .array(
+            z.object({
+              projectId: z.string(),
+              featureId: z.string(),
+              status: z.enum(['draft', 'approved', 'in_delivery', 'done', 'withdrawn']),
+              note: z.string().nullable(),
+              at: z.string(),
+            }),
+          )
+          .optional(),
+      }).nullable(),
+    },
+    /** US-094 AC-2: what *Withdraw* would discard, keep and ask about. */
+    'features.withdrawPreview': {
+      input: z.object({ projectId: z.string().min(1), featureId: z.string().min(1) }),
+      output: z.object({
+        openChangeSets: z.array(z.string()),
+        appliedChanges: z.array(z.string()),
+        notStartedStories: z.array(z.string()),
+        blockedBy: z.string().nullable(),
+      }),
+    },
     /** Dashboard (US-061): statistics, runs, decisions, activity, artifacts per phase and epics. */
     'dashboard.get': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -609,7 +1238,16 @@ export const CONTRACT = {
         runs: z.object({ active: z.number().int(), queued: z.number().int() }),
         pendingDecisions: z.number().int(),
         unmerged: z.number().int(),
-        activity: z.array(z.object({ runId: z.string(), storyId: z.string().nullable(), label: z.string(), at: z.string() })),
+        /** Runs and feature status changes (US-094 AC-3); `runId` is null for feature events. */
+        activity: z.array(
+          z.object({
+            runId: z.string().nullable(),
+            storyId: z.string().nullable(),
+            featureId: z.string().optional(),
+            label: z.string(),
+            at: z.string(),
+          }),
+        ),
         artifacts: z.array(
           z.object({
             phase: z.enum(['intent', 'requirements', 'design', 'stories']),
@@ -632,6 +1270,11 @@ export const CONTRACT = {
       output: z.array(z.object({ id: z.string(), title: z.string(), updatedAt: z.string(), active: z.boolean() })),
     },
     'chat.messages': { input: z.object({ threadId: z.string().min(1) }), output: z.array(ChatMessageView) },
+    /** US-098 AC-3: baseline and new content of one changed file. */
+    'chat.changeDiff': {
+      input: z.object({ changeId: z.string().min(1) }),
+      output: z.object({ path: z.string(), before: z.string().nullable(), after: z.string().nullable() }),
+    },
     'runs.active': {
       input: z.object({}),
       output: z.array(z.object({ runId: z.string(), projectId: z.string(), storyId: z.string(), title: z.string() })),
@@ -690,8 +1333,41 @@ export const CONTRACT = {
           endedAt: z.string().nullable(),
           touchedFiles: z.number().int().nonnegative(),
           pendingPrompts: z.number().int().nonnegative(),
+          /** US-108: provider and model as reported by the adapter (null = n/a). */
+          provider: z.string().nullable().optional(),
+          model: z.string().nullable().optional(),
+          /** US-109: usage as reported by the runtime (null = n/a). */
+          usage: z
+            .object({ inputTokens: z.number().optional(), outputTokens: z.number().optional(), costUsd: z.number().optional() })
+            .nullable()
+            .optional(),
         }),
       ),
+    },
+    /** US-109: usage per project and phase (as reported by the runtime), optionally since an instant. */
+    'usage.summary': {
+      input: z.object({ projectId: z.string().min(1), since: z.string().nullable() }),
+      output: z.object({
+        runtime: z.string(),
+        total: z.object({
+          costUsd: z.number(),
+          inputTokens: z.number(),
+          outputTokens: z.number(),
+          runs: z.number().int(),
+          unreported: z.number().int(),
+        }),
+        phases: z.array(
+          z
+            .object({
+              costUsd: z.number(),
+              inputTokens: z.number(),
+              outputTokens: z.number(),
+              runs: z.number().int(),
+              unreported: z.number().int(),
+            })
+            .extend({ phase: z.enum(['intent', 'requirements', 'design', 'stories', 'implementation', 'chat', 'other']) }),
+        ),
+      }),
     },
     'runs.list': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -706,6 +1382,12 @@ export const CONTRACT = {
           configSnapshot: z.unknown(),
           createdAt: z.string(),
           endedAt: z.string().nullable(),
+          provider: z.string().nullable().optional(),
+          model: z.string().nullable().optional(),
+          usage: z
+            .object({ inputTokens: z.number().optional(), outputTokens: z.number().optional(), costUsd: z.number().optional() })
+            .nullable()
+            .optional(),
         }),
       ),
     },
@@ -716,6 +1398,29 @@ export const CONTRACT = {
         steps: z.array(
           z.object({ id: SetupStepId, label: z.string(), status: z.enum(['ok', 'warning', 'missing', 'skipped']), detail: z.string() }),
         ),
+      }),
+    },
+    /** US-110: environment status in Settings (never secret values). */
+    'setup.environment': {
+      input: z.object({}),
+      output: z.object({
+        runtime: z.object({
+          status: z.enum(['ok', 'warning', 'missing', 'skipped']),
+          path: z.string().nullable(),
+          version: z.string().nullable(),
+          verified: z.boolean(),
+          detail: z.string(),
+        }),
+        provider: z.object({
+          status: z.enum(['ok', 'warning', 'missing', 'skipped']),
+          kind: z.string().nullable(),
+          label: z.string().nullable(),
+          connection: z.enum(['ok', 'failed', 'untested']).nullable(),
+          settings: z.array(z.object({ name: z.string(), value: z.string().nullable() })),
+          fields: z.record(z.string(), z.string()),
+        }),
+        git: z.object({ status: z.enum(['ok', 'warning', 'missing', 'skipped']), version: z.string().nullable(), detail: z.string() }),
+        rules: z.object({ count: z.number().int() }),
       }),
     },
     'setup.ruleSuggestions': {
@@ -735,7 +1440,14 @@ export const CONTRACT = {
     'pending.list': {
       input: z.object({ projectId: z.string().min(1) }),
       output: z.array(
-        z.object({ storyId: z.string().nullable(), runId: z.string().optional(), title: z.string(), items: z.array(PendingItem) }),
+        z.object({
+          storyId: z.string().nullable(),
+          runId: z.string().optional(),
+          /** An epic ready for its review (US-104). */
+          epicId: z.string().optional(),
+          title: z.string(),
+          items: z.array(PendingItem),
+        }),
       ),
     },
     'board.get': {
@@ -759,6 +1471,19 @@ export const CONTRACT = {
                 related: z.array(z.string()),
                 /** Epic of the story (US-039); null = No epic. */
                 epicId: z.string().nullable().optional(),
+                /** Potentially impacted flag (US-086). */
+                impact: z.object({ sourceRef: z.string(), reason: z.string() }).nullable().optional(),
+                /** Other active or unmerged stories changing the same files (US-107). */
+                overlaps: z.array(z.object({ storyId: z.string(), files: z.array(z.string()) })).optional(),
+                /** Latest in-flight decision (US-091). */
+                inFlight: z
+                  .object({ decision: z.enum(['continue', 'cancel', 'apply_in_corrections']), featureId: z.string() })
+                  .nullable()
+                  .optional(),
+                /** Done stories this rework story changes (US-092). */
+                reworks: z.array(z.string()).optional(),
+                /** Stories reworking this Done story: "Reworked by US-xxx" (US-092 AC-2). */
+                reworkedBy: z.array(z.string()).optional(),
               }),
             ),
           }),
@@ -772,6 +1497,8 @@ export const CONTRACT = {
               status: z.enum(['not_started', 'in_progress', 'ready_for_review', 'done', 'merged']),
               progress: z.object({ done: z.number(), total: z.number(), doneWeight: z.number(), totalWeight: z.number() }),
               colour: z.number().int().nullable(),
+              /** Derived epic dependencies (US-101): "depends on EP-001". */
+              dependsOn: z.array(z.string()).optional(),
             }),
           )
           .optional(),
@@ -795,6 +1522,23 @@ export const CONTRACT = {
             .nullable(),
           phaseLabel: z.string().nullable(),
           missing: z.boolean(),
+        }),
+      ),
+    },
+    // US-115: the Projects area (UC-003) — every registered project with its mode and activity.
+    'projects.overview': {
+      input: z.object({}),
+      output: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          path: z.string(),
+          vcsMode: z.enum(['git', 'none']),
+          lastOpenedAt: z.string().nullable(),
+          phaseLabel: z.string().nullable(),
+          missing: z.boolean(),
+          activeRuns: z.number().int().nonnegative(),
+          pendingDecisions: z.number().int().nonnegative(),
         }),
       ),
     },
@@ -824,6 +1568,8 @@ export const CONTRACT = {
       output: z.object({
         projects: z.array(z.object({ id: z.string(), name: z.string() })),
         currentProjectId: z.string().nullable(),
+        /** Specification root of the open project (US-078); null without an open project. */
+        specRoot: z.string().nullable().optional(),
         vcs: Vcs.nullable(),
         runs: z.object({ running: z.number().int().nonnegative(), queued: z.number().int().nonnegative() }),
         pendingDecisions: z.number().int().nonnegative(),
@@ -834,7 +1580,12 @@ export const CONTRACT = {
             code: z.string(),
             label: z.string(),
             reason: z.string(),
-            target: z.object({ area: z.string(), storyId: z.string().optional(), generate: z.string().optional() }),
+            target: z.object({
+              area: z.string(),
+              storyId: z.string().optional(),
+              generate: z.string().optional(),
+              featureId: z.string().optional(),
+            }),
           })
           .nullable()
           .optional(),
@@ -867,10 +1618,20 @@ export const CONTRACT = {
     'clarify.updated': z.object({ projectId: z.string(), clarificationId: z.string(), state: z.string() }),
     /** A quality check ended (US-029): findings were stored or the run failed. */
     'quality.checked': z.object({ projectId: z.string(), path: z.string(), runId: z.string() }),
+    /** US-111/US-112: decision items changed (options proposed, decided, applied). */
+    'decisions.changed': z.object({ projectId: z.string() }),
+    /** US-104/US-105: an epic review changed (decision, follow-up story, AI check). */
+    'epicReview.changed': z.object({ projectId: z.string(), epicId: z.string() }),
     /** Capabilities changed (US-013): AI actions become enabled or disabled. */
     'capabilities.changed': Capabilities,
     /** A specification run ended; its changes await Keep / Discard (US-027). */
     'spec.reviewReady': z.object({ projectId: z.string(), runId: z.string(), state: z.string() }),
+    /** A delta change set of a feature changed (US-089). */
+    'features.deltaUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
+    /** The impact list of a feature changed (agent items, US-088). */
+    'features.impactUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
+    /** A feature wizard draft changed (AI review finished, US-083). */
+    'features.wizardUpdated': z.object({ projectId: z.string(), wizardId: z.string() }),
   },
 } as const;
 

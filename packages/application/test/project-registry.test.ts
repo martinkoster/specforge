@@ -21,6 +21,8 @@ interface SetupOptions {
   folders?: string[];
   descriptors?: string[];
   runs?: Record<string, number>;
+  pending?: Record<string, number>;
+  pendingFails?: boolean;
 }
 
 function setup(projects: ProjectRecord[], options: SetupOptions = {}) {
@@ -49,6 +51,10 @@ function setup(projects: ProjectRecord[], options: SetupOptions = {}) {
         ? { ...noPhase, intent: { approvals: ['approved'], impacted: false }, requirements: { approvals: ['draft'], impacted: false } }
         : noPhase,
     generatingPhases: async () => [],
+    pendingDecisions: async (id) => {
+      if (options.pendingFails) throw new Error('index not ready');
+      return options.pending?.[id] ?? 0;
+    },
   };
   return { rows, registry: new ProjectRegistry(records, folders, activity) };
 }
@@ -57,6 +63,7 @@ const project = (id: string, name: string, lastOpenedAt: string | null): Project
   id,
   name,
   workspacePath: `/work/${id}`,
+  vcsMode: 'git',
   lastOpenedAt,
 });
 
@@ -135,5 +142,50 @@ describe('US-017 AC-3: missing project folders', () => {
     await expect(registry.locate('p1', '/gone')).rejects.toMatchObject({ code: 'FOLDER_MISSING' });
     await expect(registry.locate('p1', '/other')).rejects.toMatchObject({ code: 'NOT_A_PROJECT' });
     await expect(registry.locate('nope', '/other')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('US-115 AC-1: project overview for the Projects area (UC-003)', () => {
+  it('lists every project by name with path, mode, phase, active runs and pending decisions', async () => {
+    const { registry } = setup(
+      [
+        project('p1', 'tasks', '2026-10-01T10:00:00Z'),
+        { ...project('p2', 'Billing', '2026-10-14T09:00:00Z'), vcsMode: 'none' },
+        project('p3', 'Atlas', null),
+      ],
+      { runs: { p1: 2 }, pending: { p1: 3, p2: 1 } },
+    );
+
+    const overview = await registry.overview();
+
+    expect(overview.map((o) => o.name)).toEqual(['Atlas', 'Billing', 'tasks']);
+    expect(overview[1]).toEqual({
+      id: 'p2',
+      name: 'Billing',
+      path: '/work/p2',
+      vcsMode: 'none',
+      lastOpenedAt: '2026-10-14T09:00:00Z',
+      phaseLabel: 'Requirements · awaiting approval',
+      missing: false,
+      activeRuns: 0,
+      pendingDecisions: 1,
+    });
+    expect(overview[2]).toMatchObject({ id: 'p1', vcsMode: 'git', activeRuns: 2, pendingDecisions: 3 });
+  });
+
+  it('flags missing folders and still reports their active runs', async () => {
+    const { registry } = setup([project('p1', 'Billing', null)], { folders: [], runs: { p1: 1 } });
+
+    const [entry] = await registry.overview();
+
+    expect(entry).toMatchObject({ missing: true, phaseLabel: null, activeRuns: 1, pendingDecisions: 0 });
+  });
+
+  it('reports zero pending decisions when they cannot be read', async () => {
+    const { registry } = setup([project('p1', 'Billing', null)], { pendingFails: true });
+
+    const [entry] = await registry.overview();
+
+    expect(entry).toMatchObject({ id: 'p1', pendingDecisions: 0 });
   });
 });

@@ -124,3 +124,55 @@ describe('US-059 AC-2/AC-3: correction context', () => {
     expect(prompt).toContain('## Summary of the previous run\nSignup with welcome mail.');
   });
 });
+
+describe('US-078: the implementation prompt names the specification root', () => {
+  it('tells the agent not to modify the configured specification folder', () => {
+    expect(assembleContext(input({ specRoot: 'docs/spec' })).systemAppend).toContain('Do not modify files in docs/spec/ or .specforge/');
+    expect(assembleContext(input()).systemAppend).toContain('Do not modify files in spec/ or .specforge/');
+  });
+});
+
+describe('US-092 AC-3: the context of a rework story includes the original story', () => {
+  it('adds the reworked Done story with its text, run summary and changed files (FR-068)', () => {
+    const { prompt } = assembleContext(
+      input({
+        reworks: [
+          {
+            id: 'US-008',
+            title: 'Export',
+            status: 'done',
+            summary: 'CSV export added.',
+            changedFiles: ['src/export.ts', 'test/export.test.ts'],
+            content: '---\nid: US-008\n---\n## Acceptance Criteria\n- [x] AC-1: Exports CSV.\n',
+          },
+        ],
+      }),
+    );
+    const section = prompt.slice(prompt.indexOf('## Reworked Done stories'));
+    expect(section).toContain('This story changes functionality of Done stories; they stay Done.');
+    expect(section).toContain('### US-008 Export (Done): CSV export added.');
+    expect(section).toContain('Changed files: src/export.ts, test/export.test.ts');
+    expect(section).toContain('- [x] AC-1: Exports CSV.');
+    expect(section).not.toContain('id: US-008');
+  });
+
+  it('has no rework section for normal stories', () => {
+    expect(assembleContext(input()).prompt).not.toContain('Reworked Done stories');
+  });
+});
+
+describe('US-107 AC-2: overlaps in the context of correction rounds (FR-045, FR-070)', () => {
+  it('names the other stories changing the same files', () => {
+    const { prompt } = assembleContext(
+      input({
+        startKind: 'correct',
+        feedback: 'Fix the timeout.',
+        overlaps: [{ storyId: 'US-004', title: 'Session timeout', files: ['src/auth/session.ts'] }],
+      }),
+    );
+    expect(prompt).toContain(
+      '## Overlapping changes\nThese stories change the same files on their own branches; keep your changes compatible:\n- US-004 Session timeout: src/auth/session.ts',
+    );
+    expect(assembleContext(input()).prompt).not.toContain('## Overlapping changes');
+  });
+});

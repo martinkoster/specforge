@@ -13,20 +13,33 @@ export interface Recommendation {
 
 export type PendingItem =
   | { kind: 'permission'; permission: PendingPermission }
-  | { kind: 'failed' | 'interrupted' | 'blocked' | 'review'; detail: string }
+  | { kind: 'failed' | 'interrupted' | 'blocked' | 'review' | 'epic_review'; detail: string }
   | { kind: 'recommendation'; detail: string; id: string; runId: string };
 
 export type PendingGroup =
-  { storyId: string; title: string; items: PendingItem[] } | { storyId: null; runId: string; title: string; items: PendingItem[] };
+  | { storyId: string; title: string; items: PendingItem[] }
+  | { storyId: null; runId: string; title: string; items: PendingItem[] }
+  /** An epic whose stories are all Done waits for its review (US-104 AC-1). */
+  | { storyId: null; epicId: string; title: string; items: PendingItem[] };
 
 export interface PendingInputs {
   stories: readonly BoardStoryRow[];
   permissions: readonly PendingPermission[];
   storyOfRun(runId: string): string | null;
   recommendations: readonly Recommendation[];
+  /** Epics ready for their epic review (US-104). */
+  epicsReady?: readonly { epicId: string; title: string }[];
 }
 
-const URGENCY: Record<PendingItem['kind'], number> = { permission: 0, failed: 1, interrupted: 1, blocked: 2, review: 3, recommendation: 4 };
+const URGENCY: Record<PendingItem['kind'], number> = {
+  permission: 0,
+  failed: 1,
+  interrupted: 1,
+  blocked: 2,
+  review: 3,
+  epic_review: 3,
+  recommendation: 4,
+};
 
 export function pendingDecisions(inputs: PendingInputs): PendingGroup[] {
   const byStory = new Map<string, PendingItem[]>();
@@ -53,9 +66,15 @@ export function pendingDecisions(inputs: PendingInputs): PendingGroup[] {
   const groups: PendingGroup[] = [
     ...[...byStory].map(([storyId, items]): PendingGroup => ({ storyId, title: titles.get(storyId) ?? `Story ${storyId}`, items })),
     ...[...byRun].map(([runId, items]): PendingGroup => ({ storyId: null, runId, title: `Run ${runId}`, items })),
+    ...(inputs.epicsReady ?? []).map((e): PendingGroup => ({
+      storyId: null,
+      epicId: e.epicId,
+      title: `${e.epicId} ${e.title}`,
+      items: [{ kind: 'epic_review', detail: 'Ready for epic review' }],
+    })),
   ];
   const rank = (g: PendingGroup): number => Math.min(...g.items.map((i) => URGENCY[i.kind]));
-  const key = (g: PendingGroup): string => g.storyId ?? g.runId;
+  const key = (g: PendingGroup): string => g.storyId ?? ('runId' in g ? g.runId : g.epicId);
   return groups
     .map((g) => ({ ...g, items: [...g.items].sort((a, b) => URGENCY[a.kind] - URGENCY[b.kind]) }))
     .sort((a, b) => rank(a) - rank(b) || key(a).localeCompare(key(b)));

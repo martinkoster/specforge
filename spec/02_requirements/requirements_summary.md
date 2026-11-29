@@ -1,6 +1,6 @@
 # Requirements Summary
 
-Last updated: 2026-11-18
+Last updated: 2026-11-29
 
 ## Releases
 
@@ -8,7 +8,7 @@ Last updated: 2026-11-18
 |---|---|---|---|---|---|
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
-| R3 | Refinements — e.g. direct-edit feature hint | 0 | 0 | 1 | 0 |
+| R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint) | 10 | 7 | 1 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -134,6 +134,23 @@ Priorities are MoSCoW within the release they belong to.
 | FR-115 | Merge detection | Must Have | R1 | Active |
 | FR-116 | Workspace consistency rules | Must Have | R1 | Active |
 | FR-117 | Colour theme selection | Should Have | R1 | Active |
+| FR-118 | Develop the intent with the AI (intent workshop) | Must Have | R3 | Active |
+| FR-119 | Workshop key points and coverage | Must Have | R3 | Active |
+| FR-120 | Pause and resume workshop sessions | Should Have | R3 | Active |
+| FR-121 | Workshop on an adopted codebase | Should Have | R3 | Active |
+| FR-122 | Project setup checklist | Should Have | R3 | Active |
+| FR-123 | Base skills per artifact type | Must Have | R3 | Active |
+| FR-124 | Project skills extend or replace base skills | Must Have | R3 | Active |
+| FR-125 | Skill-declared artifact checks | Must Have | R3 | Active |
+| FR-126 | Manage skills in the settings | Should Have | R3 | Active |
+| FR-127 | Import Claude skills | Should Have | R3 | Active |
+| FR-128 | Record skill versions per run | Should Have | R3 | Active |
+| FR-129 | Definition of done in the implementation skill | Must Have | R3 | Active |
+| FR-130 | Check commands after implementation runs | Must Have | R3 | Active |
+| FR-131 | Confirm check commands | Must Have | R3 | Active |
+| FR-132 | Definition-of-done results in the review | Must Have | R3 | Active |
+| FR-133 | Guided API key setup | Must Have | R3 | Active |
+| FR-134 | Guided cloud provider setup | Should Have | R3 | Active |
 
 ## Non-Functional Requirements
 
@@ -172,6 +189,8 @@ Priorities are MoSCoW within the release they belong to.
 | NFR-031 | Traceability of chat changes | Security | Must Have | R2 | Active |
 | NFR-032 | Feature capture effort | Usability | Should Have | R2 | Active |
 | NFR-033 | Consistent modern visual design | Usability | Should Have | R1 | Active |
+| NFR-034 | Skills and check commands cannot weaken permissions | Security | Must Have | R3 | Active |
+| NFR-035 | Intent workshop effort | Usability | Should Have | R3 | Active |
 
 ## Constraints
 
@@ -192,11 +211,12 @@ Priorities are MoSCoW within the release they belong to.
 | CON-013 | Developed with Claude Code via a specification-driven process |
 | CON-014 | MVP scope exclusions |
 | CON-015 | SpecForge is licensed under Apache License 2.0 |
+| CON-016 | API keys cannot be created programmatically (D31) |
 
 ## Open questions / assumptions to confirm
 | # | Item | Assumption made |
 |---|------|-----------------|
-| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-033); confirm or adjust |
+| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-035); confirm or adjust |
 | A2 | Artifact lifecycle states | Draft → Approved (FR-013); any edit by AI resets to Draft |
 | A3 | Board transitions beyond §5.4 | Transition matrix in FR-021 (incl. In Progress → Ready on cancel) |
 | A4 | Approval policies vs. interactive relay | Rule-based auto-allow/deny is permitted on top of D3 (FR-051, Must Have); default relays everything |
@@ -207,6 +227,8 @@ Priorities are MoSCoW within the release they belong to.
 | A9 | Representation of queued stories | Shown in the *In Progress* column with a *Queued* sub-state, not a sixth column (FR-019, FR-065) |
 | A10 | Queue order | FIFO by time of the human move to In Progress (FR-066); no manual priority reordering in MVP |
 | A11 | Predecessor rejected/cancelled | Dependents stay queued; user is notified and decides (FR-065) |
+| A12 | Claude Console login via OAuth (D31) | Not offered; a spike clarifies whether it is permitted and feasible for third-party applications — any requirement follows a separate decision |
+| A13 | Check command pass conditions (FR-130) | Exit code 0 means passed; an optional pass condition (e.g. a coverage threshold read from the output) is declared per command in the skill — format defined in design |
 
 ## Changelog
 | Date | Change |
@@ -227,3 +249,4 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-11-18 | Intent D25 (UI design concept: modern developer-tool style, design tokens + plain CSS, light/dark, Lucide icons): added FR-117 (colour theme selection, Should Have, R1) and NFR-033 (consistent modern visual design, Should Have, R1); NFR-020 measure: contrast check in both themes. Design: `ui_design_concept.md`, ADR-023. Stories US-069–US-077. |
 | 2026-11-19 | Intent D26 (Release 2 scope and order): all R2 requirements stay in R2; delivery order brownfield onboarding (FR-079) → feature workflow → chat writes (FR-091) → remaining R2 Should-haves. No requirement changes. |
 | 2026-11-19 | Intent D27 (selectable specification folder): FR-079 — the specification folder is chosen during adoption (default `spec/`, `docs/spec/` when `spec/` is taken) and stored in `.specforge/project.yaml`; adopting a subfolder of a Git repository is rejected; acceptance extended (RSpec `spec/` folder untouched). R2 design refresh: ADR-024 (specification root), ADR-025 (workflow state outside the rebuildable index), ADR-026 (per-message baseline for chat changes), all accepted. |
+| 2026-11-29 | Intent D28–D32 (Release 3: intent workshop, artifact skills, definition of done, guided provider setup, R3 scope and order): added FR-118–FR-134 (new §14 "Guided project start and artifact skills"; deferred capabilities moved to §15), NFR-034 (skills and check commands cannot weaken permissions, Must, R3), NFR-035 (intent workshop effort, Should, R3) and CON-016 (API keys cannot be created programmatically); FR-036 and FR-073 reference the R3 extensions; open questions A12 (Console OAuth spike) and A13 (check command pass conditions). R3: 10 Must, 7 Should, 1 Could. |

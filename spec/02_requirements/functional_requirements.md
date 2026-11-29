@@ -299,7 +299,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Retrying a failed story creates a new run record linked to the same story; prior runs remain in its history.
 
 ### FR-036: Structured run result
-**Description**: Implementation runs instruct the agent to finish with a structured result conforming to a SpecForge-defined schema (at least: outcome, summary, tests run/passed/failed, coverage if available, changed files, open issues). SpecForge validates and stores it; if missing or invalid, the run is shown as completed with *result unavailable* and the raw log remains the reference.
+**Description**: Implementation runs instruct the agent to finish with a structured result conforming to a SpecForge-defined schema (at least: outcome, summary, tests run/passed/failed, coverage if available, changed files, open issues). SpecForge validates and stores it; if missing or invalid, the run is shown as completed with *result unavailable* and the raw log remains the reference. From R3 the result also carries the definition-of-done item reports (FR-129).
 **Source**: D7; §5.6 "present the generated changes and available test results."
 **Priority**: Must Have
 **Release**: R1
@@ -557,7 +557,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 ## 10. User workflow: setup, start wizard, guided phases, dashboard, chat
 
 ### FR-073: First-start setup wizard
-**Description**: On first start (no completed setup recorded) SpecForge opens a setup wizard with the steps: (1) agent runtime — detect and verify Claude Code (path, version, minimum version); (2) AI provider — enter API key or select cloud provider configuration (ADR-007), stored in the OS credential store, with a connection test run; (3) Git — detect Git and version (optional); (4) default approval rules — choose which tools/commands may run without prior approval (global defaults, FR-051), starting from suggested rules, none pre-enabled; (5) execution defaults — parallel runs, timeouts, notifications, log retention; (6) summary and health check. Each step shows status (OK / warning / missing) and help to fix it.
+**Description**: On first start (no completed setup recorded) SpecForge opens a setup wizard with the steps: (1) agent runtime — detect and verify Claude Code (path, version, minimum version); (2) AI provider — enter API key or select cloud provider configuration (ADR-007), stored in the OS credential store, with a connection test run; (3) Git — detect Git and version (optional); (4) default approval rules — choose which tools/commands may run without prior approval (global defaults, FR-051), starting from suggested rules, none pre-enabled; (5) execution defaults — parallel runs, timeouts, notifications, log retention; (6) summary and health check. Each step shows status (OK / warning / missing) and help to fix it. From R3 the provider step guides the creation of the API key or cloud provider access (FR-133, FR-134).
 **Source**: D13; user request "on first start-up … the app starts in a configuration mode".
 **Priority**: Must Have
 **Release**: R1
@@ -885,7 +885,130 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 
 ---
 
-## 14. Deferred capabilities (traceability only)
+## 14. Guided project start and artifact skills (Release 3)
+
+### FR-118: Develop the intent with the AI (intent workshop)
+**Description**: Besides writing the intent directly (FR-005, unchanged), the user can develop it together with the AI in an *intent workshop*: a dedicated view with a dialogue and a live draft of the intent file side by side. The AI asks one question at a time, offers suggested answers (selectable or freely edited), summarises what was agreed and updates the draft after each round. The workshop writes only the intent file, through the permission relay (FR-042); every update can be reverted. The start wizard (FR-076) and the intent phase both offer *Write intent myself* and *Develop with AI*. Finishing the workshop leaves a Draft intent that goes through the existing quality check and approval (FR-013).
+**Source**: D28 "develop the intent together with the AI … a dedicated view with a dialogue … and a live draft"; §5.2.
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: Starting *Develop with AI* in a new project opens the workshop; after answering the first question the draft shows the corresponding section; reverting the last update restores the previous draft; finishing leaves `intent.md` with `approval: draft`; *Write intent myself* still opens the editor directly.
+
+### FR-119: Workshop key points and coverage
+**Description**: The workshop works through the key points defined by the resolved intent skill (FR-123, FR-124); the base set is problem, target users, goals, scope and non-goals, constraints, success criteria, risks and open questions. A coverage indicator shows for every key point whether it is covered, partially covered or open; the AI addresses open points before proposing to finish and lists remaining gaps as open questions in the draft. The user can finish at any time.
+**Source**: D28 "works through the key points defined by the intent skill … coverage indicator"; D29.
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: With the base intent skill the indicator lists the eight base key points; after the problem is discussed it shows *Problem* as covered; a project intent skill that adds the key point *Compliance* makes it appear in the indicator of the next workshop; finishing with open points writes them under open questions.
+
+### FR-120: Pause and resume workshop sessions
+**Description**: A workshop session (dialogue, draft state, coverage) is stored in the workspace and can be paused and resumed later, also after a restart; resuming continues the same conversation (agent session resume where available, otherwise a new session with the stored dialogue summary). One open session per intent.
+**Source**: D28 "a workshop session can be paused and resumed".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: Pausing a session after three questions, restarting SpecForge and resuming shows the previous dialogue and coverage, and the next question continues where the session stopped.
+
+### FR-121: Workshop on an adopted codebase
+**Description**: For a project adopted from existing code (FR-079), the workshop starts from the current-state intent drafted by the codebase analysis and focuses on its *Desired change* section, keeping the as-is description unless the user changes it.
+**Source**: D28 "for adopted codebases the workshop starts from the current-state intent of the analysis".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: After adopting and analysing a sample repository, *Develop with AI* opens with the as-is description in the draft; the first question concerns the desired change; the as-is section is unchanged after the session.
+
+### FR-122: Project setup checklist
+**Description**: SpecForge shows a project setup checklist for new and existing projects: specification root, intent, artifact skills (base or adapted), definition of done and check commands, approval rules, provider access. Each item shows its status (done / recommended / missing) and links to the place where it is configured. The checklist can be dismissed and re-opened from the project overview.
+**Source**: D28 "a project setup checklist guides the configuration of new and existing projects".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: In a new project the checklist shows *Definition of done* as recommended with a link to the implementation skill; after adapting the skill the item shows done; after dismissing it, it can be re-opened from the project overview.
+
+### FR-123: Base skills per artifact type
+**Description**: Every artifact-producing run uses a skill — a prompt recording the standards the artifact must meet (format, sections, conventions). SpecForge ships read-only base skills for intent, requirements, design, epics, stories, test concepts, implementation, quality check and codebase analysis; they replace the conventions currently built into the run prompts. The resolved skill (FR-124) is included in the prompt of the run by SpecForge; FR-050 project instructions continue to apply in addition.
+**Source**: D29 "SpecForge ships base skills per artifact type … they replace the conventions currently built into the prompts".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A story generation run in a project without project skills contains the base stories skill in its prompt; every listed artifact type has a base skill visible in the skills settings; no artifact-producing run uses conventions that are not part of a skill or the project instructions.
+
+### FR-124: Project skills extend or replace base skills
+**Description**: Project skills are stored in the repository under `.specforge/skills/<name>/SKILL.md` in the Claude skill format (front-matter `name`, `description` plus SpecForge fields: `artifact`, `mode`, required sections and fields, check commands). There are two levels only — base and project. With `mode: extend` (default) the project skill is appended to the base skill, so later improvements of the base skill still apply; with `mode: replace` it replaces the base skill. An invalid project skill (unknown artifact, malformed front-matter) is reported and the base skill is used.
+**Source**: D29 "Project skills live in the repository … two levels only … extends the base skill (default) or replaces it".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A project stories skill with `mode: extend` adds its rules after the base rules in the next story run's prompt; switching it to `mode: replace` removes the base rules; a skill with malformed front-matter shows an error in the skills settings and the run uses the base skill.
+
+### FR-125: Skill-declared artifact checks
+**Description**: Required sections and front-matter fields declared in the resolved skill are checked by the validation after a specification run (in addition to FR-063 and the existing schema checks). Failures are listed per file and can be passed to a fix run, as for other validation issues.
+**Source**: D29 "Required sections and fields declared in a skill are checked by the validation after the run (fix run on failure)".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A stories skill requiring the section *Definition of Ready* makes a generated story without that section fail validation with a message naming file and section; the fix run adds it and validation passes.
+
+### FR-126: Manage skills in the settings
+**Description**: Settings → Project → Skills lists every artifact type with its effective skill (base, extended, replaced). The user can create a project skill from the base skill, edit it, compare it with the base skill (diff), switch between extend and replace, and reset to the base skill (deleting the project skill after confirmation). Changes are ordinary workspace files, versioned with the repository.
+**Source**: D29 "settings UI for skills (editor, diff against base, reset to default, import)".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: Creating a project skill for stories from the base skill writes `.specforge/skills/stories/SKILL.md`; the diff shows the edits against the base; *Reset to base* removes the file after confirmation and the list shows *base* again.
+
+### FR-127: Import Claude skills
+**Description**: Existing Claude skills in the workspace (`.claude/skills/*/SKILL.md`) can be imported once as project skills: SpecForge shows a preview, the user assigns each skill to an artifact type and mode, and the skill is copied to `.specforge/skills/`. The originals are not changed and are never loaded by the agent through its own settings.
+**Source**: D29 "Existing Claude skills from `.claude/skills/` can be imported once as copies (with preview)".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: In a workspace with `.claude/skills/user-stories/SKILL.md`, the import lists it; assigning it to *stories* / *replace* creates `.specforge/skills/user-stories/SKILL.md` with the SpecForge fields added; the original file is unchanged.
+
+### FR-128: Record skill versions per run
+**Description**: Every run record (FR-040) stores, per skill used, its source (base / project), mode and content hash (base skills: SpecForge version). The run panel shows which skills a run used and whether a skill changed since.
+**Source**: D29 "Every run records the skill versions it used".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: After a story generation run the run panel lists *stories (project, extend)* with its hash; after editing the project skill the same run shows *changed since this run*.
+
+### FR-129: Definition of done in the implementation skill
+**Description**: The implementation skill holds the project's definition of done (DoD) as a list of items. Implementation runs receive the DoD in their prompt and must report the status of every item (met / not met / not applicable, with a short note) in the structured result (FR-036). Missing item reports are shown as *not reported*.
+**Source**: D30 "The implementation skill holds the project's definition of done … the agent reports the status of every DoD item in its structured result".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: With a DoD of three items, a completed run's structured result contains three item reports; a run that omits one shows it as *not reported* in the review.
+
+### FR-130: Check commands after implementation runs
+**Description**: The implementation skill may declare check commands (e.g. tests, lint, coverage), each with an optional pass condition. After an implementation run completes, SpecForge itself runs the confirmed check commands (FR-131) in the run's worktree or snapshot workspace, with a timeout, without a shell (argument arrays), capturing redacted output and exit code. Check commands never run in the main workspace and occupy only their own run's slot.
+**Source**: D30 "SpecForge itself runs the check commands declared in the skill … in the run's worktree after the run".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: With the check command `pnpm test`, a completed run shows its exit code and output in the review; a command exceeding its timeout is shown as *timed out*; the main workspace is untouched.
+
+### FR-131: Confirm check commands
+**Description**: Because check commands come from the repository, SpecForge runs a check command only after the user has confirmed it for the project; any change to the declared commands requires a new confirmation. Unconfirmed commands are shown as *awaiting confirmation* in the review and in the project setup checklist and are not executed.
+**Source**: D30 "Check commands … are confirmed by the user before first use and after every change".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: After cloning a project with declared check commands, the first completed run shows them as awaiting confirmation and does not execute them; after confirming, the next run executes them; changing one command in the skill makes it require confirmation again.
+
+### FR-132: Definition-of-done results in the review
+**Description**: The review screen (FR-047) shows a DoD checklist combining the agent's item reports (FR-129) and the check command results (FR-130), each marked with its source (agent / SpecForge). Failed or unreported items do not block approval; the human approves or requests corrections, and the failed items are offered as context for the correction run.
+**Source**: D30 "The review shows both … a failed item does not block — the human decides".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A run with a failed coverage command shows the item as failed with source *SpecForge*; *Approve* remains available; *Request corrections* pre-fills the failed items.
+
+### FR-133: Guided API key setup
+**Description**: The provider step of the setup wizard (FR-073) and Settings → Environment (FR-075) guide the user through creating an Anthropic API key: *Open Claude Console* opens the API key page in the browser; step-by-step instructions cover workspace choice, a suggested key name (`specforge-<machine>`) and a spend limit; the pasted key is verified immediately and stored only in the OS credential store; typical errors (invalid key, no credit, rate limit) are explained with the next step. SpecForge does not create keys itself and offers no claude.ai subscription login.
+**Source**: D31 "the setup wizard and Settings → Environment guide the user … paste with immediate verification … help for typical errors".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: In the provider step, *Open Claude Console* opens the key page; pasting a valid key shows *verified* and stores it in the credential store; pasting a key of an account without credit shows the no-credit explanation with a link to billing.
+
+### FR-134: Guided cloud provider setup
+**Description**: For Amazon Bedrock, Google Vertex AI and Microsoft Foundry the provider step offers equivalent guides: required settings (region, project, resource, model access), detection of existing credentials (AWS profile / SSO, gcloud application-default login, Azure login) with their status, and a connection test through the agent.
+**Source**: D31 "equivalent guides for Amazon Bedrock, Google Vertex AI and Microsoft Foundry that detect existing credentials".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: On a machine with a configured AWS profile, the Bedrock guide shows the profile as detected; entering the region and running the test reports success or the missing model access.
+
+---
+
+## 15. Deferred capabilities (traceability only)
 
 ### FR-059: Additional agent adapters (OpenCode, Cline, others)
 **Description**: Adapters for further agent runtimes, selectable through configuration without changes to the application core.

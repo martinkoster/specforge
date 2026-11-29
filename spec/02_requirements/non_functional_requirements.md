@@ -127,6 +127,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Priority**: Must Have
 **Release**: R2
 
+### NFR-034: Skills and check commands cannot weaken permissions
+**Category**: Security
+**Description**: Artifact skills (D29) are prompt content only: SpecForge resolves them and adds them to the prompt itself, while the agent's own setting sources (project or user Claude settings, `.claude/skills`) stay disabled, so no skill or repository file can pre-approve tools or bypass the permission relay. Check commands (D30) run only after the user's confirmation for the exact command list, only inside the run's worktree or snapshot workspace, without a shell and with secrets redacted from their output.
+**Source**: D29 "the agent's own setting sources stay disabled so the permission relay cannot be bypassed"; D30 "confirmed by the user before first use and after every change"; D3.
+**Measure**: Automated tests: (1) a project skill and a `.claude/settings.json` that ask to allow all tools do not change any permission decision of a run; (2) an unconfirmed or changed check command is never executed; (3) a check command containing shell operators is executed as a plain argument list, not interpreted; (4) a secret echoed by a check command appears as `***` in the stored output.
+**Priority**: Must Have
+**Release**: R3
+
 ---
 
 ## Scalability
@@ -234,6 +242,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Measure**: No colour, shadow or font-size literal outside the token file (automated check); every primary area and dialog uses only the shared components (no unstyled native buttons, inputs or plain-text status); the automated WCAG 2.1 AA contrast check (NFR-020) passes in both themes for all primary areas; in a usability check, ≥ 4 of 5 developers rate the UI as "modern" and "easy to scan" (≥ 4 on a 5-point scale).
 **Priority**: Should Have
 **Release**: R1
+
+### NFR-035: Intent workshop effort
+**Category**: Usability
+**Description**: Developing an intent in the workshop (D28) is a guided, low-friction conversation that produces a usable draft quickly and keeps the draft visibly in step with the dialogue.
+**Source**: D28; §5.2.
+**Measure**: For a typical product idea, a draft covering all base key points is reached in ≤ 20 min of user time (excluding agent time) in a usability check with ≥ 4 of 5 participants; the draft and coverage indicator update within 1 s after the agent's turn has been applied; every AI turn asks at most one question.
+**Priority**: Should Have
+**Release**: R3
 
 ---
 

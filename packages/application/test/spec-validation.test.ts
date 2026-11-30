@@ -153,8 +153,8 @@ describe('US-035 AC-1: produced epics have goal, value, linked requirements and 
     const content = epic('', '## Goal\nG.\n');
     expect(validateSpecFiles([{ path, content }], index)).toEqual([
       { path, kind: 'incomplete', message: 'EP-001 has no linked requirements.' },
-      { path, kind: 'incomplete', message: 'EP-001 has no "## Value" section.' },
-      { path, kind: 'incomplete', message: 'EP-001 has no "## Acceptance criteria" section.' },
+      { path, kind: 'skill_requirement', message: 'EP-001 has no "## Value" section (epics skill).' },
+      { path, kind: 'skill_requirement', message: 'EP-001 has no "## Acceptance criteria" section (epics skill).' },
     ]);
   });
 });
@@ -165,7 +165,7 @@ describe('US-036 AC-1: produced stories have acceptance criteria and requirement
     const content = '---\nkind: story\nid: US-003\ntitle: T\nstatus: backlog\n---\n## Description\nAs a user …\n';
     expect(validateSpecFiles([{ path, content }], index)).toEqual([
       { path, kind: 'incomplete', message: 'US-003 has no linked requirements.' },
-      { path, kind: 'incomplete', message: 'US-003 has no "## Acceptance criteria" section.' },
+      { path, kind: 'skill_requirement', message: 'US-003 has no "## Acceptance criteria" section (stories skill).' },
     ]);
   });
 });

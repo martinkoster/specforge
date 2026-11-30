@@ -25,6 +25,7 @@ const SpecReview = z.object({
         'missing_rationale',
         'incomplete',
         'invalid_rework',
+        'skill_requirement',
       ]),
       message: z.string(),
     }),

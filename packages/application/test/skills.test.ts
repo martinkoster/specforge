@@ -138,7 +138,7 @@ describe('US-116 AC-3: the effective skill', () => {
           name: 'stories',
           description: 'x',
           artifact: 'stories',
-          requiredSections: '[Definition of Ready, Description]',
+          requiredSections: '[Definition of Ready, Acceptance criteria]',
         }),
       },
     ]);

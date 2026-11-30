@@ -1,6 +1,6 @@
 # User Stories — SpecForge
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-11-30_
 
 Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-137, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
 
@@ -234,7 +234,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 |----|-------|------|--------|
 | [US-116](US-116-base-skills-and-resolver.md) | Base skills and skill resolver | M | done |
 | [US-117](US-117-runs-use-effective-skill.md) | Runs use the effective skill and record it | M | done |
-| [US-118](US-118-skill-declared-artifact-checks.md) | Validate skill-declared sections and fields | S | ready for development |
+| [US-118](US-118-skill-declared-artifact-checks.md) | Validate skill-declared sections and fields | S | done |
 | [US-119](US-119-skills-settings.md) | Manage skills in the settings | M | ready for development |
 | [US-120](US-120-import-claude-skills.md) | Import Claude skills | S | ready for development |
 | [US-121](US-121-skill-versions-in-run-panel.md) | Show used skills per run | S | ready for development |
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 115 |
+| done | 116 |
 | in progress | 0 |
-| ready for development | 21 |
+| ready for development | 20 |
 
 ## Requirement coverage (Release 1)
 

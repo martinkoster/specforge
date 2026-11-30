@@ -9,9 +9,9 @@ import type { NewRun, RunStatus } from '../scheduling/ports.js';
 import type { GenerationTarget } from './approval-service.js';
 import { specLayout, type SpecLayout } from '@specforge/domain';
 import { runAgent } from './agent-run.js';
-import { BASE_SKILL_SOURCE, type SkillSource } from '../skills/skill-service.js';
+import { BASE_SKILL_SOURCE, baseSkill, type SkillSource } from '../skills/skill-service.js';
 import { renderSkill, skillArtifactOf, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
-import { validateSpecFiles, type SpecIndexView, type SpecValidationIssue } from './spec-validation.js';
+import { CHECKED_SKILL_ARTIFACTS, validateSpecFiles, type SpecIndexView, type SpecValidationIssue } from './spec-validation.js';
 
 const TARGETS: readonly GenerationTarget[] = ['requirements', 'design', 'epics', 'stories', 'test_concepts'];
 
@@ -409,7 +409,14 @@ export class SpecRunService {
     const contents = await Promise.all(
       files.map(async (f) => ({ path: f.path, content: f.change === 'D' ? null : await deps.files.read(record.projectId, f.path) })),
     );
-    const issues = validateSpecFiles(contents, deps.index(record.projectId));
+    // US-118: required sections and fields of the project's effective skills; the base skills if they cannot be read.
+    const source = deps.skills ?? BASE_SKILL_SOURCE;
+    const skills = new Map(
+      await Promise.all(
+        CHECKED_SKILL_ARTIFACTS.map(async (a) => [a, await source.resolve(record.projectId, a).catch(() => baseSkill(a))] as const),
+      ),
+    );
+    const issues = validateSpecFiles(contents, deps.index(record.projectId), (a) => skills.get(a) ?? baseSkill(a));
     const review: SpecReviewRecord = { ...record, state, files, issues, reason };
     this.save(review);
     deps.store.setRunStatus(record.runId, state === 'open' ? 'completed' : state, reason ?? undefined);

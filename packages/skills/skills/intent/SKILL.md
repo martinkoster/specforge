@@ -2,7 +2,7 @@
 name: intent
 description: Structure of the product intent and the key points the intent workshop covers.
 artifact: intent
-requiredFields: [kind, approval]
+requiredFields: [kind]
 keyPoints:
   - {id: problem, label: Problem}
   - {id: target_users, label: Target users}

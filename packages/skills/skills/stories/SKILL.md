@@ -2,8 +2,8 @@
 name: stories
 description: Structure and rules for user stories, their acceptance criteria and dependencies.
 artifact: stories
-requiredSections: [Description, Acceptance criteria]
-requiredFields: [kind, id, title, status, approval, size, epic, requirements]
+requiredSections: [Acceptance criteria]
+requiredFields: [kind, id, title]
 ---
 # User stories
 

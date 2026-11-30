@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Validation of files produced by a specification run (US-027, ADR-014): front-matter schema, unique IDs, link targets,
-// acyclic blocking dependencies, rework targets that exist and are Done (US-092).
+// acyclic blocking dependencies, rework targets that exist and are Done (US-092), sections and front-matter fields the
+// effective skill of the file's artifact type requires (US-118, FR-125).
 import { DependencyGraph, reworkIssues, type BoardStatus } from '@specforge/domain';
-import { ArtifactParseError, parseArtifact, type ParsedArtifact } from '../indexing/parse-artifact.js';
+import { ArtifactParseError, parseArtifact, splitFrontMatter, type ParsedArtifact } from '../indexing/parse-artifact.js';
+import { baseSkill } from '../skills/skill-service.js';
+import type { EffectiveSkill, SkillArtifact } from '../skills/skills.js';
 
 export type SpecIssueKind =
   | 'front_matter'
@@ -12,7 +15,8 @@ export type SpecIssueKind =
   | 'dependency_cycle'
   | 'missing_rationale'
   | 'incomplete'
-  | 'invalid_rework';
+  | 'invalid_rework'
+  | 'skill_requirement';
 
 const RELATION = { blocking: 'depends on', related: 'is related to' } as const;
 
@@ -42,7 +46,14 @@ const TRACEABLE = /^(FR|NFR|CON|US)-\d+$/;
 /** Intent decisions (D12) are referenced in text but are not indexed elements. */
 const DECISION = /^D\d+$/;
 
-export function validateSpecFiles(files: readonly ProducedFile[], index: SpecIndexView): SpecValidationIssue[] {
+/** Required sections and fields of the effective skill per artifact type (the base skills by default). */
+export type SkillRulesOf = (artifact: SkillArtifact) => Pick<EffectiveSkill, 'requiredSections' | 'requiredFields'>;
+
+export function validateSpecFiles(
+  files: readonly ProducedFile[],
+  index: SpecIndexView,
+  skillOf: SkillRulesOf = baseSkill,
+): SpecValidationIssue[] {
   const issues: SpecValidationIssue[] = [];
   const replaced = new Set(files.map((f) => f.path));
   const defined = new Map<string, string>();
@@ -83,7 +94,7 @@ export function validateSpecFiles(files: readonly ProducedFile[], index: SpecInd
   const statusOf = (id: string): BoardStatus | undefined => statuses.get(id) ?? (defined.has(id) ? 'done' : undefined);
 
   for (const { path, content, artifact } of parsed) {
-    issues.push(...completeness(path, content, artifact));
+    issues.push(...completeness(path, artifact), ...skillRequirements(path, content, artifact, skillOf));
     // US-113 AC-2: every test scenario references at least one requirement or story.
     for (const tc of artifact.elements.filter((e) => e.type === 'tc')) {
       if (!artifact.links.some((l) => l.source === tc.id && TRACEABLE.test(l.target)))
@@ -119,18 +130,51 @@ export function validateSpecFiles(files: readonly ProducedFile[], index: SpecInd
   return issues;
 }
 
-/** Sections every produced epic (US-035 AC-1) and story (US-036 AC-1) has. */
-const REQUIRED_SECTIONS = { epic: ['Goal', 'Value', 'Acceptance criteria'], story: ['Acceptance criteria'] } as const;
 const REQUIREMENT = /^(FR|NFR|CON)-\d+$/;
 
-function completeness(path: string, content: string, artifact: ParsedArtifact): SpecValidationIssue[] {
+/** Epics (US-035 AC-1) and stories (US-036 AC-1) link at least one requirement. */
+function completeness(path: string, artifact: ParsedArtifact): SpecValidationIssue[] {
   const subject = artifact.epic ?? artifact.story;
-  if (!subject) return [];
-  const issues: SpecValidationIssue[] = [];
-  const incomplete = (message: string) => issues.push({ path, kind: 'incomplete', message: `${subject.id} ${message}` });
-  if (!artifact.links.some((l) => l.source === subject.id && REQUIREMENT.test(l.target))) incomplete('has no linked requirements.');
-  for (const section of REQUIRED_SECTIONS[artifact.epic ? 'epic' : 'story']) {
-    if (!new RegExp(`^##\\s+${section}\\s*$`, 'im').test(content)) incomplete(`has no "## ${section}" section.`);
-  }
-  return issues;
+  if (!subject || artifact.links.some((l) => l.source === subject.id && REQUIREMENT.test(l.target))) return [];
+  return [{ path, kind: 'incomplete', message: `${subject.id} has no linked requirements.` }];
+}
+
+/** Artifact type of a produced file by its front-matter `kind`; files of other kinds are not checked against a skill. */
+const ARTIFACT_OF_KIND: Readonly<Record<string, SkillArtifact>> = {
+  intent: 'intent',
+  requirements: 'requirements',
+  design: 'design',
+  epic: 'epics',
+  story: 'stories',
+  test_concepts: 'test_concepts',
+};
+
+/** Artifact types whose skills the validation consults. */
+export const CHECKED_SKILL_ARTIFACTS: readonly SkillArtifact[] = Object.values(ARTIFACT_OF_KIND);
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const blank = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === 'string' && value.trim() === '') ||
+  (Array.isArray(value) && value.length === 0);
+
+/** US-118 AC-1/AC-2: the sections (headings of any level) and front-matter fields the effective skill requires. */
+function skillRequirements(path: string, content: string, artifact: ParsedArtifact, skillOf: SkillRulesOf): SpecValidationIssue[] {
+  const type = ARTIFACT_OF_KIND[artifact.kind];
+  if (!type) return [];
+  const { requiredSections, requiredFields } = skillOf(type);
+  const { data, body } = splitFrontMatter(path, content);
+  const element = artifact.story?.id ?? artifact.epic?.id ?? path.slice(path.lastIndexOf('/') + 1);
+  const issue = (message: string): SpecValidationIssue => ({
+    path,
+    kind: 'skill_requirement',
+    message: `${element} ${message} (${type} skill).`,
+  });
+  return [
+    ...requiredSections
+      .filter((section) => !new RegExp(`^#{1,6}[ \t]+${escape(section.trim())}[ \t]*#*[ \t]*$`, 'im').test(body))
+      .map((section) => issue(`has no "## ${section}" section`)),
+    ...requiredFields.filter((field) => blank(data[field])).map((field) => issue(`has no front-matter field "${field}"`)),
+  ];
 }

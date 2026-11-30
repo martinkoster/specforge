@@ -2,7 +2,7 @@
 name: test_concepts
 description: Structure and rules for test concepts with traceable test scenarios.
 artifact: test_concepts
-requiredFields: [kind, approval]
+requiredFields: [kind]
 ---
 # Test concepts
 

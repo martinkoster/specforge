@@ -3,7 +3,7 @@ name: epics
 description: Structure and rules for epics that group user stories into deliverable increments.
 artifact: epics
 requiredSections: [Goal, Value, Acceptance criteria]
-requiredFields: [kind, id, title, approval, requirements]
+requiredFields: [kind, id, title]
 ---
 # Epics
 

@@ -56,3 +56,5 @@ export * from './specs/artifact-history.js';
 export * from './specs/decision-service.js';
 export * from './board/dashboard.js';
 export * from './specs/chat-service.js';
+export * from './skills/skills.js';
+export * from './skills/skill-service.js';

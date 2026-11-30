@@ -396,7 +396,7 @@ export class SpecRunService {
 }
 
 /** Phase-specific conventions of the generated artifacts (US-031, US-032; spec conventions of data_model.md §1). */
-const targetGuidance = (layout: SpecLayout): Readonly<Partial<Record<GenerationTarget, readonly string[]>>> => ({
+export const targetGuidance = (layout: SpecLayout): Readonly<Partial<Record<GenerationTarget, readonly string[]>>> => ({
   requirements: [
     'Write functional_requirements.md, non_functional_requirements.md and constraints.md (front-matter `kind: requirements`).',
     'Functional requirements: "### FR-001: Title", non-functional: "### NFR-001: Title", constraints: "### CON-001: Title" — numbered without gaps, continuing after existing IDs.',
@@ -432,7 +432,7 @@ const TRIGGERS: Readonly<Record<SpecRunKind, string>> = {
 };
 
 /** Conventions of the current-state drafts of a codebase analysis (US-080 AC-3, UC-030). */
-const analyzeGuidance = (layout: SpecLayout): readonly string[] => [
+export const analyzeGuidance = (layout: SpecLayout): readonly string[] => [
   'You may read any file in the workspace; for a large codebase summarise the top-level structure first.',
   `Write ${layout.intentPath} (front-matter kind: intent, approval: draft): an as-is description of what the software does today, followed by a section "## Desired change" with a placeholder for the user to complete.`,
   `Write the current-state design below ${layout.folders.design}/ (front-matter kind: design, approval: draft): the detected languages, frameworks (with versions) and the main components with their responsibilities.`,

@@ -6,10 +6,10 @@ _Last updated: 2026-11-29_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 23 |
+| ready for development | 22 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 113 |
+| done | 114 |
 | **Total** | **137** |
 
 ## Stories
@@ -131,7 +131,7 @@ _Last updated: 2026-11-29_
 | US-113 | Generate test concepts | Specification phases | M | done |
 | US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | done |
 | US-115 | Projects area with project overview | Projects & workspace | S | done |
-| US-116 | Base skills and skill resolver | Artifact skills (Release 3) | M | ready for development |
+| US-116 | Base skills and skill resolver | Artifact skills (Release 3) | M | done |
 | US-117 | Runs use the effective skill and record it | Artifact skills (Release 3) | M | ready for development |
 | US-118 | Validate skill-declared sections and fields | Artifact skills (Release 3) | S | ready for development |
 | US-119 | Manage skills in the settings | Artifact skills (Release 3) | M | ready for development |

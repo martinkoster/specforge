@@ -335,6 +335,9 @@ importers:
       '@specforge/domain':
         specifier: workspace:*
         version: link:../domain
+      '@specforge/skills':
+        specifier: workspace:*
+        version: link:../skills
       diff:
         specifier: ^9.0.0
         version: 9.0.0
@@ -424,6 +427,8 @@ importers:
       playwright-core:
         specifier: ^1.64.0
         version: 1.64.0
+
+  packages/skills: {}
 
   packages/ui:
     dependencies:

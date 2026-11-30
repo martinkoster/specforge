@@ -107,9 +107,9 @@ describe('US-122 AC-3: missing items are not reported; unknown ids are ignored',
       { id: 'lint', status: 'met' },
     ]);
     expect(reports).toEqual([
-      { itemId: 'tests', status: 'met', note: null },
-      { itemId: 'docs', status: 'not_reported', note: null },
-      { itemId: 'review', status: 'not_met', note: 'One TODO left' },
+      { itemId: 'tests', text: skill.dod[0]!.text, status: 'met', note: null },
+      { itemId: 'docs', text: skill.dod[1]!.text, status: 'not_reported', note: null },
+      { itemId: 'review', text: skill.dod[2]!.text, status: 'not_met', note: 'One TODO left' },
     ]);
     expect(unknown).toEqual(['lint']);
   });

@@ -25,6 +25,8 @@ export type RunResult = z.infer<typeof RunResultSchema>;
 /** Stored report of one DoD item (`run_result.dod_items`); `not_reported` when the agent omitted it. */
 export interface DodItemReport {
   itemId: string;
+  /** The item's text as the skill stated it when the run started (shown in the review, US-125). */
+  text: string;
   status: (typeof DOD_STATUSES)[number] | 'not_reported';
   note: string | null;
 }
@@ -50,7 +52,7 @@ export function dodReports(items: readonly DodItem[], reported: RunResult['dod']
   return {
     reports: items.map((item) => {
       const r = byId.get(item.id);
-      return { itemId: item.id, status: r?.status ?? 'not_reported', note: r?.note?.trim() || null };
+      return { itemId: item.id, text: item.text, status: r?.status ?? 'not_reported', note: r?.note?.trim() || null };
     }),
     unknown: [...byId.keys()].filter((id) => !known.has(id)),
   };

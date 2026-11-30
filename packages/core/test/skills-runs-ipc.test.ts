@@ -177,9 +177,10 @@ describe('US-117 over IPC', () => {
     expect(context).toContain('- docs: README updated');
     const result = await client.query('runs.result', { runId: run.id });
     expect(result?.dodItems).toEqual([
-      { itemId: 'acceptance', status: 'met', note: 'Done by the scripted agent.' },
-      { itemId: 'tests', status: 'met', note: 'Done by the scripted agent.' },
-      { itemId: 'docs', status: 'not_reported', note: null },
+      { itemId: 'acceptance', text: expect.any(String), status: 'met', note: 'Done by the scripted agent.' },
+      { itemId: 'tests', text: expect.any(String), status: 'met', note: 'Done by the scripted agent.' },
+      // US-125: the item text as the skill stated it at run start.
+      { itemId: 'docs', text: 'README updated', status: 'not_reported', note: null },
     ]);
   });
 });

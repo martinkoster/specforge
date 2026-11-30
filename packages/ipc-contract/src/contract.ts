@@ -1415,6 +1415,8 @@ export const CONTRACT = {
             .array(
               z.object({
                 itemId: z.string(),
+                /** Item text from the skill at run start; older rows have none (US-125). */
+                text: z.string().default(''),
                 status: z.enum(['met', 'not_met', 'not_applicable', 'not_reported']),
                 note: z.string().nullable(),
               }),

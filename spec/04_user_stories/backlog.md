@@ -6,10 +6,10 @@ _Last updated: 2026-11-30_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 14 |
+| ready for development | 13 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 122 |
+| done | 123 |
 | **Total** | **137** |
 
 ## Stories
@@ -140,7 +140,7 @@ _Last updated: 2026-11-30_
 | US-122 | Definition of done in prompt and structured result | Definition of done (Release 3) | M | done |
 | US-123 | Run check commands after implementation runs | Definition of done (Release 3) | M | done |
 | US-124 | Confirm check commands | Definition of done (Release 3) | S | done |
-| US-125 | Definition-of-done checklist in the review | Definition of done (Release 3) | M | ready for development |
+| US-125 | Definition-of-done checklist in the review | Definition of done (Release 3) | M | done |
 | US-126 | Security tests: skills and check commands cannot weaken permissions | Definition of done (Release 3) | S | ready for development |
 | US-127 | Intent workshop sessions in the core | Intent workshop (Release 3) | M | ready for development |
 | US-128 | Intent workshop view | Intent workshop (Release 3) | M | ready for development |

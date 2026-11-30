@@ -58,10 +58,11 @@ function backend(state: Pending['state']) {
 }
 
 describe('US-124 AC-1/AC-3: review callout', () => {
-  it('lists the exact argument lists; Confirm and run checks confirms, runs attempt 2 and refreshes the results', async () => {
+  it('lists the exact argument lists; Confirm and run checks confirms, runs attempt 2 and reports it (US-125: results in the DoD panel)', async () => {
     const b = backend('unconfirmed');
     const { session } = await fakeCoreWithEvents(b.handlers as never);
-    render(<CheckConfirmation session={session} projectId="p1" runId="run-1" />);
+    const onRan = vi.fn();
+    render(<CheckConfirmation session={session} projectId="p1" runId="run-1" onRan={onRan} />);
 
     const callout = await screen.findByRole('region', { name: 'Check commands' });
     expect(within(callout).getByText('Check commands await confirmation')).toBeInTheDocument();
@@ -72,7 +73,7 @@ describe('US-124 AC-1/AC-3: review callout', () => {
     await waitFor(() => expect(b.confirm).toHaveBeenCalledWith({ projectId: 'p1', fingerprint: 'fp1' }));
     await waitFor(() => expect(b.runNow).toHaveBeenCalledWith({ runId: 'run-1' }));
     await waitFor(() => expect(screen.queryByText('Check commands await confirmation')).not.toBeInTheDocument());
-    expect(await screen.findByText('unit — passed')).toBeInTheDocument();
+    expect(onRan).toHaveBeenCalled();
   });
 
   it('a changed list says so', async () => {

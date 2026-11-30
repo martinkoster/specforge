@@ -156,8 +156,8 @@ describe('US-051 over IPC', () => {
       computedFiles: [{ path: 'src/feature.ts', change: 'A', additions: 2, deletions: 0 }],
       // US-122: the base implementation skill's DoD items; this agent reports none.
       dodItems: [
-        { itemId: 'acceptance', status: 'not_reported', note: null },
-        { itemId: 'tests', status: 'not_reported', note: null },
+        { itemId: 'acceptance', text: expect.any(String), status: 'not_reported', note: null },
+        { itemId: 'tests', text: expect.any(String), status: 'not_reported', note: null },
       ],
     });
     expect(await client.query('pending.list', { projectId: project.id })).toEqual([

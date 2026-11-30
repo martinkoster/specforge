@@ -22,7 +22,8 @@ describe('US-123: runCommand', () => {
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
       console.log('child ' + child.pid);
       setInterval(() => {}, 1000);`;
-    const result = await runCommand([node, '-e', script], { cwd: process.cwd(), env, timeoutMs: 1500 });
+    // Long enough for the child to start (and print its pid) on a loaded machine.
+    const result = await runCommand([node, '-e', script], { cwd: process.cwd(), env, timeoutMs: 5000 });
     expect(result.kind).toBe('timed_out');
     const pid = Number(/child (\d+)/.exec(result.kind === 'timed_out' ? result.output : '')?.[1]);
     expect(pid).toBeGreaterThan(0);

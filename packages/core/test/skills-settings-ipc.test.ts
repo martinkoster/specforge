@@ -110,3 +110,38 @@ describe('US-119 over IPC', () => {
     expect(epics).toMatchObject({ source: 'base', status: 'invalid', error: expect.stringMatching(/description/) });
   });
 });
+
+describe('US-120 over IPC', () => {
+  it('AC-1–AC-3: lists a Claude skill, asks before replacing a project skill and copies it; the original stays', async () => {
+    const { client, project } = await boot(false);
+    const projectId = project.id;
+    const original = '---\nname: user-stories\ndescription: How we write stories\n---\nUse the persona template.\n';
+    const claude = join(project.path, '.claude', 'skills', 'user-stories');
+    mkdirSync(claude, { recursive: true });
+    writeFileSync(join(claude, 'SKILL.md'), original);
+    await client.command('skills.customize', { projectId, artifact: 'stories' });
+
+    expect(await client.query('skills.importCandidates', { projectId })).toEqual([
+      {
+        path: '.claude/skills/user-stories/SKILL.md',
+        name: 'user-stories',
+        description: 'How we write stories',
+        preview: 'Use the persona template.',
+      },
+    ]);
+    const items = [{ path: '.claude/skills/user-stories/SKILL.md', artifact: 'stories' as const, mode: 'replace' as const }];
+    expect(await client.command('skills.import', { projectId, items, replace: false })).toMatchObject({
+      ok: false,
+      conflicts: ['stories'],
+    });
+    expect(await client.command('skills.import', { projectId, items, replace: true })).toEqual({
+      ok: true,
+      imported: ['.specforge/skills/user-stories/SKILL.md'],
+    });
+
+    expect(readFileSync(join(claude, 'SKILL.md'), 'utf8')).toBe(original);
+    expect(existsSync(join(project.path, '.specforge', 'skills', 'stories', 'SKILL.md'))).toBe(false);
+    const stories = (await client.query('skills.list', { projectId })).skills.find((s) => s.artifact === 'stories');
+    expect(stories).toMatchObject({ source: 'project', mode: 'replace', path: '.specforge/skills/user-stories/SKILL.md' });
+  });
+});

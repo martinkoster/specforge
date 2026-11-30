@@ -208,4 +208,34 @@
     align-items: center;
     gap: var(--space-3);
   }
+
+  /* Import of Claude skills (US-120). */
+  .skill-import-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    max-height: 60vh;
+    overflow: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .skill-import-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .skill-import-item .skill-text {
+    max-height: 8rem;
+  }
+
+  .skill-import-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
 }

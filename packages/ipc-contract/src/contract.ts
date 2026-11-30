@@ -475,6 +475,18 @@ export const CONTRACT = {
       input: z.object({ projectId: z.string().min(1), artifact: SkillArtifact }),
       output: SkillChange,
     },
+    /** US-120 AC-2/AC-3: copies Claude skills into `.specforge/skills/`; existing project skills only with `replace`. */
+    'skills.import': {
+      input: z.object({
+        projectId: z.string().min(1),
+        items: z.array(z.object({ path: z.string().min(1), artifact: SkillArtifact, mode: SkillMode })).min(1),
+        replace: z.boolean(),
+      }),
+      output: z.union([
+        z.object({ ok: z.literal(true), imported: z.array(z.string()) }),
+        z.object({ ok: z.literal(false), error: z.string(), conflicts: z.array(SkillArtifact) }),
+      ]),
+    },
     'projectSettings.saveInstructions': {
       input: z.object({ projectId: z.string().min(1), content: z.string(), expectedHash: z.string().nullable() }),
       output: z.union([z.object({ ok: z.literal(true), hash: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
@@ -1509,6 +1521,11 @@ export const CONTRACT = {
         project: z.object({ path: z.string(), hash: z.string(), content: z.string(), form: SkillForm.nullable() }).nullable(),
         error: z.string().nullable(),
       }),
+    },
+    /** US-120 AC-1: Claude skills in `.claude/skills/` with a preview (read only for this import, NFR-034). */
+    'skills.importCandidates': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.array(z.object({ path: z.string(), name: z.string(), description: z.string().nullable(), preview: z.string() })),
     },
     'projectSettings.get': {
       input: z.object({ projectId: z.string().min(1) }),

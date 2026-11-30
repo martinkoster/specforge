@@ -113,7 +113,14 @@ import { createRuntimeHandlers } from './handlers/runtime-handlers.js';
 import { createSystemHandlers } from './handlers/system-handlers.js';
 import { ProjectContexts } from './project-context.js';
 import { ReviewFiles } from './review.js';
-import { ContextPromptBuilder, CoreExecutionSpaces, projectSkillFiles, snapshotRoot, type ProjectWorkspace } from './execution.js';
+import {
+  ContextPromptBuilder,
+  CoreExecutionSpaces,
+  claudeSkillFiles,
+  projectSkillFiles,
+  snapshotRoot,
+  type ProjectWorkspace,
+} from './execution.js';
 import { pruneLogs } from './log-retention.js';
 import { createScheduler, notifyScheduler } from './scheduling.js';
 
@@ -214,8 +221,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const skills = new SkillService({
     skillFiles: (projectId) => projectSkillFiles(workspaceFiles(projectId)),
     files: (projectId) => workspaceFiles(projectId),
+    // US-120: `.claude/**` is read only for the explicit import (NFR-034).
+    claudeSkillFiles: (projectId) => claudeSkillFiles(workspaceRoot(projectId)),
     layout: (projectId) => specLayout(specRootOf(projectId)),
   });
+  function workspaceRoot(projectId: string): string {
+    const current = contexts.current;
+    if (current?.projectId === projectId) return current.root;
+    const path = paths.get(projectId);
+    if (!path) throw new IpcError('NOT_FOUND', `Unknown project ${projectId}.`);
+    return path;
+  }
   const skillsChanged = (projectId: string) => {
     if (!closing) emit?.('skills.changed', { projectId });
   };
@@ -1917,6 +1933,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'skills.save': ({ projectId, artifact, form, expectedHash }) =>
       changedSkills(projectId, skills.save(projectId, artifact, form, expectedHash)),
     'skills.reset': ({ projectId, artifact }) => changedSkills(projectId, skills.reset(projectId, artifact)),
+    'skills.importCandidates': ({ projectId }) => skills.importCandidates(projectId),
+    'skills.import': ({ projectId, items, replace }) => changedSkills(projectId, skills.import(projectId, items, replace)),
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),

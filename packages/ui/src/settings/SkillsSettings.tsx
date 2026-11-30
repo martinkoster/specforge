@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Settings → Project → Skills (US-119, FR-126, UF-21): every artifact type with its effective skill, status and last
-// change; detail with Effective / Project skill / Diff to base; Customize and Reset to base. Skills are workspace files.
+// change; detail with Effective / Project skill / Diff to base; Customize and Reset to base; import of Claude skills
+// (US-120, FR-127). Skills are workspace files.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
 import { Callout, Dialog, Skeleton } from '../components/index.js';
@@ -42,6 +43,7 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
   const [detail, setDetail] = useState<SkillDetail | undefined>();
   const [tab, setTab] = useState<Tab>('effective');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -84,7 +86,12 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
 
   return (
     <section aria-label="Skills" className="skills-settings">
-      <h2>Skills</h2>
+      <header className="skill-detail-header">
+        <h2>Skills</h2>
+        <button className="btn btn-secondary" type="button" onClick={() => setImporting(true)}>
+          Import Claude skills
+        </button>
+      </header>
       <p className="field-hint">
         Standards per artifact type. Project skills live in <code>.specforge/skills/</code> and extend or replace the base skills shipped
         with SpecForge.
@@ -206,6 +213,17 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
             </>
           )}
         </div>
+      )}
+      {importing && (
+        <ImportClaudeSkillsDialog
+          session={session}
+          projectId={projectId}
+          onClose={() => setImporting(false)}
+          onImported={() => {
+            setImporting(false);
+            void load();
+          }}
+        />
       )}
       {confirmReset && selected && (
         <Dialog
@@ -476,5 +494,146 @@ function SkillFormEditor({ artifact, path, form, onSave }: SkillFormEditorProps)
         )}
       </div>
     </form>
+  );
+}
+
+type Candidate = QueryOutput<'skills.importCandidates'>[number];
+type ImportItem = CommandInput<'skills.import'>['items'][number];
+type ImportChoice = { selected: boolean; artifact: Artifact; mode: 'extend' | 'replace' };
+
+interface ImportClaudeSkillsDialogProps {
+  session: CoreSession;
+  projectId: string;
+  onClose(): void;
+  onImported(): void;
+}
+
+/** US-120: Claude skills from `.claude/skills/` with a preview; per skill artifact type and mode; copies on import. */
+function ImportClaudeSkillsDialog({ session, projectId, onClose, onImported }: ImportClaudeSkillsDialogProps) {
+  const [candidates, setCandidates] = useState<Candidate[] | undefined>();
+  const [choices, setChoices] = useState<Record<string, ImportChoice>>({});
+  const [conflict, setConflict] = useState<string | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void session
+      .client()
+      .query('skills.importCandidates', { projectId })
+      .then((found) => {
+        setCandidates(found);
+        setChoices(
+          Object.fromEntries(found.map((c) => [c.path, { selected: false, artifact: 'stories', mode: 'extend' } as ImportChoice])),
+        );
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, [session, projectId]);
+
+  const items: ImportItem[] = Object.entries(choices)
+    .filter(([, c]) => c.selected)
+    .map(([path, c]) => ({ path, artifact: c.artifact, mode: c.mode }));
+  const choose = (path: string, patch: Partial<ImportChoice>) => {
+    setConflict(undefined);
+    setChoices((all) => ({ ...all, [path]: { ...all[path]!, ...patch } }));
+  };
+
+  const submit = async (replace: boolean) => {
+    setBusy(true);
+    try {
+      const result = await session.client().command('skills.import', { projectId, items, replace });
+      if (result.ok) return onImported();
+      if (result.conflicts.length > 0) setConflict(result.error);
+      else setError(result.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      title="Import Claude skills"
+      description={
+        <>
+          Copies skills from <code>.claude/skills/</code> into <code>.specforge/skills/</code>. The originals stay unchanged; tool
+          permissions in a skill are not taken over.
+        </>
+      }
+      busy={busy}
+      onClose={onClose}
+      className="skill-import-dialog"
+      footer={
+        <>
+          <button className="btn btn-secondary" type="button" onClick={onClose}>
+            Cancel
+          </button>
+          {conflict ? (
+            <button className="btn btn-danger" type="button" disabled={busy} onClick={() => void submit(true)}>
+              Replace and import
+            </button>
+          ) : (
+            <button className="btn btn-primary" type="button" disabled={busy || items.length === 0} onClick={() => void submit(false)}>
+              Import selected
+            </button>
+          )}
+        </>
+      }
+    >
+      {error && <p role="alert">{error}</p>}
+      {conflict && (
+        <Callout tone="warning" title="Replace existing project skills?">
+          {conflict} Importing replaces it.
+        </Callout>
+      )}
+      {candidates === undefined && !error && <Skeleton label="Looking for Claude skills" />}
+      {candidates?.length === 0 && <p>No Claude skills found in .claude/skills/.</p>}
+      {candidates && candidates.length > 0 && (
+        <ul className="skill-import-list">
+          {candidates.map((c) => {
+            const choice = choices[c.path];
+            if (!choice) return null;
+            return (
+              <li key={c.path} className="skill-import-item">
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    aria-label={`Import ${c.name}`}
+                    checked={choice.selected}
+                    onChange={(e) => choose(c.path, { selected: e.target.checked })}
+                  />
+                  <strong>{c.name}</strong>
+                </label>
+                <span className="field-hint">
+                  {c.description ?? 'No description'} · <code>{c.path}</code>
+                </span>
+                <pre className="skill-text">{c.preview}</pre>
+                <div className="skill-import-choices">
+                  <select
+                    className="select"
+                    aria-label={`Artifact type for ${c.name}`}
+                    value={choice.artifact}
+                    onChange={(e) => choose(c.path, { artifact: e.target.value as Artifact })}
+                  >
+                    {(Object.keys(SKILL_LABELS) as Artifact[]).map((a) => (
+                      <option key={a} value={a}>
+                        {SKILL_LABELS[a]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    aria-label={`Mode for ${c.name}`}
+                    value={choice.mode}
+                    onChange={(e) => choose(c.path, { mode: e.target.value as 'extend' | 'replace' })}
+                  >
+                    <option value="extend">Extend the base skill</option>
+                    <option value="replace">Replace the base skill</option>
+                  </select>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Dialog>
   );
 }

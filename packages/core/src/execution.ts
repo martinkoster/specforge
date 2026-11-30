@@ -17,7 +17,7 @@ import {
 import type { ExecutionSpaceManager } from '@specforge/git';
 import type { SnapshotStore } from '@specforge/snapshot';
 import type { ExecutionStore, IndexRepository } from '@specforge/sqlite';
-import type { WorkspaceFiles } from '@specforge/workspace-fs';
+import { WorkspaceFiles } from '@specforge/workspace-fs';
 
 export interface ProjectWorkspace {
   workspacePath: string;
@@ -243,6 +243,18 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     this.store.saveRunSkills(request.runId, assembled.skills);
     return { prompt: assembled.prompt, systemAppend: assembled.systemAppend };
   }
+}
+
+/** `.claude/skills/<name>/SKILL.md` files of a workspace, for the explicit import only (US-120, NFR-034). */
+export async function claudeSkillFiles(root: string): Promise<{ path: string; content: string }[]> {
+  const files = new WorkspaceFiles(root, { artifactRoots: ['.claude/skills'] });
+  const out: { path: string; content: string }[] = [];
+  for (const path of await files.list()) {
+    if (!/^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(path)) continue;
+    const file = await files.read(path);
+    if (file) out.push({ path, content: file.content });
+  }
+  return out;
 }
 
 /** The files below `.specforge/skills/` of a workspace (US-117, ADR-027). */

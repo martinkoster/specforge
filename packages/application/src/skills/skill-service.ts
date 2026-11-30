@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SkillService (US-116, service_design.md): effective skills of a project from the bundled base skills and the
-// project's `.specforge/skills/**/SKILL.md` files; managing project skills in the settings (US-119, FR-126, UF-21).
+// project's `.specforge/skills/**/SKILL.md` files; managing project skills in the settings (US-119, FR-126, UF-21);
+// importing Claude skills from `.claude/skills/` as copies (US-120, FR-127) — the only place `.claude/**` is read (NFR-034).
 import { specLayout, type SpecLayout } from '@specforge/domain';
 import { BASE_SKILLS, BASE_SKILLS_VERSION } from '@specforge/skills';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -30,6 +31,8 @@ export interface SkillServiceDeps {
   skillFiles(projectId: string): Promise<readonly { path: string; content: string; modifiedAt?: string | null }[]>;
   /** Needed to customize, save and reset project skills (US-119). */
   files?(projectId: string): SkillFiles;
+  /** Skill files `.claude/skills/<name>/SKILL.md` of the workspace, read only for the explicit import (US-120, NFR-034). */
+  claudeSkillFiles?(projectId: string): Promise<readonly { path: string; content: string }[]>;
   /** Specification layout for rendering skill texts (default root `spec`). */
   layout?(projectId: string): SpecLayout;
 }
@@ -89,6 +92,42 @@ export interface SkillDetail {
 }
 
 export type SkillChange = { ok: true } | { ok: false; error: string };
+
+/** A Claude skill that can be imported (US-120 AC-1). */
+export interface SkillImportCandidate {
+  path: string;
+  name: string;
+  description: string | null;
+  /** The skill text after the front-matter. */
+  preview: string;
+}
+
+export interface SkillImportItem {
+  path: string;
+  artifact: SkillArtifact;
+  mode: SkillMode;
+}
+
+export type SkillImportResult = { ok: true; imported: string[] } | { ok: false; error: string; conflicts: SkillArtifact[] };
+
+const CLAUDE_SKILL = /^\.claude\/skills\/([^/]+)\/SKILL\.md$/;
+/** Claude-only fields that would suggest permissions; skills never grant any (NFR-034). */
+const DROPPED_FIELDS = ['allowed-tools'];
+
+function splitClaudeSkill(content: string): { front: Record<string, unknown>; body: string } {
+  const match = SKILL_FRONT_MATTER.exec(content);
+  if (!match) return { front: {}, body: content.trim() };
+  let raw: unknown;
+  try {
+    raw = parseYaml(match[1]!);
+  } catch {
+    raw = undefined;
+  }
+  const front = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return { front, body: content.slice(match[0].length).trim() };
+}
+
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 const LABELS: Readonly<Record<SkillArtifact, string>> = {
   intent: 'the intent',
@@ -268,6 +307,70 @@ export class SkillService implements SkillSource {
     if (paths.length === 0) return { ok: false, error: `${LABELS[artifact]} has no project skill.` };
     for (const path of paths) await this.files(projectId).remove(path);
     return { ok: true };
+  }
+
+  /** US-120 AC-1: Claude skills of the workspace with a preview. */
+  async importCandidates(projectId: string): Promise<SkillImportCandidate[]> {
+    const files = (await this.deps.claudeSkillFiles?.(projectId)) ?? [];
+    return files
+      .filter((f) => CLAUDE_SKILL.test(f.path))
+      .map((f) => {
+        const { front, body } = splitClaudeSkill(f.content);
+        return {
+          path: f.path,
+          name: text(front.name) ?? CLAUDE_SKILL.exec(f.path)![1]!,
+          description: text(front.description),
+          preview: body,
+        };
+      })
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /**
+   * US-120 AC-2/AC-3: copies Claude skills to `.specforge/skills/<folder>/SKILL.md` with artifact and mode. Artifact
+   * types that already have a project skill are reported as conflicts unless `replace` confirms replacing them.
+   */
+  async import(projectId: string, items: readonly SkillImportItem[], replace: boolean): Promise<SkillImportResult> {
+    const sources = new Map(((await this.deps.claudeSkillFiles?.(projectId)) ?? []).map((f) => [f.path, f.content]));
+    const missing = items.find((i) => !CLAUDE_SKILL.test(i.path) || !sources.has(i.path));
+    if (missing) return { ok: false, error: `Claude skill ${missing.path} not found.`, conflicts: [] };
+    if (new Set(items.map((i) => i.artifact)).size !== items.length)
+      return { ok: false, error: 'Choose one skill per artifact type.', conflicts: [] };
+    const existing = await this.deps.skillFiles(projectId);
+    const ownerOf = (f: { path: string; content: string }) => {
+      const parsed = parseSkill(f.content, f.path);
+      return parsed.ok ? parsed.skill.artifact : intendedArtifact(f.path, f.content);
+    };
+    const targets = items.map((i) => ({ ...i, target: `${PROJECT_SKILLS_FOLDER}/${CLAUDE_SKILL.exec(i.path)![1]}/SKILL.md` }));
+    const replaced = existing.filter(
+      (f) => /\/SKILL\.md$/.test(f.path) && targets.some((t) => t.artifact === ownerOf(f) || t.target === f.path),
+    );
+    const conflicts = [
+      ...new Set(replaced.map((f) => targets.find((t) => t.target === f.path)?.artifact ?? (ownerOf(f) as SkillArtifact))),
+    ];
+    if (replaced.length > 0 && !replace)
+      return { ok: false, error: `${conflicts.map((a) => LABELS[a]).join(', ')} already have a project skill.`, conflicts };
+
+    const contents = targets.map((t) => {
+      const { front, body } = splitClaudeSkill(sources.get(t.path)!);
+      const next: Record<string, unknown> = { ...front };
+      for (const field of DROPPED_FIELDS) delete next[field];
+      Object.assign(next, {
+        name: text(front.name) ?? CLAUDE_SKILL.exec(t.path)![1],
+        description: text(front.description) ?? `Imported from ${t.path}.`,
+        artifact: t.artifact,
+        mode: t.mode,
+      });
+      const content = `---\n${stringifyYaml(next)}---\n${body}\n`;
+      return { ...t, content, parsed: parseSkill(content, t.path) };
+    });
+    const invalid = contents.find((c) => !c.parsed.ok);
+    if (invalid && !invalid.parsed.ok) return { ok: false, error: invalid.parsed.error, conflicts: [] };
+
+    const files = this.files(projectId);
+    for (const f of replaced) await files.remove(f.path);
+    for (const c of contents) await files.writeAtomic(c.target, c.content, { expectedHash: null });
+    return { ok: true, imported: contents.map((c) => c.target) };
   }
 
   private files(projectId: string): SkillFiles {

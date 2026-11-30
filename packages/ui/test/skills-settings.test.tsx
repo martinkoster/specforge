@@ -49,7 +49,7 @@ function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
   for (const [a, r] of rows)
     if (r.source === 'project')
       forms.set(a, { path: r.path!, hash: 'h1', content: '---\n…', form: { ...EMPTY_FORM, mode: r.mode ?? 'extend' } });
-  const calls = { customize: vi.fn(), save: vi.fn(), reset: vi.fn() };
+  const calls = { customize: vi.fn(), save: vi.fn(), reset: vi.fn(), import: vi.fn() };
   const handlers = {
     'skills.list': async () => ({ skills: [...rows.values()], issues: [] }),
     'skills.get': async ({ artifact }: { artifact: Row['artifact'] }): Promise<Detail> => {
@@ -88,6 +88,27 @@ function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
       rows.set(artifact, row(artifact));
       forms.delete(artifact);
       return { ok: true as const };
+    },
+    'skills.importCandidates': async () => [
+      {
+        path: '.claude/skills/user-stories/SKILL.md',
+        name: 'user-stories',
+        description: 'How we write stories',
+        preview: 'Use the persona template.',
+      },
+      { path: '.claude/skills/review/SKILL.md', name: 'review', description: null, preview: 'Review rules.' },
+    ],
+    'skills.import': async (input: CommandInput<'skills.import'>) => {
+      calls.import(input);
+      const taken = input.items.filter((i) => rows.get(i.artifact)!.source === 'project').map((i) => i.artifact);
+      if (taken.length > 0 && !input.replace)
+        return { ok: false as const, error: 'User stories already have a project skill.', conflicts: taken };
+      for (const i of input.items)
+        rows.set(
+          i.artifact,
+          row(i.artifact, { source: 'project', mode: i.mode, path: `.specforge/skills/${i.path.split('/')[2]}/SKILL.md` }),
+        );
+      return { ok: true as const, imported: input.items.map((i) => `.specforge/skills/${i.path.split('/')[2]}/SKILL.md`) };
     },
   };
   return { rows, calls, handlers };
@@ -224,5 +245,46 @@ describe('US-119 AC-5: external changes refresh the list', () => {
     server.emit('skills.changed', { projectId: 'other' });
     server.emit('skills.changed', { projectId: 'p1' });
     expect(await within(rowOf('Epics')).findByText('Invalid YAML front-matter.')).toBeInTheDocument();
+  });
+});
+
+describe('US-120: import Claude skills', () => {
+  it('AC-1/AC-2: lists Claude skills with a preview and imports the selected one with artifact type and mode', async () => {
+    const { calls } = await renderSkills();
+    await userEvent.click(screen.getByRole('button', { name: 'Import Claude skills' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import Claude skills' });
+    expect(within(dialog).getByText('Use the persona template.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Review rules.')).toBeInTheDocument();
+    const importButton = within(dialog).getByRole('button', { name: 'Import selected' });
+    expect(importButton).toBeDisabled();
+
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Import user-stories' }));
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Artifact type for user-stories' }), 'stories');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Mode for user-stories' }), 'replace');
+    await userEvent.click(importButton);
+
+    expect(calls.import).toHaveBeenCalledWith({
+      projectId: 'p1',
+      items: [{ path: '.claude/skills/user-stories/SKILL.md', artifact: 'stories', mode: 'replace' }],
+      replace: false,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await within(rowOf('User stories')).findByText('Replaced')).toBeInTheDocument();
+  });
+
+  it('AC-3: an artifact type with a project skill asks before replacing it', async () => {
+    const { calls } = await renderSkills(
+      backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Import Claude skills' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import Claude skills' });
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Import user-stories' }));
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Artifact type for user-stories' }), 'stories');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import selected' }));
+
+    expect(await within(dialog).findByText(/User stories already have a project skill/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Replace and import' }));
+    expect(calls.import).toHaveBeenLastCalledWith(expect.objectContaining({ replace: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

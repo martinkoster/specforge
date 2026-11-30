@@ -4,18 +4,8 @@ import { specLayout } from '@specforge/domain';
 import { BASE_SKILLS, BASE_SKILLS_VERSION } from '@specforge/skills';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  SKILL_ARTIFACTS,
-  SkillService,
-  analyzeGuidance,
-  parseSkill,
-  qualityCriteria,
-  renderSkill,
-  resolveSkills,
-  targetGuidance,
-  type GenerationTarget,
-  type SkillArtifact,
-} from '../src/index.js';
+import { SKILL_ARTIFACTS, SkillService, parseSkill, renderSkill, resolveSkills, type SkillArtifact } from '../src/index.js';
+import { analyzeGuidance, qualityCriteria, targetGuidance } from './legacy-guidance.js';
 
 const layout = specLayout('docs/spec');
 const base = (artifact: SkillArtifact) =>
@@ -39,7 +29,7 @@ describe('US-116 AC-1: base skills cover the built-in conventions', () => {
 
   it('keeps every line of the specification-run guidance', () => {
     const guidance = targetGuidance(layout);
-    for (const target of Object.keys(guidance) as GenerationTarget[]) {
+    for (const target of Object.keys(guidance) as (keyof typeof guidance)[]) {
       const text = renderSkill(base(target).text, layout);
       for (const line of guidance[target]!) expect(text, `${target}: ${line}`).toContain(line);
     }

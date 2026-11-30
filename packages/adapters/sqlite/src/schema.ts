@@ -738,6 +738,20 @@ export const MIGRATIONS: readonly Migration[] = [
     );
     create index decision_item_state on decision_item (project_id, state);`,
   },
+  {
+    version: 35,
+    name: 'run_skill',
+    // Skills a run used (US-117, FR-128, ADR-027): source, mode and content hash per artifact type.
+    sql: `create table run_skill (
+      run_id text not null references run(id) on delete cascade,
+      artifact text not null,
+      source text not null check (source in ('base', 'project')),
+      mode text check (mode in ('extend', 'replace')),
+      content_hash text not null,
+      base_version text not null,
+      primary key (run_id, artifact)
+    );`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

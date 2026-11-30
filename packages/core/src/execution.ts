@@ -7,9 +7,11 @@ import type { ChangedFileStat, ExecutionSpaces, LaunchRequest, PreparedSpace, Ru
 import {
   DEFAULT_CONTEXT_BUDGET,
   INSTRUCTIONS_PATH,
+  PROJECT_SKILLS_FOLDER,
   assembleContext,
   editFrontMatter,
   extractElementSection,
+  type SkillSource,
   type StoryInfo,
 } from '@specforge/application';
 import type { ExecutionSpaceManager } from '@specforge/git';
@@ -160,6 +162,8 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     private readonly workspace: (projectId: string) => Promise<ProjectWorkspace>,
     private readonly index: IndexRepository,
     private readonly store: ExecutionStore,
+    /** Effective skills (US-117); the base implementation skill when absent. */
+    private readonly skills?: SkillSource,
     private readonly budget = DEFAULT_CONTEXT_BUDGET,
   ) {}
 
@@ -213,8 +217,10 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     const correction = request.startKind === 'correct' ? this.store.correction(projectId, storyId) : undefined;
     const previousSummary = correction?.fresh ? this.store.latestSummary(projectId, storyId) : null;
 
+    const skill = await this.skills?.resolve(projectId, 'implementation');
     const assembled = assembleContext({
       ...(ws.specRoot ? { specRoot: ws.specRoot } : {}),
+      ...(skill ? { skill } : {}),
       story: { id: storyId, title: stories.get(storyId)?.title ?? storyId, content: storyPath ? await read(storyPath) : '' },
       startKind: request.startKind,
       ...(correction ? { feedback: correction.feedback } : {}),
@@ -234,8 +240,20 @@ export class ContextPromptBuilder implements RunPromptBuilder {
       budget: this.budget,
     });
     this.store.setContextDigest(request.runId, [assembled.prompt, '', '--- System prompt appendix ---', assembled.systemAppend].join('\n'));
+    this.store.saveRunSkills(request.runId, assembled.skills);
     return { prompt: assembled.prompt, systemAppend: assembled.systemAppend };
   }
+}
+
+/** The files below `.specforge/skills/` of a workspace (US-117, ADR-027). */
+export async function projectSkillFiles(files: WorkspaceFiles): Promise<{ path: string; content: string }[]> {
+  const out: { path: string; content: string }[] = [];
+  for (const path of await files.list()) {
+    if (!path.startsWith(`${PROJECT_SKILLS_FOLDER}/`)) continue;
+    const file = await files.read(path);
+    if (file) out.push({ path, content: file.content });
+  }
+  return out;
 }
 
 /** Text of a `## <name>` section. */

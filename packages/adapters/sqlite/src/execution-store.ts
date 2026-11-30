@@ -17,6 +17,7 @@ import type {
   RunEventRecord,
   RunRecord,
   RunResult,
+  RunSkillUse,
   RunStatus,
   SchedulerStore,
   StoredQueueEntry,
@@ -771,6 +772,36 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   /** The assembled context of a run (FR-037). */
   setContextDigest(runId: string, context: string): void {
     this.sqlite.prepare('update run set context_digest = ? where id = ?').run(context, runId);
+  }
+
+  /** The skills a run used (`run_skill`, US-117, FR-128); replaces earlier rows of the run. */
+  saveRunSkills(runId: string, uses: readonly RunSkillUse[]): void {
+    const insert = this.sqlite.prepare(
+      'insert into run_skill (run_id, artifact, source, mode, content_hash, base_version) values (?, ?, ?, ?, ?, ?)',
+    );
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare('delete from run_skill where run_id = ?').run(runId);
+      for (const u of uses) insert.run(runId, u.artifact, u.source, u.mode, u.contentHash, u.baseVersion);
+    })();
+  }
+
+  runSkills(runId: string): RunSkillUse[] {
+    const rows = this.sqlite
+      .prepare('select artifact, source, mode, content_hash, base_version from run_skill where run_id = ? order by artifact')
+      .all(runId) as {
+      artifact: RunSkillUse['artifact'];
+      source: RunSkillUse['source'];
+      mode: RunSkillUse['mode'];
+      content_hash: string;
+      base_version: string;
+    }[];
+    return rows.map((r) => ({
+      artifact: r.artifact,
+      source: r.source,
+      mode: r.mode,
+      contentHash: r.content_hash,
+      baseVersion: r.base_version,
+    }));
   }
 
   contextDigest(runId: string): string | null {

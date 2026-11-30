@@ -5,11 +5,16 @@ import { EventBatcher, RunTimers, agentConfig, type RunConfig, type RunEventReco
 import type { PermissionRunContext } from '../permissions/permission-broker.js';
 import type { AgentAdapter, AgentEvent, PermissionAnswer, PermissionAsk, RunKind } from '../ports/agent-adapter.js';
 import { createRedactor } from '../secrets/redactor.js';
+import type { RunSkillUse } from '../skills/skills.js';
 
 export interface AgentRunStore {
   markStarted(runId: string, at: string): void;
   setSessionId(runId: string, sessionId: string): void;
   appendEvents(runId: string, events: RunEventRecord[]): void;
+  /** The assembled prompt of the run (FR-037). */
+  setContextDigest?(runId: string, context: string): void;
+  /** The skills the run used (`run_skill`, FR-128). */
+  saveRunSkills?(runId: string, uses: readonly RunSkillUse[]): void;
 }
 
 export interface AgentRunDeps {
@@ -36,6 +41,8 @@ export interface AgentRunSpec {
   readOnly?: boolean;
   /** Continue this agent session (multi-turn clarification). */
   resumeSessionId?: string;
+  /** Skills the prompt was built from (US-117); recorded with the context digest. */
+  skills?: readonly RunSkillUse[];
 }
 
 export type AgentRunOutcome =
@@ -71,6 +78,10 @@ export function runAgent(adapter: AgentAdapter, deps: AgentRunDeps, spec: AgentR
       ...(spec.readOnly ? { readOnly: true } : {}),
     };
     let seq = 0;
+    if (spec.skills) {
+      deps.store.setContextDigest?.(runId, spec.prompt);
+      deps.store.saveRunSkills?.(runId, spec.skills);
+    }
     deps.store.markStarted(runId, deps.now());
     timers.start();
     const handle = adapter.start(

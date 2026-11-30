@@ -572,3 +572,30 @@ describe('US-098 AC-1/AC-2: chat baselines and changes (chat_message.baseline_re
     expect(changes.recent('p1', 10).map((c) => c.id)).toEqual(['c1', 'c2']);
   });
 });
+
+describe('US-117 AC-3: run_skill rows', () => {
+  it('stores and returns the skills a run used', async () => {
+    const { store } = await setup();
+    const runId = store.createRun('p1', {
+      storyId: null,
+      kind: 'generate',
+      startKind: null,
+      trigger: 'SpecGeneration spec/04_user_stories',
+    });
+    expect(store.runSkills(runId)).toEqual([]);
+    const uses = [
+      {
+        artifact: 'stories' as const,
+        source: 'project' as const,
+        mode: 'extend' as const,
+        contentHash: 'a'.repeat(64),
+        baseVersion: 'abc123',
+      },
+      { artifact: 'implementation' as const, source: 'base' as const, mode: null, contentHash: 'b'.repeat(64), baseVersion: 'abc123' },
+    ];
+    store.saveRunSkills(runId, uses);
+    expect(store.runSkills(runId)).toEqual([uses[1], uses[0]]);
+    store.saveRunSkills(runId, [uses[0]!]);
+    expect(store.runSkills(runId)).toEqual([uses[0]]);
+  });
+});

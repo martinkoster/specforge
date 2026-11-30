@@ -9,6 +9,21 @@ export interface SkillServiceDeps {
   skillFiles(projectId: string): Promise<readonly { path: string; content: string }[]>;
 }
 
+/** Effective skill per artifact type (SkillService or a test double). */
+export interface SkillSource {
+  resolve(projectId: string, artifact: SkillArtifact): Promise<EffectiveSkill>;
+}
+
+/** The base skills only (projects without skill wiring, tests). */
+export const BASE_SKILL_SOURCE: SkillSource = {
+  resolve: async (_projectId, artifact) => baseSkill(artifact),
+};
+
+/** The base skill of an artifact type. */
+export function baseSkill(artifact: SkillArtifact): EffectiveSkill {
+  return resolveSkills({ base: BASE_SKILLS, baseVersion: BASE_SKILLS_VERSION, projectFiles: [] }).skills[artifact];
+}
+
 export interface SkillSummary {
   artifact: SkillArtifact;
   source: 'base' | 'project';
@@ -17,7 +32,7 @@ export interface SkillSummary {
   contentHash: string;
 }
 
-export class SkillService {
+export class SkillService implements SkillSource {
   constructor(private readonly deps: SkillServiceDeps) {}
 
   async all(projectId: string): Promise<{ skills: Record<SkillArtifact, EffectiveSkill>; issues: SkillIssue[] }> {

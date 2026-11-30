@@ -1,15 +1,15 @@
 # Product Backlog
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-11-30_
 
 ## Summary
 
 | Status | Count |
 |--------|-------|
-| ready for development | 22 |
+| ready for development | 21 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 114 |
+| done | 115 |
 | **Total** | **137** |
 
 ## Stories
@@ -132,7 +132,7 @@ _Last updated: 2026-11-29_
 | US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | done |
 | US-115 | Projects area with project overview | Projects & workspace | S | done |
 | US-116 | Base skills and skill resolver | Artifact skills (Release 3) | M | done |
-| US-117 | Runs use the effective skill and record it | Artifact skills (Release 3) | M | ready for development |
+| US-117 | Runs use the effective skill and record it | Artifact skills (Release 3) | M | done |
 | US-118 | Validate skill-declared sections and fields | Artifact skills (Release 3) | S | ready for development |
 | US-119 | Manage skills in the settings | Artifact skills (Release 3) | M | ready for development |
 | US-120 | Import Claude skills | Artifact skills (Release 3) | S | ready for development |

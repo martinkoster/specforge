@@ -42,6 +42,8 @@ import {
   INTENT_TEMPLATE,
   type ClarificationRecord,
   QualityService,
+  SkillService,
+  INSTRUCTIONS_PATH,
   MergeDetector,
   type GenerationTarget,
   ArtifactAccessError,
@@ -110,7 +112,7 @@ import { createRuntimeHandlers } from './handlers/runtime-handlers.js';
 import { createSystemHandlers } from './handlers/system-handlers.js';
 import { ProjectContexts } from './project-context.js';
 import { ReviewFiles } from './review.js';
-import { ContextPromptBuilder, CoreExecutionSpaces, snapshotRoot, type ProjectWorkspace } from './execution.js';
+import { ContextPromptBuilder, CoreExecutionSpaces, projectSkillFiles, snapshotRoot, type ProjectWorkspace } from './execution.js';
 import { pruneLogs } from './log-retention.js';
 import { createScheduler, notifyScheduler } from './scheduling.js';
 
@@ -205,6 +207,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     if (!path) throw new IpcError('NOT_FOUND', `Unknown project ${projectId}.`);
     return new WorkspaceFiles(path, { artifactRoots: [specRootOf(projectId), '.specforge'] });
   };
+  // US-117: effective skills from the bundled base skills and `.specforge/skills/**/SKILL.md` (ADR-027); project instructions (FR-050).
+  const skills = new SkillService({ skillFiles: (projectId) => projectSkillFiles(workspaceFiles(projectId)) });
+  const projectInstructions = async (projectId: string) =>
+    ((await workspaceFiles(projectId).read(INSTRUCTIONS_PATH))?.content ?? '').trim() || null;
   const reindexIn = async (projectId: string, path: string) => {
     const current = contexts.current;
     const result =
@@ -752,7 +758,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       spaces: spaceManager,
       snapshots: (projectId) => new SnapshotStore(snapshotRoot(options.appDataDir, projectId)),
     }),
-    prompts: new ContextPromptBuilder(workspaceOf, index, execution),
+    prompts: new ContextPromptBuilder(workspaceOf, index, execution, skills),
     adapter: agentAdapter,
     env: runEnv,
     config: runConfig,
@@ -869,6 +875,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
     },
     now: () => new Date().toISOString(),
+    skills,
+    instructions: projectInstructions,
   });
 
   // US-083: AI review and clarification of wizard drafts (read-only feature_review runs).
@@ -915,6 +923,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // US-029: AI quality checks (read-only runs) and their findings.
   const quality = new QualityService({
+    skills,
+    instructions: projectInstructions,
     store: execution,
     adapter: agentAdapter,
     workspace: (projectId) => ({

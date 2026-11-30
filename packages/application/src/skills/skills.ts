@@ -204,3 +204,15 @@ export function resolveSkills(input: ResolveSkillsInput): ResolvedSkills {
   issues.sort((a, b) => a.path.localeCompare(b.path));
   return { skills, issues };
 }
+
+/** Artifact type of a specification path: the deepest phase folder containing it (epics lie below stories). */
+export function skillArtifactOf(path: string, layout: SpecLayout): SkillArtifact | undefined {
+  let best: { artifact: SkillArtifact; length: number } | undefined;
+  for (const [name, folder] of Object.entries(layout.folders)) {
+    if (!(SKILL_ARTIFACTS as readonly string[]).includes(name)) continue;
+    if ((path === folder || path.startsWith(`${folder}/`)) && folder.length > (best?.length ?? -1)) {
+      best = { artifact: name as SkillArtifact, length: folder.length };
+    }
+  }
+  return best?.artifact;
+}

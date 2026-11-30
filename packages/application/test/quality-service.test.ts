@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   QualityService,
   parseFindings,
-  qualityCriteria,
   type AgentAdapter,
   type AgentOutcome,
   type PermissionRunContext,
@@ -121,16 +120,20 @@ describe('US-029 AC-1: quality check runs with phase-specific criteria', () => {
     expect(asked[0]).toMatchObject({ runKind: 'quality_check', readOnly: true });
   });
 
-  it('has criteria for intent, requirements, design and stories', () => {
-    expect(qualityCriteria('spec/01_intent/intent.md')).toContain('Open questions and assumptions are explicit');
-    expect(qualityCriteria('spec/03_design/design.md')).toContain('Decisions are recorded as ADRs with alternatives');
-    expect(qualityCriteria('spec/04_user_stories/US-001.md')).toContain('Stories satisfy INVEST');
-    expect(qualityCriteria('spec/04_user_stories/epics/EP-001.md')).toContain('Stories satisfy INVEST');
-    expect(qualityCriteria('spec/99/x.md')).toEqual([
+  it('has criteria for intent, requirements, design, stories and common criteria (quality_check skill, US-117)', async () => {
+    const { service, adapter } = setup();
+    await service.check('p1', 'spec/04_user_stories/epics/EP-001.md');
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(1));
+    const prompt = adapter.requests[0]!.prompt;
+    for (const criterion of [
+      'Open questions and assumptions are explicit',
+      'Decisions are recorded as ADRs with alternatives',
+      'Stories satisfy INVEST',
       'Clarity and unambiguous wording',
       'Consistency with upstream artifacts and with itself',
       'Completeness',
-    ]);
+    ])
+      expect(prompt).toContain(criterion);
   });
 
   it('refuses without the AI capability or an adapter', async () => {
@@ -241,19 +244,21 @@ describe('US-029 AC-3/AC-4: apply fix, dismiss, open count', () => {
 });
 
 describe('US-078: quality criteria for any specification root', () => {
-  it('finds the phase folder below a nested root', () => {
-    expect(qualityCriteria('docs/spec/02_requirements/fr.md')).toContain('Priority (MoSCoW) and release are set');
-    expect(qualityCriteria('docs/spec/04_user_stories/US-001.md')).toContain('Stories satisfy INVEST');
+  it('reviews artifacts below a nested root with the phase criteria', async () => {
+    const { service, adapter } = setup();
+    await service.check('p1', 'docs/spec/02_requirements/fr.md');
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(1));
+    expect(adapter.requests[0]!.prompt).toContain('Review docs/spec/02_requirements/fr.md');
+    expect(adapter.requests[0]!.prompt).toContain('Priority (MoSCoW) and release are set');
   });
 });
 
 describe('US-113 AC-3: quality criteria for test concepts', () => {
-  it('test concepts are checked for traceability and verifiable expected outcomes', () => {
-    expect(qualityCriteria('spec/05_test_concepts/login.md')).toEqual(
-      expect.arrayContaining([
-        'Every scenario references at least one requirement or story',
-        'Every scenario has a verifiable expected outcome',
-      ]),
-    );
+  it('test concepts are checked for traceability and verifiable expected outcomes', async () => {
+    const { service, adapter } = setup();
+    await service.check('p1', 'spec/05_test_concepts/login.md');
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(1));
+    expect(adapter.requests[0]!.prompt).toContain('Every scenario references at least one requirement or story');
+    expect(adapter.requests[0]!.prompt).toContain('Every scenario has a verifiable expected outcome');
   });
 });

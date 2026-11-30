@@ -233,7 +233,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | ID | Title | Size | Status |
 |----|-------|------|--------|
 | [US-116](US-116-base-skills-and-resolver.md) | Base skills and skill resolver | M | done |
-| [US-117](US-117-runs-use-effective-skill.md) | Runs use the effective skill and record it | M | ready for development |
+| [US-117](US-117-runs-use-effective-skill.md) | Runs use the effective skill and record it | M | done |
 | [US-118](US-118-skill-declared-artifact-checks.md) | Validate skill-declared sections and fields | S | ready for development |
 | [US-119](US-119-skills-settings.md) | Manage skills in the settings | M | ready for development |
 | [US-120](US-120-import-claude-skills.md) | Import Claude skills | S | ready for development |
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 114 |
+| done | 115 |
 | in progress | 0 |
-| ready for development | 22 |
+| ready for development | 21 |
 
 ## Requirement coverage (Release 1)
 

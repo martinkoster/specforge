@@ -6,6 +6,9 @@ import type { RunStatus, NewRun } from '../scheduling/ports.js';
 import type { AgentAdapter } from '../ports/agent-adapter.js';
 import { runAgent, type AgentRunDeps, type AgentRunStore } from './agent-run.js';
 import type { RefineRequest, StartResult } from './spec-run-service.js';
+import { BASE_SKILL_SOURCE, type SkillSource } from '../skills/skill-service.js';
+import { renderSkill } from '../skills/skills.js';
+import { specLayout } from '@specforge/domain';
 
 export type FindingSeverity = 'critical' | 'major' | 'minor' | 'info';
 export type FindingState = 'open' | 'applied' | 'dismissed';
@@ -40,12 +43,16 @@ export interface QualityStore extends AgentRunStore {
 export interface QualityDeps extends Omit<AgentRunDeps, 'store'> {
   store: QualityStore;
   adapter: AgentAdapter | undefined;
-  workspace(projectId: string): { root: string; nonGit: boolean };
+  workspace(projectId: string): { root: string; nonGit: boolean; specRoot?: string };
   refine(request: RefineRequest): Promise<StartResult>;
   aiDisabledReason?(): string | null;
   newId(): string;
   /** The check ended (findings stored or the run failed). */
   onChecked?(projectId: string, artifactPath: string, runId: string): void;
+  /** Effective skills (US-117); the base skills when absent. */
+  skills?: SkillSource;
+  /** Project instructions (FR-050). */
+  instructions?(projectId: string): Promise<string | null>;
 }
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = { critical: 0, major: 1, minor: 2, info: 3 };
@@ -61,43 +68,6 @@ const ResultSchema = z.object({
     }),
   ),
 });
-
-/** Phase-specific review criteria (FR-082). */
-export function qualityCriteria(artifactPath: string): string[] {
-  // The phase folder (`01_intent`, `02_requirements`, …) below the specification root, whatever the root is (US-078).
-  const folder = artifactPath.split('/').find((segment) => /^\d\d_/.test(segment)) ?? '';
-  const common = ['Clarity and unambiguous wording', 'Consistency with upstream artifacts and with itself', 'Completeness'];
-  const specific: Record<string, string[]> = {
-    '01_intent': [
-      'Problem, goals and scope are stated',
-      'Stakeholders and success criteria are named',
-      'Open questions and assumptions are explicit',
-    ],
-    '02_requirements': [
-      'Each requirement is testable with an acceptance criterion',
-      'Priority (MoSCoW) and release are set',
-      'Every requirement traces to the intent',
-      'No duplicates or contradictions',
-    ],
-    '03_design': [
-      'Every requirement is addressed by a design element',
-      'Decisions are recorded as ADRs with alternatives',
-      'Domain and data model are aligned',
-    ],
-    '05_test_concepts': [
-      'Every scenario references at least one requirement or story',
-      'Every scenario has a verifiable expected outcome',
-      'Must-have requirements and their stories are covered by scenarios',
-    ],
-    '04_user_stories': [
-      'Stories satisfy INVEST',
-      'Acceptance criteria are verifiable',
-      'Dependencies are explicit and acyclic',
-      'Every story traces to requirements',
-    ],
-  };
-  return [...(specific[folder] ?? []), ...common];
-}
 
 /** Findings in the last fenced specforge-result block, sorted by severity; null if missing or invalid. */
 export function parseFindings(resultText: string): z.infer<typeof ResultSchema>['findings'] | null {
@@ -124,6 +94,9 @@ export class QualityService {
     const adapter = deps.adapter;
     if (!adapter) return { ok: false, reason: 'No agent adapter is available to run quality checks yet.' };
     const space = deps.workspace(projectId);
+    // US-117: the review criteria come from the effective quality_check skill (FR-082, ADR-027).
+    const skill = await (deps.skills ?? BASE_SKILL_SOURCE).resolve(projectId, 'quality_check');
+    const instructions = ((await deps.instructions?.(projectId)) ?? '').trim();
     const runId = deps.store.createRun(projectId, {
       storyId: null,
       kind: 'quality_check',
@@ -134,8 +107,8 @@ export class QualityService {
     const prompt = [
       `Review ${artifactPath} for quality. Do not change any file.`,
       '',
-      'Criteria:',
-      ...qualityCriteria(artifactPath).map((c) => `- ${c}`),
+      renderSkill(skill.text, specLayout(space.specRoot)),
+      ...(instructions ? ['', '## Project instructions & conventions', instructions] : []),
       '',
       'Report every finding in a final fenced block:',
       '```specforge-result',
@@ -150,6 +123,7 @@ export class QualityService {
       nonGit: space.nonGit,
       prompt,
       readOnly: true,
+      skills: [skill.uses],
     });
     const done = run.done
       .then((outcome) => {

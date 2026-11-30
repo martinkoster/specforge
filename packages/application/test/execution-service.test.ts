@@ -618,3 +618,39 @@ describe('US-055 AC-2: resume continues the agent session of the stopped run', (
     await b;
   });
 });
+
+describe('US-122 AC-2/AC-3: DoD reports are stored with the result', () => {
+  const dod = [
+    { id: 'tests', text: 'Tests pass.' },
+    { id: 'docs', text: 'README updated.' },
+  ];
+  const prompts = { build: async () => ({ prompt: 'Implement US-001.', systemAppend: 'DoD…', dod }) };
+
+  it('stores one report per item, not_reported for missing ones, and logs ignored unknown ids', async () => {
+    const s = setup({ prompts });
+    const done = s.service.launch(request);
+    await tick();
+    s.adapter.complete(
+      'Done.\n```specforge-result\n{"outcome":"success","summary":"Done.","dod":[{"id":"tests","status":"met","note":"12 passed"},{"id":"lint","status":"met"}]}\n```\n',
+    );
+    await done;
+    expect(s.results[0]).toMatchObject({
+      dodItems: [
+        { itemId: 'tests', status: 'met', note: '12 passed' },
+        { itemId: 'docs', status: 'not_reported', note: null },
+      ],
+    });
+    expect(s.events.some((e) => JSON.stringify(e.payload).includes('Ignored the definition-of-done report for unknown item lint'))).toBe(
+      true,
+    );
+  });
+
+  it('a run without a structured result reports every item as not reported', async () => {
+    const s = setup({ prompts });
+    const done = s.service.launch(request);
+    await tick();
+    s.adapter.complete('No block.');
+    await done;
+    expect(s.results[0]).toMatchObject({ dodItems: [{ status: 'not_reported' }, { status: 'not_reported' }] });
+  });
+});

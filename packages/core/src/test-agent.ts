@@ -2,10 +2,9 @@
 // Scripted agent for end-to-end tests (US-063, NFR-016): only used in test mode with SPECFORGE_MOCK_AGENT=1. It
 // produces plausible specification artifacts and code through the normal tool/permission path, so the e2e suite
 // exercises SpecForge exactly like a real agent would (runs, permission prompts, reviews).
-import { MockAdapter, type MockStep } from '@specforge/agent-mock';
+import { MockAdapter, dodItemIds, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
 import type { RunRequest } from '@specforge/application';
 
-const RESULT = (summary: string) => `Done.\n\`\`\`specforge-result\n${JSON.stringify({ outcome: 'success', summary })}\n\`\`\`\n`;
 const write = (file_path: string, content: string): MockStep => ({ type: 'tool', toolName: 'Write', input: { file_path, content } });
 
 const REQUIREMENTS = [
@@ -357,7 +356,10 @@ export function testAgentScript(request: RunRequest): MockStep[] {
         steps.push({ type: 'delay', ms: 80 });
       }
     }
-    return [...steps, { type: 'result', text: RESULT(`${id} implemented.`) }];
+    // US-122 AC-4: every definition-of-done item is reported; a title with "unmet" reports the first one as not met.
+    const first = dodItemIds(request)[0];
+    const dod = dodReport(request, /\bunmet\b/i.test(title) && first ? { [first]: 'not_met' } : {});
+    return [...steps, { type: 'result', text: structuredResult({ outcome: 'success', summary: `${id} implemented.`, dod }) }];
   }
   return [{ type: 'result', text: 'PONG' }];
 }

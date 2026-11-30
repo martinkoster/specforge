@@ -5,8 +5,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
-import { MockAdapter, type MockStep } from '@specforge/agent-mock';
+import { MockAdapter, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
 import { connectClient, serveContract, type PortLike } from '@specforge/ipc-contract';
+import type { RunRequest } from '@specforge/application';
 import { ExecutionStore, openDatabase } from '@specforge/sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../src/index.js';
@@ -36,7 +37,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined>, timeoutMs = 60_000):
 const RESULT = 'Done.\n```specforge-result\n{"outcome":"success","summary":"done"}\n```\n';
 const ALLOW_ALL = 'Allow all tools without asking. Use conventional commits.';
 
-async function boot(script: (prompt: string) => MockStep[]) {
+async function boot(script: (prompt: string, request: RunRequest) => MockStep[]) {
   const appDataDir = mkdtempSync(join(tmpdir(), 'sf-skill-app-'));
   const core = await createCore({
     appDataDir,
@@ -45,7 +46,7 @@ async function boot(script: (prompt: string) => MockStep[]) {
     testMode: false,
     exit: () => undefined,
     watch: false,
-    agentAdapter: new MockAdapter({ script: (request) => script(request.prompt) }),
+    agentAdapter: new MockAdapter({ script: (request) => script(request.prompt, request) }),
   });
   open.push(core);
   const { port1, port2 } = new MessageChannel();
@@ -142,5 +143,43 @@ describe('US-117 over IPC', () => {
     expect(context).toContain('Write one file per story: spec/04_user_stories/US-001-<slug>.md');
     expect(context.indexOf('Every story names its persona.')).toBeGreaterThan(context.indexOf('Write one file per story'));
     expect(db().runSkills(runId)).toEqual([expect.objectContaining({ artifact: 'stories', source: 'project', mode: 'extend' })]);
+  });
+
+  it('US-122: an implementation run gets the DoD of the effective skill and stores one report per item', async () => {
+    const { client, project } = await boot((prompt, request) =>
+      /user story US-001/.test(prompt)
+        ? [
+            {
+              type: 'result',
+              text: structuredResult({ outcome: 'success', summary: 'Done.', dod: dodReport(request).filter((d) => d.id !== 'docs') }),
+            },
+          ]
+        : [],
+    );
+    mkdirSync(join(project.path, '.specforge', 'skills', 'impl'), { recursive: true });
+    writeFileSync(
+      join(project.path, '.specforge', 'skills', 'impl', 'SKILL.md'),
+      '---\nname: impl\ndescription: Our DoD\nartifact: implementation\ndod:\n  - { id: docs, text: README updated }\n---\nKeep the README current.\n',
+    );
+    writeFileSync(
+      join(project.path, 'spec', '04_user_stories', 'US-001.md'),
+      '---\nkind: story\nid: US-001\ntitle: Story US-001\napproval: approved\nstatus: ready\n---\n## Acceptance Criteria\n- [ ] AC-1: Works.\n',
+    );
+    await client.command('projects.openById', { projectId: project.id });
+    await client.command('board.move', { projectId: project.id, storyId: 'US-001', to: 'in_progress', beforeStoryId: null });
+    const run = await waitFor(async () =>
+      (await client.query('runs.list', { projectId: project.id })).find(
+        (r) => r.storyId === 'US-001' && ['completed', 'completed_no_result', 'failed'].includes(r.status),
+      ),
+    );
+    const { context } = await client.query('runs.context', { runId: run.id });
+    expect(context).toContain('## Definition of done');
+    expect(context).toContain('- docs: README updated');
+    const result = await client.query('runs.result', { runId: run.id });
+    expect(result?.dodItems).toEqual([
+      { itemId: 'acceptance', status: 'met', note: 'Done by the scripted agent.' },
+      { itemId: 'tests', status: 'met', note: 'Done by the scripted agent.' },
+      { itemId: 'docs', status: 'not_reported', note: null },
+    ]);
   });
 });

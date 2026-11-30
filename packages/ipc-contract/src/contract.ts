@@ -1375,6 +1375,16 @@ export const CONTRACT = {
           computedFiles: z.array(
             z.object({ path: z.string(), change: z.enum(['A', 'M', 'D']), additions: z.number(), deletions: z.number() }),
           ),
+          /** Definition-of-done item reports (US-122); empty for runs without a DoD. */
+          dodItems: z
+            .array(
+              z.object({
+                itemId: z.string(),
+                status: z.enum(['met', 'not_met', 'not_applicable', 'not_reported']),
+                note: z.string().nullable(),
+              }),
+            )
+            .default([]),
         })
         .nullable(),
     },

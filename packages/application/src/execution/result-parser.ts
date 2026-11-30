@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // ResultParser (US-051, ADR-008, FR-036): extracts the fenced `specforge-result` JSON from the agent's final message
 // and validates it; a missing or invalid block means "result unavailable" — the computed changes stay authoritative.
+// Release 3: per-item definition-of-done reports (US-122, FR-129, ADR-028).
 import { z } from 'zod';
+import type { DodItem } from '../skills/skills.js';
+
+export const DOD_STATUSES = ['met', 'not_met', 'not_applicable'] as const;
 
 const RunResultSchema = z.object({
   outcome: z.enum(['success', 'partial', 'failed']),
@@ -13,9 +17,18 @@ const RunResultSchema = z.object({
   changedFiles: z.array(z.string()).default([]),
   openIssues: z.array(z.string()).default([]),
   recommendations: z.array(z.object({ type: z.string(), text: z.string() })).default([]),
+  /** Status of every definition-of-done item (US-122); optional for runs without a DoD. */
+  dod: z.array(z.object({ id: z.string().min(1), status: z.enum(DOD_STATUSES), note: z.string().optional() })).optional(),
 });
 
 export type RunResult = z.infer<typeof RunResultSchema>;
+/** Stored report of one DoD item (`run_result.dod_items`); `not_reported` when the agent omitted it. */
+export interface DodItemReport {
+  itemId: string;
+  status: (typeof DOD_STATUSES)[number] | 'not_reported';
+  note: string | null;
+}
+
 export type ParsedResult = { available: true; result: RunResult } | { available: false; reason: string };
 
 /** Appended to the system prompt of implementation runs. */
@@ -26,6 +39,22 @@ export const RESULT_INSTRUCTION = [
   ' "coverage": <percent, optional>, "changedFiles": ["<path>"], "openIssues": ["<issue>"], "recommendations": [{"type": "<kind>", "text": "<text>"}]}',
   '```',
 ].join('\n');
+
+/** The result's `dod` entry, inserted into RESULT_INSTRUCTION when the skill has a definition of done (US-122). */
+export const DOD_RESULT_FIELD = '"dod": [{"id": "<item id>", "status": "met" | "not_met" | "not_applicable", "note": "<short note>"}]';
+
+/** US-122 AC-3: one report per DoD item in skill order; missing ones are `not_reported`, unknown ids are returned. */
+export function dodReports(items: readonly DodItem[], reported: RunResult['dod']): { reports: DodItemReport[]; unknown: string[] } {
+  const byId = new Map((reported ?? []).map((r) => [r.id, r]));
+  const known = new Set(items.map((i) => i.id));
+  return {
+    reports: items.map((item) => {
+      const r = byId.get(item.id);
+      return { itemId: item.id, status: r?.status ?? 'not_reported', note: r?.note?.trim() || null };
+    }),
+    unknown: [...byId.keys()].filter((id) => !known.has(id)),
+  };
+}
 
 const BLOCK = /```specforge-result[^\n]*\n([\s\S]*?)```/g;
 

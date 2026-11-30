@@ -237,6 +237,7 @@ describe('US-051: run results, touched files and recommendations', () => {
       },
       unavailableReason: null,
       computedFiles: [{ path: 'src/a.ts', change: 'A', additions: 4, deletions: 0 }],
+      dodItems: [],
     });
     expect(store.touchedFiles('p1', 'US-001')).toEqual(['src/a.ts', 'src/b.ts']);
     expect(store.openRecommendations('p1')).toEqual([{ id: expect.any(String), storyId: 'US-001', runId, text: 'Add rate limiting' }]);
@@ -246,7 +247,7 @@ describe('US-051: run results, touched files and recommendations', () => {
     const { store } = await setup();
     const runId = store.createRun('p1', { storyId: 'US-001', kind: 'implement', startKind: 'implement', trigger: 't' });
     store.saveResult(runId, { result: null, unavailableReason: 'No block.', computedFiles: [], rawResult: null });
-    expect(store.runResult(runId)).toEqual({ result: null, unavailableReason: 'No block.', computedFiles: [] });
+    expect(store.runResult(runId)).toEqual({ result: null, unavailableReason: 'No block.', computedFiles: [], dodItems: [] });
     expect(store.runResult('nope')).toBeUndefined();
   });
 });
@@ -597,5 +598,31 @@ describe('US-117 AC-3: run_skill rows', () => {
     expect(store.runSkills(runId)).toEqual([uses[1], uses[0]]);
     store.saveRunSkills(runId, [uses[0]!]);
     expect(store.runSkills(runId)).toEqual([uses[0]]);
+  });
+});
+
+describe('US-122 AC-2: run_result.dod_items', () => {
+  it('stores the DoD item reports with the result; results without a DoD have none', async () => {
+    const { store } = await setup();
+    const runId = store.createRun('p1', {
+      storyId: 'US-001',
+      kind: 'implement',
+      startKind: 'implement',
+      trigger: 'StoryAuthorised US-001',
+    });
+    const dodItems = [
+      { itemId: 'tests', status: 'met' as const, note: '12 passed' },
+      { itemId: 'docs', status: 'not_reported' as const, note: null },
+    ];
+    store.saveResult(runId, {
+      result: { outcome: 'success', summary: 'S', changedFiles: [], openIssues: [], recommendations: [] },
+      unavailableReason: null,
+      computedFiles: [],
+      rawResult: null,
+      dodItems,
+    });
+    expect(store.runResult(runId)?.dodItems).toEqual(dodItems);
+    store.saveResult(runId, { result: null, unavailableReason: 'No block.', computedFiles: [], rawResult: null });
+    expect(store.runResult(runId)?.dodItems).toEqual([]);
   });
 });

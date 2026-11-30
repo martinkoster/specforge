@@ -46,6 +46,22 @@ describe('US-063: scripted agent for the end-to-end suite', () => {
     expect(testAgentScript(request('implement', 'Implement user story US-009: Endless hang.')).at(-1)).toEqual({ type: 'hang' });
   });
 
+  it('US-122 AC-4: reports every definition-of-done item; an "unmet" story reports the first one as not met', () => {
+    const withDod = (prompt: string): RunRequest => ({
+      ...request('implement', prompt),
+      systemAppend: '## Definition of done\nReport every item.\n- acceptance: Criteria met\n- tests: Tests pass\n',
+    });
+    const dodOf = (steps: ReturnType<typeof testAgentScript>) => {
+      const last = steps.at(-1) as { type: 'result'; text: string };
+      return (JSON.parse(/```specforge-result\n(.*)\n```/.exec(last.text)![1]!) as { dod: { id: string; status: string }[] }).dod;
+    };
+    expect(dodOf(testAgentScript(withDod('Implement user story US-001: Log in.'))).map((d) => d.status)).toEqual(['met', 'met']);
+    expect(dodOf(testAgentScript(withDod('Implement user story US-002: Unmet goals.')))).toMatchObject([
+      { id: 'acceptance', status: 'not_met' },
+      { status: 'met' },
+    ]);
+  });
+
   it('answers clarifications, quality checks and chat read-only', () => {
     expect(testAgentScript(request('clarify', 'x')).at(-1)).toMatchObject({ type: 'result', text: expect.stringContaining('"done":true') });
     expect(testAgentScript(request('quality_check', 'x')).at(-1)).toMatchObject({ text: expect.stringContaining('"findings":[]') });

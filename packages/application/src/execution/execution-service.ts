@@ -8,7 +8,8 @@ import type { AgentAdapter, AgentConfig, AgentEvent, PermissionAnswer, Permissio
 import type { LaunchRequest, RunLauncher } from '../scheduling/scheduler.js';
 import type { RunStatus } from '../scheduling/ports.js';
 import { createRedactor, type Redactor } from '../secrets/redactor.js';
-import { parseRunResult, type RunResult } from './result-parser.js';
+import { dodReports, parseRunResult, type DodItemReport, type RunResult } from './result-parser.js';
+import type { DodItem } from '../skills/skills.js';
 
 export interface RunEventRecord {
   seq: number;
@@ -28,7 +29,14 @@ export interface ExecutionStorePort {
   /** Structured result (or why it is unavailable) and the computed changes of a completed run (US-051). */
   saveResult(
     runId: string,
-    result: { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; rawResult: string | null },
+    result: {
+      result: RunResult | null;
+      unavailableReason: string | null;
+      computedFiles: ChangedFileStat[];
+      rawResult: string | null;
+      /** One report per definition-of-done item of the run (US-122); absent without a DoD. */
+      dodItems?: DodItemReport[];
+    },
   ): void;
   /** Identity of the agent process (pid + start time + command line) for orphan cleanup after a crash (FR-041). */
   recordProcess(runId: string, record: ProcessIdentity): void;
@@ -72,7 +80,8 @@ export interface ExecutionSpaces {
 }
 
 export interface RunPromptBuilder {
-  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string }>;
+  /** `dod`: the definition-of-done items the run must report on (US-122). */
+  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string; dod?: DodItem[] }>;
 }
 
 export interface RunConfig {
@@ -370,11 +379,19 @@ export class ExecutionService implements RunLauncher {
     if (outcome.status === 'completed') {
       const parsed = parseRunResult(outcome.resultText);
       const computedFiles = await deps.spaces.changes(request).catch(() => []);
+      // US-122 AC-3: one report per DoD item; reports for unknown items are ignored and logged.
+      const dod = prompt.dod?.length ? dodReports(prompt.dod, parsed.available ? parsed.result.dod : undefined) : undefined;
+      if (dod?.unknown.length) {
+        const text = dod.unknown.map((id) => `Ignored the definition-of-done report for unknown item ${id}.`).join('\n');
+        seq += 1;
+        deps.store.appendEvents(request.runId, [{ seq, ts: deps.now(), type: 'output', payload: { type: 'output', text } }]);
+      }
       deps.store.saveResult(request.runId, {
         result: parsed.available ? parsed.result : null,
         unavailableReason: parsed.available ? null : parsed.reason,
         computedFiles,
         rawResult: redactor.text(outcome.resultText) || null,
+        ...(dod ? { dodItems: dod.reports } : {}),
       });
       if (computedFiles.length > 0) {
         deps.store.recordTouches(

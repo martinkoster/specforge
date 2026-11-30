@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   DecidedBy,
   ChangedFileStat,
+  DodItemReport,
   ExecutionStorePort,
   NewRun,
   ProcessIdentity,
@@ -643,13 +644,19 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
 
   saveResult(
     runId: string,
-    r: { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; rawResult: string | null },
+    r: {
+      result: RunResult | null;
+      unavailableReason: string | null;
+      computedFiles: ChangedFileStat[];
+      rawResult: string | null;
+      dodItems?: DodItemReport[];
+    },
   ): void {
     this.transaction(() => {
       this.sqlite
         .prepare(
           `insert or replace into run_result (run_id, outcome, summary, tests_run, tests_passed, tests_failed, coverage, reported_files,
-             computed_files, open_issues, raw_result, unavailable_reason) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             computed_files, open_issues, raw_result, unavailable_reason, dod_items) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           runId,
@@ -664,13 +671,18 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           JSON.stringify({ issues: r.result?.openIssues ?? [], recommendations: r.result?.recommendations ?? [] }),
           r.rawResult,
           r.unavailableReason,
+          JSON.stringify(r.dodItems ?? []),
         );
       const insert = this.sqlite.prepare("insert into recommendation (id, run_id, type, payload, state) values (?, ?, ?, ?, 'open')");
       for (const rec of r.result?.recommendations ?? []) insert.run(randomUUID(), runId, rec.type, JSON.stringify({ text: rec.text }));
     });
   }
 
-  runResult(runId: string): { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[] } | undefined {
+  runResult(
+    runId: string,
+  ):
+    | { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; dodItems: DodItemReport[] }
+    | undefined {
     const row = this.sqlite.prepare('select * from run_result where run_id = ?').get(runId) as
       | {
           outcome: RunResult['outcome'] | null;
@@ -683,6 +695,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           computed_files: string;
           open_issues: string;
           unavailable_reason: string | null;
+          dod_items: string;
         }
       | undefined;
     if (!row) return undefined;
@@ -701,7 +714,12 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
             openIssues: extra.issues,
             recommendations: extra.recommendations,
           };
-    return { result, unavailableReason: row.unavailable_reason, computedFiles: JSON.parse(row.computed_files) as ChangedFileStat[] };
+    return {
+      result,
+      unavailableReason: row.unavailable_reason,
+      computedFiles: JSON.parse(row.computed_files) as ChangedFileStat[],
+      dodItems: JSON.parse(row.dod_items) as DodItemReport[],
+    };
   }
 
   recordProcess(runId: string, identity: ProcessIdentity): void {

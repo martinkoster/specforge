@@ -752,6 +752,12 @@ export const MIGRATIONS: readonly Migration[] = [
       primary key (run_id, artifact)
     );`,
   },
+  {
+    version: 36,
+    name: 'run_result_dod_items',
+    // Definition-of-done item reports of a run (US-122, FR-129, ADR-028): [{itemId, status, note}].
+    sql: `alter table run_result add column dod_items text not null default '[]' check (json_valid(dod_items));`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

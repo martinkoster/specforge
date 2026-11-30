@@ -5,8 +5,8 @@
 // size budget; the skill and the system appendix count towards the budget and are never cut.
 import { specLayout, type BoardStatus, type StartKind } from '@specforge/domain';
 import { baseSkill } from '../skills/skill-service.js';
-import { renderSkill, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
-import { RESULT_INSTRUCTION } from './result-parser.js';
+import { renderSkill, type DodItem, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
+import { DOD_RESULT_FIELD, RESULT_INSTRUCTION } from './result-parser.js';
 
 export interface StoryInfo {
   id: string;
@@ -47,6 +47,8 @@ export interface AssembledContext {
   truncated: boolean;
   /** The skills the context was built from (`run_skill`). */
   skills: RunSkillUse[];
+  /** Definition-of-done items the run must report on (US-122). */
+  dod: DodItem[];
 }
 
 export const DEFAULT_CONTEXT_BUDGET = 60_000;
@@ -137,7 +139,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
 
   // Linked elements fill the remaining budget in ID order: full text while it fits, otherwise a reference.
   const skill = input.skill ?? baseSkill('implementation');
-  const systemAppend = [renderSkill(skill.text, specLayout(input.specRoot)), '', RESULT_INSTRUCTION].join('\n');
+  const systemAppend = [renderSkill(skill.text, specLayout(input.specRoot)), '', ...dodSection(skill.dod), RESULT_INSTRUCTION].join('\n');
   let used = fixed.join('\n').length + systemAppend.length;
   let truncated = false;
   const linked: string[] = [];
@@ -156,5 +158,16 @@ export function assembleContext(input: ContextInput): AssembledContext {
   const prompt = [...fixed, ...(linked.length ? ['', '## Linked specification', ...linked.flatMap((l) => [l, ''])] : [])]
     .join('\n')
     .trimEnd();
-  return { prompt, systemAppend, truncated, skills: [skill.uses] };
+  return { prompt, systemAppend, truncated, skills: [skill.uses], dod: skill.dod };
+}
+
+/** US-122 AC-1: the DoD items and the request to report each of them in the structured result. */
+function dodSection(dod: readonly DodItem[]): string[] {
+  if (dod.length === 0) return [];
+  return [
+    '## Definition of done',
+    `Report the status of every item below in the result's "dod" list (${DOD_RESULT_FIELD}); add it to the JSON object.`,
+    ...dod.map((d) => `- ${d.id}: ${d.text}`),
+    '',
+  ];
 }

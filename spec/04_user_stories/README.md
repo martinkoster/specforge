@@ -244,7 +244,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | ID | Title | Size | Status |
 |----|-------|------|--------|
 | [US-122](US-122-dod-in-structured-result.md) | Definition of done in prompt and structured result | M | done |
-| [US-123](US-123-check-runner.md) | Run check commands after implementation runs | M | ready for development |
+| [US-123](US-123-check-runner.md) | Run check commands after implementation runs | M | done |
 | [US-124](US-124-confirm-check-commands.md) | Confirm check commands | S | ready for development |
 | [US-125](US-125-dod-checklist-in-review.md) | Definition-of-done checklist in the review | M | ready for development |
 | [US-126](US-126-nfr-034-security-tests.md) | Security tests: skills and check commands cannot weaken permissions | S | ready for development |
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 120 |
+| done | 121 |
 | in progress | 0 |
-| ready for development | 16 |
+| ready for development | 15 |
 
 ## Requirement coverage (Release 1)
 

@@ -3,7 +3,15 @@
 // and the basic run prompt.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ChangedFileStat, DodItem, ExecutionSpaces, LaunchRequest, PreparedSpace, RunPromptBuilder } from '@specforge/application';
+import type {
+  ChangedFileStat,
+  CheckCommand,
+  DodItem,
+  ExecutionSpaces,
+  LaunchRequest,
+  PreparedSpace,
+  RunPromptBuilder,
+} from '@specforge/application';
 import {
   DEFAULT_CONTEXT_BUDGET,
   INSTRUCTIONS_PATH,
@@ -167,7 +175,7 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     private readonly budget = DEFAULT_CONTEXT_BUDGET,
   ) {}
 
-  async build(request: LaunchRequest): Promise<{ prompt: string; systemAppend: string; dod: DodItem[] }> {
+  async build(request: LaunchRequest): Promise<{ prompt: string; systemAppend: string; dod: DodItem[]; checks: CheckCommand[] }> {
     const { projectId, storyId } = request;
     const ws = await this.workspace(projectId);
     const read = async (path: string) => (await ws.files.read(path))?.content ?? '';
@@ -241,7 +249,8 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     });
     this.store.setContextDigest(request.runId, [assembled.prompt, '', '--- System prompt appendix ---', assembled.systemAppend].join('\n'));
     this.store.saveRunSkills(request.runId, assembled.skills);
-    return { prompt: assembled.prompt, systemAppend: assembled.systemAppend, dod: assembled.dod };
+    // US-123: the skill's check commands run after the agent (base skills declare none).
+    return { prompt: assembled.prompt, systemAppend: assembled.systemAppend, dod: assembled.dod, checks: skill?.checks ?? [] };
   }
 }
 

@@ -758,6 +758,31 @@ export const MIGRATIONS: readonly Migration[] = [
     // Definition-of-done item reports of a run (US-122, FR-129, ADR-028): [{itemId, status, note}].
     sql: `alter table run_result add column dod_items text not null default '[]' check (json_valid(dod_items));`,
   },
+  {
+    version: 37,
+    name: 'check_commands',
+    // Check commands (US-123, FR-130, FR-131, ADR-028): the confirmed command list per project (machine-local, so a
+    // clone never arrives confirmed) and the results per run and attempt.
+    sql: `create table check_confirmation (
+      project_id text primary key references project(id) on delete cascade,
+      fingerprint text not null,
+      commands text not null check (json_valid(commands)),
+      confirmed_at text not null
+    );
+    create table check_result (
+      run_id text not null references run(id) on delete cascade,
+      attempt integer not null,
+      check_id text not null,
+      argv text not null check (json_valid(argv)),
+      status text not null check (status in ('passed', 'failed', 'timed_out', 'awaiting_confirmation', 'error')),
+      exit_code integer,
+      measured_value real,
+      duration_ms integer not null,
+      output_ref text,
+      created_at text not null,
+      primary key (run_id, attempt, check_id)
+    );`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

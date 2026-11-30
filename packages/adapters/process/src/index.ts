@@ -5,3 +5,4 @@ export const LAYER = 'adapter' as const;
 export * from './kill-tree.js';
 export * from './orphans.js';
 export * from './process-tree.js';
+export * from './run-command.js';

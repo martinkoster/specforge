@@ -27,10 +27,24 @@ const SPEC: Record<StoryCommand, [Initiator, string[], string]> = {
   startRun: ['system', ['in_progress/preparing'], 'in_progress/running'],
   requestPermission: ['system', ['in_progress/running'], 'in_progress/awaiting_permission'],
   resolvePermission: ['system', ['in_progress/awaiting_permission'], 'in_progress/running'],
-  completeRun: ['system', ['in_progress/running', 'in_progress/awaiting_permission'], 'review/none'],
-  failRun: ['system', ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'], 'in_progress/failed'],
-  interruptRun: ['system', ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'], 'in_progress/interrupted'],
-  cancelRun: ['human', ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'], 'ready/none'],
+  // US-123: SpecForge's check commands run between the agent's end and Review.
+  startChecks: ['system', ['in_progress/running', 'in_progress/awaiting_permission'], 'in_progress/checking'],
+  completeRun: ['system', ['in_progress/running', 'in_progress/awaiting_permission', 'in_progress/checking'], 'review/none'],
+  failRun: [
+    'system',
+    ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission', 'in_progress/checking'],
+    'in_progress/failed',
+  ],
+  interruptRun: [
+    'system',
+    ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission', 'in_progress/checking'],
+    'in_progress/interrupted',
+  ],
+  cancelRun: [
+    'human',
+    ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission', 'in_progress/checking'],
+    'ready/none',
+  ],
   retryRun: ['human', ['in_progress/failed', 'in_progress/interrupted'], 'in_progress/queued'],
   resumeRun: ['human', ['in_progress/failed', 'in_progress/interrupted'], 'in_progress/queued'],
   discardRun: ['human', ['in_progress/failed', 'in_progress/interrupted'], 'ready/none'],
@@ -62,7 +76,7 @@ describe('US-037 AC-1: FR-021 transition table with initiators and In Progress s
   it('only allows sub-state "none" outside In Progress and requires a sub-state inside', () => {
     expect(isValidStoryState({ status: 'review', subState: 'running', approval: 'approved' })).toBe(false);
     expect(isValidStoryState({ status: 'in_progress', subState: 'none', approval: 'approved' })).toBe(false);
-    expect(allStates()).toHaveLength(2 * (4 + 7));
+    expect(allStates()).toHaveLength(2 * (4 + 8));
   });
 
   for (const [command, [initiator, from, to]] of Object.entries(SPEC) as Array<[StoryCommand, [Initiator, string[], string]]>) {

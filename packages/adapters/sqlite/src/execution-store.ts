@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type {
   DecidedBy,
   ChangedFileStat,
+  CheckCommand,
+  CheckResultRecord,
   DodItemReport,
   ExecutionStorePort,
   NewRun,
@@ -793,6 +795,70 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   }
 
   /** The skills a run used (`run_skill`, US-117, FR-128); replaces earlier rows of the run. */
+  /** US-123: the confirmed check command list of a project (fingerprint of the normalised list). */
+  checkConfirmation(projectId: string): { fingerprint: string; commands: CheckCommand[]; confirmedAt: string } | undefined {
+    const row = this.sqlite
+      .prepare('select fingerprint, commands, confirmed_at from check_confirmation where project_id = ?')
+      .get(projectId) as { fingerprint: string; commands: string; confirmed_at: string } | undefined;
+    return row && { fingerprint: row.fingerprint, commands: JSON.parse(row.commands) as CheckCommand[], confirmedAt: row.confirmed_at };
+  }
+
+  confirmChecks(projectId: string, fingerprint: string, commands: readonly CheckCommand[], at: string): void {
+    this.sqlite
+      .prepare('insert or replace into check_confirmation (project_id, fingerprint, commands, confirmed_at) values (?, ?, ?, ?)')
+      .run(projectId, fingerprint, JSON.stringify(commands), at);
+  }
+
+  saveCheckResults(runId: string, records: readonly CheckResultRecord[]): void {
+    const insert = this.sqlite.prepare(
+      `insert or replace into check_result (run_id, attempt, check_id, argv, status, exit_code, measured_value, duration_ms, output_ref,
+         created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    this.transaction(() => {
+      for (const r of records)
+        insert.run(
+          runId,
+          r.attempt,
+          r.checkId,
+          JSON.stringify(r.argv),
+          r.status,
+          r.exitCode,
+          r.measuredValue,
+          r.durationMs,
+          r.outputRef,
+          r.createdAt,
+        );
+    });
+  }
+
+  /** Check results of a run, by attempt in execution order. */
+  checkResults(runId: string): CheckResultRecord[] {
+    const rows = this.sqlite.prepare('select * from check_result where run_id = ? order by attempt, rowid').all(runId) as {
+      run_id: string;
+      attempt: number;
+      check_id: string;
+      argv: string;
+      status: CheckResultRecord['status'];
+      exit_code: number | null;
+      measured_value: number | null;
+      duration_ms: number;
+      output_ref: string | null;
+      created_at: string;
+    }[];
+    return rows.map((r) => ({
+      runId: r.run_id,
+      attempt: r.attempt,
+      checkId: r.check_id,
+      argv: JSON.parse(r.argv) as string[],
+      status: r.status,
+      exitCode: r.exit_code,
+      measuredValue: r.measured_value,
+      durationMs: r.duration_ms,
+      outputRef: r.output_ref,
+      createdAt: r.created_at,
+    }));
+  }
+
   saveRunSkills(runId: string, uses: readonly RunSkillUse[]): void {
     const insert = this.sqlite.prepare(
       'insert into run_skill (run_id, artifact, source, mode, content_hash, base_version) values (?, ?, ?, ?, ?, ?)',

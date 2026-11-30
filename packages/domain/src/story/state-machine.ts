@@ -11,6 +11,8 @@ export const EXEC_SUB_STATES = [
   'preparing',
   'running',
   'awaiting_permission',
+  /** SpecForge runs the check commands after the agent ended (US-123); the run slot stays occupied. */
+  'checking',
   'failed',
   'interrupted',
 ] as const;
@@ -33,7 +35,12 @@ interface Rule {
   to: Position;
 }
 
-const ACTIVE_RUN: readonly Position[] = ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'];
+const ACTIVE_RUN: readonly Position[] = [
+  'in_progress/preparing',
+  'in_progress/running',
+  'in_progress/awaiting_permission',
+  'in_progress/checking',
+];
 const STOPPED_RUN: readonly Position[] = ['in_progress/failed', 'in_progress/interrupted'];
 
 const RULES = {
@@ -47,7 +54,13 @@ const RULES = {
   startRun: { initiator: 'system', from: ['in_progress/preparing'], to: 'in_progress/running' },
   requestPermission: { initiator: 'system', from: ['in_progress/running'], to: 'in_progress/awaiting_permission' },
   resolvePermission: { initiator: 'system', from: ['in_progress/awaiting_permission'], to: 'in_progress/running' },
-  completeRun: { initiator: 'system', from: ['in_progress/running', 'in_progress/awaiting_permission'], to: 'review/none' },
+  /** US-123: the agent ended; SpecForge runs the confirmed check commands before Review. */
+  startChecks: { initiator: 'system', from: ['in_progress/running', 'in_progress/awaiting_permission'], to: 'in_progress/checking' },
+  completeRun: {
+    initiator: 'system',
+    from: ['in_progress/running', 'in_progress/awaiting_permission', 'in_progress/checking'],
+    to: 'review/none',
+  },
   failRun: { initiator: 'system', from: ACTIVE_RUN, to: 'in_progress/failed' },
   interruptRun: { initiator: 'system', from: ACTIVE_RUN, to: 'in_progress/interrupted' },
   cancelRun: { initiator: 'human', from: ACTIVE_RUN, to: 'ready/none' },

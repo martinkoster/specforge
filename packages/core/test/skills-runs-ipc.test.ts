@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { MockAdapter, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
 import { connectClient, serveContract, type PortLike } from '@specforge/ipc-contract';
-import type { RunRequest } from '@specforge/application';
+import { checkFingerprint, type RunRequest } from '@specforge/application';
 import { ExecutionStore, openDatabase } from '@specforge/sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../src/index.js';
@@ -181,5 +181,63 @@ describe('US-117 over IPC', () => {
       { itemId: 'tests', status: 'met', note: 'Done by the scripted agent.' },
       { itemId: 'docs', status: 'not_reported', note: null },
     ]);
+  });
+});
+
+describe('US-123 over IPC: check commands after an implementation run', () => {
+  it('AC-6 then AC-1–AC-5: unconfirmed checks only await confirmation; confirmed ones run in the worktree before Review', async () => {
+    const { client, project, db } = await boot((prompt) => (/user story US-00\d/.test(prompt) ? [{ type: 'result', text: RESULT }] : []));
+    const script = "console.log('All files | 91.5'); console.log('token ' + (process.env.ANTHROPIC_API_KEY ?? 'none'))";
+    const checks = [
+      {
+        id: 'unit',
+        argv: [process.execPath, '-e', script],
+        timeoutSec: 60,
+        passCondition: { pattern: 'All files \\| ([\\d.]+)', min: 75 },
+      },
+    ];
+    mkdirSync(join(project.path, '.specforge', 'skills', 'impl'), { recursive: true });
+    writeFileSync(
+      join(project.path, '.specforge', 'skills', 'impl', 'SKILL.md'),
+      `---\nname: impl\ndescription: Checks\nartifact: implementation\nchecks: ${JSON.stringify(checks)}\n---\nRun the tests.\n`,
+    );
+    for (const id of ['US-001', 'US-002'])
+      writeFileSync(
+        join(project.path, 'spec', '04_user_stories', `${id}.md`),
+        `---\nkind: story\nid: ${id}\ntitle: Story ${id}\napproval: approved\nstatus: ready\n---\n## Acceptance Criteria\n- [ ] AC-1: Works.\n`,
+      );
+    await client.command('projects.openById', { projectId: project.id });
+    const finished = (storyId: string) =>
+      waitFor(async () =>
+        (await client.query('runs.list', { projectId: project.id })).find(
+          (r) => r.storyId === storyId && ['completed', 'completed_no_result', 'failed'].includes(r.status),
+        ),
+      );
+
+    await client.command('board.move', { projectId: project.id, storyId: 'US-001', to: 'in_progress', beforeStoryId: null });
+    const first = await finished('US-001');
+    expect(db().checkResults(first.id)).toEqual([
+      expect.objectContaining({ checkId: 'unit', status: 'awaiting_confirmation', outputRef: null }),
+    ]);
+
+    db().confirmChecks(project.id, checkFingerprint(checks), checks, '2026-11-30T12:00:00.000Z');
+    await client.command('board.move', { projectId: project.id, storyId: 'US-002', to: 'in_progress', beforeStoryId: null });
+    const second = await finished('US-002');
+    const [result] = db().checkResults(second.id);
+    expect(result).toMatchObject({
+      checkId: 'unit',
+      status: 'passed',
+      exitCode: 0,
+      measuredValue: 91.5,
+      outputRef: expect.stringMatching(/^run_event:\d+$/),
+    });
+    const events = await client.query('runs.events', { runId: second.id });
+    const output = events.map((e) => JSON.stringify(e.payload)).find((p) => p.includes('[check unit]'))!;
+    expect(output).toContain('passed (exit code 0)');
+    expect(output).toContain('token none');
+    const board = await client.query('board.get', { projectId: project.id });
+    expect(board.columns.find((c) => c.status === 'review')?.cards.map((c) => c.storyId)).toEqual(
+      expect.arrayContaining(['US-001', 'US-002']),
+    );
   });
 });

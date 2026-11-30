@@ -626,3 +626,37 @@ describe('US-122 AC-2: run_result.dod_items', () => {
     expect(store.runResult(runId)?.dodItems).toEqual([]);
   });
 });
+
+describe('US-123: check_confirmation and check_result', () => {
+  it('stores the confirmed fingerprint per project and the check results per run and attempt', async () => {
+    const { store } = await setup();
+    expect(store.checkConfirmation('p1')).toBeUndefined();
+    store.confirmChecks('p1', 'f'.repeat(64), [{ id: 'unit', argv: ['pnpm', 'test'] }], '2026-11-30T12:00:00.000Z');
+    expect(store.checkConfirmation('p1')).toEqual({
+      fingerprint: 'f'.repeat(64),
+      commands: [{ id: 'unit', argv: ['pnpm', 'test'] }],
+      confirmedAt: '2026-11-30T12:00:00.000Z',
+    });
+
+    const runId = store.createRun('p1', { storyId: 'US-001', kind: 'implement', startKind: 'implement', trigger: 't' });
+    const result = {
+      runId,
+      attempt: 1,
+      checkId: 'unit',
+      argv: ['pnpm', 'test'],
+      status: 'passed' as const,
+      exitCode: 0,
+      measuredValue: null,
+      durationMs: 1200,
+      outputRef: 'run_event:4',
+      createdAt: '2026-11-30T12:01:00.000Z',
+    };
+    store.saveCheckResults(runId, [result, { ...result, checkId: 'coverage', status: 'failed', exitCode: 0, measuredValue: 61.5 }]);
+    store.saveCheckResults(runId, [{ ...result, attempt: 2 }]);
+    expect(store.checkResults(runId)).toEqual([
+      result,
+      { ...result, checkId: 'coverage', status: 'failed', exitCode: 0, measuredValue: 61.5 },
+      { ...result, attempt: 2 },
+    ]);
+  });
+});

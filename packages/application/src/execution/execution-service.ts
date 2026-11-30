@@ -9,7 +9,8 @@ import type { LaunchRequest, RunLauncher } from '../scheduling/scheduler.js';
 import type { RunStatus } from '../scheduling/ports.js';
 import { createRedactor, type Redactor } from '../secrets/redactor.js';
 import { dodReports, parseRunResult, type DodItemReport, type RunResult } from './result-parser.js';
-import type { DodItem } from '../skills/skills.js';
+import type { CheckCommand, DodItem } from '../skills/skills.js';
+import type { CheckResultRecord, CheckRunInput } from './check-runner.js';
 
 export interface RunEventRecord {
   seq: number;
@@ -81,7 +82,7 @@ export interface ExecutionSpaces {
 
 export interface RunPromptBuilder {
   /** `dod`: the definition-of-done items the run must report on (US-122). */
-  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string; dod?: DodItem[] }>;
+  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string; dod?: DodItem[]; checks?: CheckCommand[] }>;
 }
 
 export interface RunConfig {
@@ -108,6 +109,8 @@ export interface ExecutionDeps {
   /** The slot is free again (→ Scheduler `RunFinished`). */
   onFinished(request: LaunchRequest, outcome: RunEndOutcome): void;
   processes?: ProcessControl;
+  /** Runs the skill's check commands after a completed run (US-123, ADR-028). */
+  checks?: { run(input: CheckRunInput): Promise<CheckResultRecord[]> };
   /** Agent session of the stopped run to continue (`resume` starts, US-055). */
   resumeSession?(request: LaunchRequest): string | undefined;
   /** Live stream to the UI (already redacted). */
@@ -401,6 +404,24 @@ export class ExecutionService implements RunLauncher {
           computedFiles.map((f) => f.path),
         );
       }
+      // US-123: SpecForge runs the declared check commands in the execution space before Review; the slot stays held.
+      if (deps.checks && prompt.checks?.length) {
+        deps.store.setSubState(request.projectId, request.storyId, 'checking');
+        await deps.checks
+          .run({
+            runId: request.runId,
+            projectId: request.projectId,
+            checks: prompt.checks,
+            cwd: space.cwd,
+            env: withoutSecrets(env, secrets),
+            redact: (text) => redactor.text(text),
+            nextSeq: () => ++seq,
+            onProgress: (done, total) =>
+              deps.store.setStatusNotice(request.projectId, request.storyId, `Checking… (${Math.min(done + 1, total)}/${total})`),
+          })
+          .catch(() => []);
+        deps.store.setStatusNotice(request.projectId, request.storyId, null);
+      }
       // The story moves to Review before the run is reported as completed, so readers never see a completed run
       // with the story still In Progress.
       try {
@@ -444,6 +465,11 @@ export function agentConfig(settings: AgentSettings, env: Record<string, string>
   if (settings.effort) config.params = { effort: settings.effort };
   if (settings.maxTurns !== undefined) config.maxTurns = settings.maxTurns;
   return { ...config, env };
+}
+
+/** The agent environment without provider secrets (check commands never see credentials, ADR-028). */
+function withoutSecrets(env: Record<string, string>, secrets: readonly string[]): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([, value]) => !secrets.includes(value)));
 }
 
 function redact(redactor: Redactor, event: AgentEvent): AgentEvent {

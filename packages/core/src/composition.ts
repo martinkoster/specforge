@@ -43,6 +43,7 @@ import {
   type ClarificationRecord,
   QualityService,
   PROJECT_SKILLS_FOLDER,
+  CheckRunner,
   SkillService,
   INSTRUCTIONS_PATH,
   MergeDetector,
@@ -103,7 +104,7 @@ import {
   SettingsRepository,
   openDatabase,
 } from '@specforge/sqlite';
-import { identify, killOrphan, killTree, listDescendants } from '@specforge/process';
+import { identify, killOrphan, killTree, listDescendants, runCommand } from '@specforge/process';
 import { DEFAULT_EXCLUSIONS, SnapshotBaselines, SnapshotStore } from '@specforge/snapshot';
 import { ProjectFolderProbe, WorkspaceFiles } from '@specforge/workspace-fs';
 import { createDependencyHandlers } from './handlers/dependency-handlers.js';
@@ -801,6 +802,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return request.parentRunId ? (execution.run(request.parentRunId)?.agentSessionId ?? undefined) : undefined;
     },
     processes: { identify, killTree: (pid) => killTree(pid) },
+    // US-123 (ADR-028): confirmed check commands, run by SpecForge in the execution space after the agent.
+    checks: new CheckRunner({
+      processes: { run: (argv, opts) => runCommand(argv, opts) },
+      store: execution,
+      now: () => new Date().toISOString(),
+    }),
     implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
     transitions: {
       completed: async (projectId, storyId) => {

@@ -6,10 +6,10 @@ _Last updated: 2026-11-30_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 16 |
+| ready for development | 15 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 120 |
+| done | 121 |
 | **Total** | **137** |
 
 ## Stories
@@ -138,7 +138,7 @@ _Last updated: 2026-11-30_
 | US-120 | Import Claude skills | Artifact skills (Release 3) | S | done |
 | US-121 | Show used skills per run | Artifact skills (Release 3) | S | done |
 | US-122 | Definition of done in prompt and structured result | Definition of done (Release 3) | M | done |
-| US-123 | Run check commands after implementation runs | Definition of done (Release 3) | M | ready for development |
+| US-123 | Run check commands after implementation runs | Definition of done (Release 3) | M | done |
 | US-124 | Confirm check commands | Definition of done (Release 3) | S | ready for development |
 | US-125 | Definition-of-done checklist in the review | Definition of done (Release 3) | M | ready for development |
 | US-126 | Security tests: skills and check commands cannot weaken permissions | Definition of done (Release 3) | S | ready for development |

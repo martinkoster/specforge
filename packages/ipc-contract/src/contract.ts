@@ -298,7 +298,17 @@ const OpenedProject = z.object({
   isolationWarning: z.string().nullable(),
 });
 const BoardStatus = z.enum(['backlog', 'ready', 'in_progress', 'review', 'done']);
-const ExecSubState = z.enum(['none', 'queued', 'blocked_conflict', 'preparing', 'running', 'awaiting_permission', 'failed', 'interrupted']);
+const ExecSubState = z.enum([
+  'none',
+  'queued',
+  'blocked_conflict',
+  'preparing',
+  'running',
+  'awaiting_permission',
+  'checking',
+  'failed',
+  'interrupted',
+]);
 const MoveOutcome = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
 const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const AgentSettingsView = z.object({

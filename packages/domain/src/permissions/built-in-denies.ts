@@ -49,6 +49,11 @@ export function builtInDenial(ctx: PermissionContext): string | undefined {
   if (IMPLEMENTATION_KINDS.has(ctx.runKind) && ctx.writes.some(layout.isSpecPath)) {
     return `Implementation runs may not change specifications (${layout.root}/**, .specforge/**); report missing changes in the result instead.`;
   }
+  // US-126 (NFR-034): skills, check commands and project settings are only changed by the human in SpecForge — no
+  // agent run may write .specforge/**, whatever its write scope or the approval rules say.
+  if (fileWrite && ctx.writes.some((p) => p === SETTINGS_FOLDER || p.startsWith(`${SETTINGS_FOLDER}/`))) {
+    return 'Agents may not change SpecForge project files (.specforge/**: skills, check commands, settings); change them in SpecForge instead.';
+  }
   if (ctx.readOnly && mayWrite) {
     return 'This run is read-only: file changes and shell commands are denied. Report your results in the structured result instead.';
   }

@@ -118,6 +118,14 @@ describe('US-117 over IPC', () => {
         contentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
       }),
     ]);
+
+    // US-121 AC-1/AC-2: the run panel lists the used skill and marks it once the effective skill changed.
+    const used = await client.query('runs.skills', { runId: run.id });
+    expect(used).toEqual([expect.objectContaining({ artifact: 'implementation', source: 'project', mode: 'extend', changed: false })]);
+    skill('impl', 'implementation', `${ALLOW_ALL} Prefer small commits.`);
+    expect(await client.query('runs.skills', { runId: run.id })).toEqual([
+      expect.objectContaining({ artifact: 'implementation', changed: true }),
+    ]);
   });
 
   it('AC-2/AC-3: a story generation run follows the project stories skill and records it', async () => {

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { RunLog } from './RunLog.js';
+import { SKILL_LABELS } from '../settings/SkillsSettings.js';
 import { TracePanel } from '../specs/TracePanel.js';
 
 export type RunRow = QueryOutput<'runs.overview'>[number];
@@ -246,7 +247,12 @@ function RunPanel({ session, projectId, row, onOpenArtifact }: RunPanelProps) {
         </div>
       </header>
       {tab === 'log' && <RunLog session={session} runId={runId} live={ACTIVE.has(row.status)} />}
-      {tab === 'context' && <RunContext session={session} runId={runId} />}
+      {tab === 'context' && (
+        <>
+          <RunSkills session={session} runId={runId} />
+          <RunContext session={session} runId={runId} />
+        </>
+      )}
       {tab === 'result' && <RunResult session={session} runId={runId} />}
       {tab === 'trace' && (
         <TracePanel
@@ -258,6 +264,30 @@ function RunPanel({ session, projectId, row, onOpenArtifact }: RunPanelProps) {
         />
       )}
     </article>
+  );
+}
+
+/** US-121 (FR-128): the skills a run used, as *artifact (source, mode) · short hash*; runs before R3 used built-in conventions. */
+export function RunSkills({ session, runId }: { session: CoreSession; runId: string }) {
+  const [used, setUsed] = useState<QueryOutput<'runs.skills'> | undefined>(undefined);
+  useEffect(() => {
+    void session
+      .client()
+      .query('runs.skills', { runId })
+      .then(setUsed)
+      .catch(() => setUsed(undefined));
+  }, [session, runId]);
+  if (used === undefined) return null;
+  if (used.length === 0) return <p className="field-hint">Skills: built-in conventions</p>;
+  return (
+    <ul aria-label="Skills used" className="run-skills">
+      {used.map((u) => (
+        <li key={u.artifact}>
+          {SKILL_LABELS[u.artifact]} ({[u.source, u.mode].filter(Boolean).join(', ')}) · <code>{u.contentHash.slice(0, 8)}</code>
+          {u.changed && <span className="badge badge-warning">changed since this run</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

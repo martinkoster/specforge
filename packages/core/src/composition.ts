@@ -1895,6 +1895,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return {};
     },
     'runs.context': async ({ runId }) => ({ context: execution.contextDigest(runId) }),
+    'runs.skills': async ({ runId }) => {
+      const used = execution.runSkills(runId);
+      const projectId = execution.run(runId)?.projectId;
+      if (used.length === 0 || !projectId) return used.map((u) => ({ ...u, changed: false }));
+      const current = await skills.all(projectId).catch(() => undefined);
+      return used.map((u) => ({ ...u, changed: !!current && current.skills[u.artifact].uses.contentHash !== u.contentHash }));
+    },
     'runs.result': async ({ runId }) => execution.runResult(runId) ?? null,
     'runs.events': async ({ runId, afterSeq, limit }) => execution.runEvents(runId, afterSeq ?? 0, limit ?? -1),
     'runs.search': async ({ runId, query }) => ({

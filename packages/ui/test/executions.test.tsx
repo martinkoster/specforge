@@ -284,3 +284,40 @@ describe('US-076 AC-1: run list and panel design', () => {
     expect(within(table).getByRole('button', { name: 'Cancel US-001' })).toHaveClass('btn-danger');
   });
 });
+
+describe('US-121: skills used by a run', () => {
+  const use = (over: Record<string, unknown> = {}) => ({
+    artifact: 'implementation' as const,
+    source: 'project' as const,
+    mode: 'extend' as const,
+    contentHash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9',
+    baseVersion: '6c8cafeef97e',
+    changed: false,
+    ...over,
+  });
+
+  it('AC-1/AC-2: lists artifact (source, mode) · short hash and marks a changed skill', async () => {
+    await renderArea({
+      'runs.context': async () => ({ context: '# Story US-001' }),
+      'runs.skills': async () => [
+        use(),
+        use({ artifact: 'quality_check', source: 'base', mode: null, contentHash: 'ffeeddccbbaa', changed: true }),
+      ],
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'US-001 — Login' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Context' }));
+    const list = await screen.findByRole('list', { name: 'Skills used' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Implementation (project, extend) · a1b2c3d4');
+    expect(within(items[0]!).queryByText('changed since this run')).not.toBeInTheDocument();
+    expect(items[1]).toHaveTextContent('Quality check (base) · ffeeddcc');
+    expect(within(items[1]!).getByText('changed since this run')).toBeInTheDocument();
+  });
+
+  it('AC-3: runs without recorded skills show built-in conventions', async () => {
+    await renderArea({ 'runs.context': async () => ({ context: '# Story US-001' }), 'runs.skills': async () => [] });
+    await userEvent.click(screen.getByRole('button', { name: 'US-001 — Login' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Context' }));
+    expect(await screen.findByText('Skills: built-in conventions')).toBeInTheDocument();
+  });
+});

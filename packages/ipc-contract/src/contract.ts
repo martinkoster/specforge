@@ -1338,6 +1338,20 @@ export const CONTRACT = {
       input: z.object({}),
       output: z.array(z.object({ runId: z.string(), projectId: z.string(), storyId: z.string(), title: z.string() })),
     },
+    /** US-121: skills a run used (`run_skill`); `changed` when the current effective skill differs. Empty before R3. */
+    'runs.skills': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.array(
+        z.object({
+          artifact: SkillArtifact,
+          source: z.enum(['base', 'project']),
+          mode: SkillMode.nullable(),
+          contentHash: z.string(),
+          baseVersion: z.string(),
+          changed: z.boolean(),
+        }),
+      ),
+    },
     'runs.context': {
       input: z.object({ runId: z.string().min(1) }),
       output: z.object({ context: z.string().nullable() }),

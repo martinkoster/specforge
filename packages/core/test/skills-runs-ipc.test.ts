@@ -220,7 +220,24 @@ describe('US-123 over IPC: check commands after an implementation run', () => {
       expect.objectContaining({ checkId: 'unit', status: 'awaiting_confirmation', outputRef: null }),
     ]);
 
-    db().confirmChecks(project.id, checkFingerprint(checks), checks, '2026-11-30T12:00:00.000Z');
+    // US-124 AC-1/AC-2: the exact argument lists are shown; confirming stores the fingerprint.
+    const pending = await client.query('checks.pending', { projectId: project.id });
+    expect(pending).toEqual({ checks, fingerprint: checkFingerprint(checks), state: 'unconfirmed', confirmedAt: null });
+    expect(await client.command('checks.runNow', { runId: first.id })).toEqual({ ok: false, error: expect.stringMatching(/Confirm/) });
+    expect(await client.command('checks.confirm', { projectId: project.id, fingerprint: pending.fingerprint })).toEqual({ ok: true });
+    expect(db().checkConfirmation(project.id)?.fingerprint).toBe(pending.fingerprint);
+
+    // US-124 AC-3: Confirm and run checks for the run in Review — attempt 2 in the same execution space.
+    const rerun = await client.command('checks.runNow', { runId: first.id });
+    expect(rerun).toEqual({
+      ok: true,
+      results: [expect.objectContaining({ attempt: 2, checkId: 'unit', status: 'passed', measuredValue: 91.5 })],
+    });
+    expect((await client.query('runs.checks', { runId: first.id })).map((r) => [r.attempt, r.status])).toEqual([
+      [1, 'awaiting_confirmation'],
+      [2, 'passed'],
+    ]);
+
     await client.command('board.move', { projectId: project.id, storyId: 'US-002', to: 'in_progress', beforeStoryId: null });
     const second = await finished('US-002');
     const [result] = db().checkResults(second.id);
@@ -239,5 +256,28 @@ describe('US-123 over IPC: check commands after an implementation run', () => {
     expect(board.columns.find((c) => c.status === 'review')?.cards.map((c) => c.storyId)).toEqual(
       expect.arrayContaining(['US-001', 'US-002']),
     );
+  });
+});
+
+describe('US-124 AC-4 over IPC', () => {
+  it('changing one command makes the confirmed set unconfirmed again', async () => {
+    const { client, project } = await boot(() => []);
+    const write = (argv: string[]) => {
+      mkdirSync(join(project.path, '.specforge', 'skills', 'impl'), { recursive: true });
+      writeFileSync(
+        join(project.path, '.specforge', 'skills', 'impl', 'SKILL.md'),
+        `---\nname: impl\ndescription: Checks\nartifact: implementation\nchecks: ${JSON.stringify([{ id: 'unit', argv }])}\n---\nRules.\n`,
+      );
+    };
+    write(['node', 'test.js']);
+    const { fingerprint } = await client.query('checks.pending', { projectId: project.id });
+    await client.command('checks.confirm', { projectId: project.id, fingerprint });
+    expect((await client.query('checks.pending', { projectId: project.id })).state).toBe('confirmed');
+    write(['node', 'test.js', '--all']);
+    expect(await client.query('checks.pending', { projectId: project.id })).toMatchObject({
+      state: 'changed',
+      checks: [{ argv: ['node', 'test.js', '--all'] }],
+    });
+    expect(await client.command('checks.confirm', { projectId: project.id, fingerprint })).toMatchObject({ ok: false });
   });
 });

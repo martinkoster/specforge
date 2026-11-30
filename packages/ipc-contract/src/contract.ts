@@ -283,6 +283,18 @@ const SkillForm = z.object({
   checks: z.array(CheckCommand),
   body: z.string(),
 });
+const CheckResult = z.object({
+  runId: z.string(),
+  attempt: z.number().int(),
+  checkId: z.string(),
+  argv: z.array(z.string()),
+  status: z.enum(['passed', 'failed', 'timed_out', 'awaiting_confirmation', 'error']),
+  exitCode: z.number().int().nullable(),
+  measuredValue: z.number().nullable(),
+  durationMs: z.number().int(),
+  outputRef: z.string().nullable(),
+  createdAt: z.string(),
+});
 const SkillChange = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string() })]);
 
 export const CONTRACT_VERSION = '1.0.0';
@@ -495,6 +507,19 @@ export const CONTRACT = {
       output: z.union([
         z.object({ ok: z.literal(true), imported: z.array(z.string()) }),
         z.object({ ok: z.literal(false), error: z.string(), conflicts: z.array(SkillArtifact) }),
+      ]),
+    },
+    /** US-124 AC-2: confirms the check commands with the fingerprint the user saw (machine-local). */
+    'checks.confirm': {
+      input: z.object({ projectId: z.string().min(1), fingerprint: z.string().min(1) }),
+      output: SkillChange,
+    },
+    /** US-124 AC-3: runs the confirmed checks again for a run in Review (attempt + 1, same execution space). */
+    'checks.runNow': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), results: z.array(CheckResult) }),
+        z.object({ ok: z.literal(false), error: z.string() }),
       ]),
     },
     'projectSettings.saveInstructions': {
@@ -1560,6 +1585,21 @@ export const CONTRACT = {
     'skills.importCandidates': {
       input: z.object({ projectId: z.string().min(1) }),
       output: z.array(z.object({ path: z.string(), name: z.string(), description: z.string().nullable(), preview: z.string() })),
+    },
+    /** US-124 AC-1: declared check commands of the implementation skill and their confirmation state. */
+    'checks.pending': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        checks: z.array(CheckCommand),
+        fingerprint: z.string(),
+        state: z.enum(['none', 'unconfirmed', 'changed', 'confirmed']),
+        confirmedAt: z.string().nullable(),
+      }),
+    },
+    /** US-123/US-124: check results of a run, by attempt. */
+    'runs.checks': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.array(CheckResult),
     },
     'projectSettings.get': {
       input: z.object({ projectId: z.string().min(1) }),

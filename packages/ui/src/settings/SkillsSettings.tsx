@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
 import { Callout, Dialog, Skeleton } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
+import { CheckConfirmation } from '../review/CheckConfirmation.js';
 import { DiffView } from '../review/DiffView.js';
 
 type SkillList = QueryOutput<'skills.list'>;
@@ -167,6 +168,7 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
               </button>
             )}
           </header>
+          {selected === 'implementation' && <CheckConfirmation session={session} projectId={projectId} />}
           <div role="tablist" aria-label="Skill views" className="tabs">
             {(
               [

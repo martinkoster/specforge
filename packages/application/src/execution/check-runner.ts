@@ -68,6 +68,11 @@ export interface CheckRunInput {
   attempt?: number;
 }
 
+/** The agent environment without provider secrets (check commands never see credentials, ADR-028). */
+export function withoutSecrets(env: Record<string, string>, secrets: readonly string[]): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter(([, value]) => !secrets.includes(value)));
+}
+
 /** SHA-256 of the normalised declared check list (order matters; key order does not). */
 export function checkFingerprint(checks: readonly CheckCommand[]): string {
   const normalised = checks.map((c) => ({

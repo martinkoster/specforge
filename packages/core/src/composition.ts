@@ -44,6 +44,7 @@ import {
   QualityService,
   PROJECT_SKILLS_FOLDER,
   CheckRunner,
+  CheckService,
   SkillService,
   INSTRUCTIONS_PATH,
   MergeDetector,
@@ -781,6 +782,27 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const snapshot = settings.snapshot(projectId);
     return { maxRunDurationS: snapshot.exec.maxRunDurationS, idleTimeoutS: snapshot.exec.idleTimeoutS, agent: snapshot.agent };
   };
+  const checkRunner = new CheckRunner({
+    processes: { run: (argv, opts) => runCommand(argv, opts) },
+    store: execution,
+    now: () => new Date().toISOString(),
+  });
+  // US-124: confirming check commands and *Confirm and run checks* in Review.
+  const checks = new CheckService({
+    skills,
+    store: execution,
+    runner: checkRunner,
+    space: async (runId) => {
+      const space = execution.executionSpace(runId);
+      const run = execution.run(runId);
+      if (!space || !run) return undefined;
+      const cwd = space.mode === 'worktree' ? space.worktreePath : workspaceRoot(run.projectId);
+      return cwd && existsSync(cwd) ? { cwd } : undefined;
+    },
+    storyStatus: (projectId, storyId) => index.stories(projectId).find((s) => s.storyId === storyId)?.status,
+    env: (projectId) => runEnv(projectId),
+    now: () => new Date().toISOString(),
+  });
   const runs = new ExecutionService({
     store: execution,
     spaces: new CoreExecutionSpaces({
@@ -803,11 +825,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     processes: { identify, killTree: (pid) => killTree(pid) },
     // US-123 (ADR-028): confirmed check commands, run by SpecForge in the execution space after the agent.
-    checks: new CheckRunner({
-      processes: { run: (argv, opts) => runCommand(argv, opts) },
-      store: execution,
-      now: () => new Date().toISOString(),
-    }),
+    checks: checkRunner,
     implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
     transitions: {
       completed: async (projectId, storyId) => {
@@ -1948,6 +1966,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       changedSkills(projectId, skills.save(projectId, artifact, form, expectedHash)),
     'skills.reset': ({ projectId, artifact }) => changedSkills(projectId, skills.reset(projectId, artifact)),
     'skills.importCandidates': ({ projectId }) => skills.importCandidates(projectId),
+    'checks.pending': ({ projectId }) => checks.pending(projectId),
+    'checks.confirm': async ({ projectId, fingerprint }) => {
+      const result = await checks.confirm(projectId, fingerprint);
+      if (result.ok) skillsChanged(projectId);
+      return result;
+    },
+    'checks.runNow': async ({ runId }) => {
+      const result = await checks.runNow(runId);
+      const projectId = execution.run(runId)?.projectId;
+      if (result.ok && projectId) projectChanged(projectId);
+      return result;
+    },
+    'runs.checks': async ({ runId }) => execution.checkResults(runId),
     'skills.import': ({ projectId, items, replace }) => changedSkills(projectId, skills.import(projectId, items, replace)),
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>

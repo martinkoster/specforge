@@ -10,7 +10,7 @@ import type { RunStatus } from '../scheduling/ports.js';
 import { createRedactor, type Redactor } from '../secrets/redactor.js';
 import { dodReports, parseRunResult, type DodItemReport, type RunResult } from './result-parser.js';
 import type { CheckCommand, DodItem } from '../skills/skills.js';
-import type { CheckResultRecord, CheckRunInput } from './check-runner.js';
+import { withoutSecrets, type CheckResultRecord, type CheckRunInput } from './check-runner.js';
 
 export interface RunEventRecord {
   seq: number;
@@ -465,11 +465,6 @@ export function agentConfig(settings: AgentSettings, env: Record<string, string>
   if (settings.effort) config.params = { effort: settings.effort };
   if (settings.maxTurns !== undefined) config.maxTurns = settings.maxTurns;
   return { ...config, env };
-}
-
-/** The agent environment without provider secrets (check commands never see credentials, ADR-028). */
-function withoutSecrets(env: Record<string, string>, secrets: readonly string[]): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter(([, value]) => !secrets.includes(value)));
 }
 
 function redact(redactor: Redactor, event: AgentEvent): AgentEvent {

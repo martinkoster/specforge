@@ -33,6 +33,7 @@ export * from './specs/spec-validation.js';
 export * from './specs/spec-commit-message.js';
 export * from './execution/result-parser.js';
 export * from './execution/check-runner.js';
+export * from './execution/check-service.js';
 export * from './execution/context-assembler.js';
 export * from './board/merge-detector.js';
 export * from './specs/agent-run.js';

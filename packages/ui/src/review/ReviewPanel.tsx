@@ -8,6 +8,7 @@ import type { CommandOutput as QueryOutputCommand, QueryOutput } from '@specforg
 import type { CoreSession } from '../core/core-session.js';
 import { RunContext } from '../executions/ExecutionsArea.js';
 import { RunLog } from '../executions/RunLog.js';
+import { CheckConfirmation } from './CheckConfirmation.js';
 import { DiffView } from './DiffView.js';
 
 type Review = QueryOutput<'review.get'>;
@@ -261,6 +262,7 @@ export function ReviewPanel({ session, projectId, storyId, onDecided }: ReviewPa
       {tab === 'review' && (
         <>
           <Summary session={session} projectId={projectId} storyId={storyId} runId={runId} review={review} result={result} />
+          <CheckConfirmation session={session} projectId={projectId} runId={runId} />
           <Decision
             session={session}
             projectId={projectId}

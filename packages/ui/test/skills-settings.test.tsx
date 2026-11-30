@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0
+// @vitest-environment happy-dom
+// US-119: Settings → Project → Skills — list, customize, edit with the front-matter form, effective text, diff to base,
+// reset to base and refresh on external changes (FR-126, UF-21).
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
+import { cleanupChecked } from './styled-controls.js';
+import { SkillsSettings } from '../src/settings/SkillsSettings.js';
+import { closeFakeCores, fakeCoreWithEvents } from './fake-core.js';
+
+afterEach(() => {
+  cleanupChecked();
+  closeFakeCores();
+});
+
+type Row = QueryOutput<'skills.list'>['skills'][number];
+type Detail = QueryOutput<'skills.get'>;
+const ARTIFACTS = [
+  'intent',
+  'requirements',
+  'design',
+  'epics',
+  'stories',
+  'test_concepts',
+  'implementation',
+  'quality_check',
+  'analyze',
+] as const;
+
+const row = (artifact: Row['artifact'], patch: Partial<Row> = {}): Row => ({
+  artifact,
+  source: 'base',
+  mode: null,
+  path: null,
+  contentHash: 'abc',
+  status: 'ok',
+  error: null,
+  modifiedAt: null,
+  ...patch,
+});
+
+const EMPTY_FORM = { mode: 'extend' as const, requiredSections: [], requiredFields: [], dod: [], checks: [], body: '- Add rules.' };
+
+function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
+  const rows = new Map(ARTIFACTS.map((a) => [a, row(a, initial[a])]));
+  const forms = new Map<string, Detail['project']>();
+  for (const [a, r] of rows)
+    if (r.source === 'project')
+      forms.set(a, { path: r.path!, hash: 'h1', content: '---\n…', form: { ...EMPTY_FORM, mode: r.mode ?? 'extend' } });
+  const calls = { customize: vi.fn(), save: vi.fn(), reset: vi.fn() };
+  const handlers = {
+    'skills.list': async () => ({ skills: [...rows.values()], issues: [] }),
+    'skills.get': async ({ artifact }: { artifact: Row['artifact'] }): Promise<Detail> => {
+      const r = rows.get(artifact)!;
+      const project = forms.get(artifact) ?? null;
+      return {
+        artifact,
+        source: r.source,
+        mode: r.mode,
+        base: `Base rules for ${artifact}.`,
+        effective:
+          r.source === 'project'
+            ? `Base rules for ${artifact}.\n\n## Project rules\n\n${project?.form?.body ?? ''}`
+            : `Base rules for ${artifact}.`,
+        requiredSections: [],
+        requiredFields: [],
+        dod: [],
+        checks: [],
+        project,
+        error: r.error,
+      };
+    },
+    'skills.customize': async ({ artifact }: CommandInput<'skills.customize'>) => {
+      calls.customize(artifact);
+      const path = `.specforge/skills/${artifact}/SKILL.md`;
+      rows.set(artifact, row(artifact, { source: 'project', mode: 'extend', path, modifiedAt: '2026-11-30T09:00:00.000Z' }));
+      forms.set(artifact, { path, hash: 'h1', content: '---\n…', form: EMPTY_FORM });
+      return { ok: true as const, path };
+    },
+    'skills.save': async (input: CommandInput<'skills.save'>) => {
+      calls.save(input);
+      return { ok: true as const, hash: 'h2' };
+    },
+    'skills.reset': async ({ artifact }: CommandInput<'skills.reset'>) => {
+      calls.reset(artifact);
+      rows.set(artifact, row(artifact));
+      forms.delete(artifact);
+      return { ok: true as const };
+    },
+  };
+  return { rows, calls, handlers };
+}
+
+async function renderSkills(b = backend()) {
+  const { session, server } = await fakeCoreWithEvents(b.handlers as never);
+  render(<SkillsSettings session={session} projectId="p1" />);
+  await screen.findByRole('table', { name: 'Skills' });
+  return { ...b, server };
+}
+
+const rowOf = (label: string) => screen.getByRole('row', { name: new RegExp(`^${label}\\b`) });
+
+describe('US-119 AC-1: every artifact type with effective source, status and last change', () => {
+  it('lists Base, Extended, Replaced and invalid skills', async () => {
+    await renderSkills(
+      backend({
+        stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md', modifiedAt: '2026-11-30T09:00:00.000Z' },
+        design: { source: 'project', mode: 'replace', path: '.specforge/skills/design/SKILL.md' },
+        epics: { status: 'invalid', path: '.specforge/skills/epics/SKILL.md', error: 'description: Required.' },
+      }),
+    );
+    expect(screen.getAllByRole('row')).toHaveLength(10);
+    expect(within(rowOf('User stories')).getByText('Extended')).toBeInTheDocument();
+    expect(within(rowOf('User stories')).getByText('2026-11-30')).toBeInTheDocument();
+    expect(within(rowOf('Design')).getByText('Replaced')).toBeInTheDocument();
+    expect(within(rowOf('Intent')).getByText('Base')).toBeInTheDocument();
+    expect(within(rowOf('Epics')).getByText('Invalid')).toBeInTheDocument();
+    expect(within(rowOf('Epics')).getByText('description: Required.')).toBeInTheDocument();
+  });
+});
+
+describe('US-119 AC-2: customize creates the project skill and the form edits it', () => {
+  it('Customize creates it; mode, sections, fields and rules are saved with the file hash', async () => {
+    const { calls } = await renderSkills();
+    await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Customize' }));
+    expect(calls.customize).toHaveBeenCalledWith('stories');
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Project skill' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Replace' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Required sections (one per line)' }), 'Definition of Ready');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Required fields (one per line)' }), 'size{enter}epic');
+    const body = screen.getByRole('textbox', { name: 'Skill text' });
+    await userEvent.clear(body);
+    await userEvent.type(body, 'Every story names its persona.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save skill' }));
+
+    await waitFor(() =>
+      expect(calls.save).toHaveBeenCalledWith({
+        projectId: 'p1',
+        artifact: 'stories',
+        form: {
+          mode: 'replace',
+          requiredSections: ['Definition of Ready'],
+          requiredFields: ['size', 'epic'],
+          dod: [],
+          checks: [],
+          body: 'Every story names its persona.',
+        },
+        expectedHash: 'h1',
+      }),
+    );
+    expect(await screen.findByText('Skill saved')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Definition of done/ })).not.toBeInTheDocument();
+  });
+
+  it('the implementation skill also edits DoD items and check commands', async () => {
+    const { calls } = await renderSkills(
+      backend({ implementation: { source: 'project', mode: 'extend', path: '.specforge/skills/implementation/SKILL.md' } }),
+    );
+    await userEvent.click(within(rowOf('Implementation')).getByRole('button', { name: 'Implementation' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Project skill' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Definition of done (one item per line: id: text)' }),
+      'tests: Tests are green.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add check command' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Check 1 id' }), 'unit');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Check 1 command' }), 'pnpm test --reporter "dot dash"');
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Check 1 timeout (s)' }), '600');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Check 1 pass pattern' }), 'failed: (\\d+)');
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Check 1 max' }), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Save skill' }));
+
+    await waitFor(() => expect(calls.save).toHaveBeenCalled());
+    expect(calls.save.mock.calls[0]![0].form).toMatchObject({
+      dod: [{ id: 'tests', text: 'Tests are green.' }],
+      checks: [
+        {
+          id: 'unit',
+          argv: ['pnpm', 'test', '--reporter', 'dot dash'],
+          timeoutSec: 600,
+          passCondition: { pattern: 'failed: (\\d+)', max: 0 },
+        },
+      ],
+    });
+  });
+});
+
+describe('US-119 AC-3: Effective and Diff to base tabs', () => {
+  it('shows the resolved text read-only and a merge view against the base', async () => {
+    await renderSkills(backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } }));
+    await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    expect(await screen.findByText(/## Project rules/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Diff to base' }));
+    expect(await screen.findByTestId('diff-view')).toBeInTheDocument();
+  });
+});
+
+describe('US-119 AC-4: reset to base after confirmation', () => {
+  it('deletes the project skill; the list shows Base again', async () => {
+    const { calls } = await renderSkills(
+      backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } }),
+    );
+    await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reset to base' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(calls.reset).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to base' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset to base' }));
+    expect(calls.reset).toHaveBeenCalledWith('stories');
+    await waitFor(() => expect(within(rowOf('User stories')).getByText('Base')).toBeInTheDocument());
+  });
+});
+
+describe('US-119 AC-5: external changes refresh the list', () => {
+  it('reloads on skills.changed for the project and shows the validation error', async () => {
+    const { rows, server } = await renderSkills();
+    rows.set('epics', row('epics', { status: 'invalid', path: '.specforge/skills/epics/SKILL.md', error: 'Invalid YAML front-matter.' }));
+    server.emit('skills.changed', { projectId: 'other' });
+    server.emit('skills.changed', { projectId: 'p1' });
+    expect(await within(rowOf('Epics')).findByText('Invalid YAML front-matter.')).toBeInTheDocument();
+  });
+});

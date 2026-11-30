@@ -32,8 +32,8 @@ export interface ProjectContextsOptions {
   /** Watch the workspace for external edits (off in unit tests that do not need it). */
   watch: boolean;
   onReconcile?(projectId: string, event: ReconcileEvent): void;
-  /** External changes were indexed (→ dashboard read model, US-060). */
-  onIndexed?(projectId: string): void;
+  /** External changes were indexed (→ dashboard read model, US-060); `paths` are the changed workspace paths. */
+  onIndexed?(projectId: string, paths: readonly string[]): void;
 }
 
 /** Exactly one project is open at a time; only the open project is watched and indexed (service_design.md). */
@@ -71,7 +71,7 @@ export class ProjectContexts {
       context.watcher = await watchWorkspace(root, { artifactRoots }, (paths) => {
         const job = reconciler
           .handle(projectId, paths)
-          .then(() => this.options.onIndexed?.(projectId))
+          .then(() => this.options.onIndexed?.(projectId, paths))
           .finally(() => running.delete(job));
         running.add(job);
       });

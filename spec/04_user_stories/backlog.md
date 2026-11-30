@@ -6,10 +6,10 @@ _Last updated: 2026-11-30_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 20 |
+| ready for development | 19 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 116 |
+| done | 117 |
 | **Total** | **137** |
 
 ## Stories
@@ -134,7 +134,7 @@ _Last updated: 2026-11-30_
 | US-116 | Base skills and skill resolver | Artifact skills (Release 3) | M | done |
 | US-117 | Runs use the effective skill and record it | Artifact skills (Release 3) | M | done |
 | US-118 | Validate skill-declared sections and fields | Artifact skills (Release 3) | S | done |
-| US-119 | Manage skills in the settings | Artifact skills (Release 3) | M | ready for development |
+| US-119 | Manage skills in the settings | Artifact skills (Release 3) | M | done |
 | US-120 | Import Claude skills | Artifact skills (Release 3) | S | ready for development |
 | US-121 | Show used skills per run | Artifact skills (Release 3) | S | ready for development |
 | US-122 | Definition of done in prompt and structured result | Definition of done (Release 3) | M | ready for development |

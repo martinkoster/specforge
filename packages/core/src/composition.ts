@@ -42,6 +42,7 @@ import {
   INTENT_TEMPLATE,
   type ClarificationRecord,
   QualityService,
+  PROJECT_SKILLS_FOLDER,
   SkillService,
   INSTRUCTIONS_PATH,
   MergeDetector,
@@ -186,9 +187,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const contexts = new ProjectContexts({
     index,
     watch: options.watch ?? true,
-    onIndexed: (projectId) => {
+    onIndexed: (projectId, paths) => {
       syncFeatures(projectId);
       projectChanged(projectId);
+      // US-119 AC-5: external edits of skill files refresh the skills settings.
+      if (paths.some((p) => p.startsWith(`${PROJECT_SKILLS_FOLDER}/`))) skillsChanged(projectId);
     },
     onReconcile: (projectId, event) => {
       if (event.type === 'story-added') void epics.storiesAdded(projectId, [event.storyId]).catch(() => undefined);
@@ -208,7 +211,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     return new WorkspaceFiles(path, { artifactRoots: [specRootOf(projectId), '.specforge'] });
   };
   // US-117: effective skills from the bundled base skills and `.specforge/skills/**/SKILL.md` (ADR-027); project instructions (FR-050).
-  const skills = new SkillService({ skillFiles: (projectId) => projectSkillFiles(workspaceFiles(projectId)) });
+  const skills = new SkillService({
+    skillFiles: (projectId) => projectSkillFiles(workspaceFiles(projectId)),
+    files: (projectId) => workspaceFiles(projectId),
+    layout: (projectId) => specLayout(specRootOf(projectId)),
+  });
+  const skillsChanged = (projectId: string) => {
+    if (!closing) emit?.('skills.changed', { projectId });
+  };
+  /** Skill changes made in the settings are announced at once (the watcher ignores SpecForge's own writes). */
+  const changedSkills = async <T extends { ok: boolean }>(projectId: string, result: Promise<T>): Promise<T> => {
+    const r = await result;
+    if (r.ok) skillsChanged(projectId);
+    return r;
+  };
   const projectInstructions = async (projectId: string) =>
     ((await workspaceFiles(projectId).read(INSTRUCTIONS_PATH))?.content ?? '').trim() || null;
   const reindexIn = async (projectId: string, path: string) => {
@@ -1895,6 +1911,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       }));
     },
     'projectSettings.get': ({ projectId }) => projectSettings.get(projectId),
+    'skills.list': ({ projectId }) => skills.list(projectId),
+    'skills.get': ({ projectId, artifact }) => skills.detail(projectId, artifact),
+    'skills.customize': ({ projectId, artifact }) => changedSkills(projectId, skills.customize(projectId, artifact)),
+    'skills.save': ({ projectId, artifact, form, expectedHash }) =>
+      changedSkills(projectId, skills.save(projectId, artifact, form, expectedHash)),
+    'skills.reset': ({ projectId, artifact }) => changedSkills(projectId, skills.reset(projectId, artifact)),
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),

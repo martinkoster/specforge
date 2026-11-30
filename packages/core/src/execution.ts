@@ -246,12 +246,12 @@ export class ContextPromptBuilder implements RunPromptBuilder {
 }
 
 /** The files below `.specforge/skills/` of a workspace (US-117, ADR-027). */
-export async function projectSkillFiles(files: WorkspaceFiles): Promise<{ path: string; content: string }[]> {
-  const out: { path: string; content: string }[] = [];
+export async function projectSkillFiles(files: WorkspaceFiles): Promise<{ path: string; content: string; modifiedAt: string | null }[]> {
+  const out: { path: string; content: string; modifiedAt: string | null }[] = [];
   for (const path of await files.list()) {
     if (!path.startsWith(`${PROJECT_SKILLS_FOLDER}/`)) continue;
     const file = await files.read(path);
-    if (file) out.push({ path, content: file.content });
+    if (file) out.push({ path, content: file.content, modifiedAt: await files.modifiedAt(path) });
   }
   return out;
 }

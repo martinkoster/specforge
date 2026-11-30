@@ -94,11 +94,12 @@ export interface SkillIssue {
   message: string;
 }
 
-const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+/** YAML front-matter of a SKILL.md file (group 1: the YAML). */
+export const SKILL_FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
 /** Parses and validates a SKILL.md file (`origin` names it in error messages). */
 export function parseSkill(content: string, origin: string): SkillParseResult {
-  const match = FRONT_MATTER.exec(content);
+  const match = SKILL_FRONT_MATTER.exec(content);
   if (!match) return { ok: false, error: `${origin}: the skill has no YAML front-matter.` };
   let raw: unknown;
   try {

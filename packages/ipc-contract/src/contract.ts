@@ -254,6 +254,37 @@ const DecisionItem = z.object({
 const SpecStart = z.union([z.object({ ok: z.literal(true), runId: z.string() }), z.object({ ok: z.literal(false), reason: z.string() })]);
 const SpecDecision = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
 
+// Artifact skills (US-119, FR-126, UF-21).
+const SkillArtifact = z.enum([
+  'intent',
+  'requirements',
+  'design',
+  'epics',
+  'stories',
+  'test_concepts',
+  'implementation',
+  'quality_check',
+  'analyze',
+]);
+const SkillMode = z.enum(['extend', 'replace']);
+const DodItem = z.object({ id: z.string().min(1), text: z.string().min(1) });
+const CheckCommand = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).optional(),
+  argv: z.array(z.string().min(1)).min(1),
+  timeoutSec: z.number().int().positive().optional(),
+  passCondition: z.object({ pattern: z.string().min(1), min: z.number().optional(), max: z.number().optional() }).optional(),
+});
+const SkillForm = z.object({
+  mode: SkillMode,
+  requiredSections: z.array(z.string().min(1)),
+  requiredFields: z.array(z.string().min(1)),
+  dod: z.array(DodItem),
+  checks: z.array(CheckCommand),
+  body: z.string(),
+});
+const SkillChange = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string() })]);
+
 export const CONTRACT_VERSION = '1.0.0';
 
 const Vcs = z.union([z.object({ mode: z.literal('git'), branch: z.string().nullable() }), z.object({ mode: z.literal('none') })]);
@@ -428,6 +459,21 @@ export const CONTRACT = {
     'projectSettings.save': {
       input: z.object({ projectId: z.string().min(1), settings: ProjectSettings }),
       output: SaveSettingsResult,
+    },
+    /** US-119 AC-2: creates the project skill of an artifact type from a template (mode extend). */
+    'skills.customize': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillArtifact }),
+      output: z.union([z.object({ ok: z.literal(true), path: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
+    },
+    /** US-119 AC-2: saves the front-matter form and body of the project skill. */
+    'skills.save': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillArtifact, form: SkillForm, expectedHash: z.string().nullable() }),
+      output: z.union([z.object({ ok: z.literal(true), hash: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
+    },
+    /** US-119 AC-4: deletes the project skill; the base skill applies again. */
+    'skills.reset': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillArtifact }),
+      output: SkillChange,
     },
     'projectSettings.saveInstructions': {
       input: z.object({ projectId: z.string().min(1), content: z.string(), expectedHash: z.string().nullable() }),
@@ -1428,6 +1474,42 @@ export const CONTRACT = {
       input: z.object({}),
       output: z.array(z.object({ key: z.string(), label: z.string(), enabled: z.boolean() })),
     },
+    /** US-119 AC-1: every artifact type with effective source, status and last change; skill file issues. */
+    'skills.list': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        skills: z.array(
+          z.object({
+            artifact: SkillArtifact,
+            source: z.enum(['base', 'project']),
+            mode: SkillMode.nullable(),
+            path: z.string().nullable(),
+            contentHash: z.string(),
+            status: z.enum(['ok', 'invalid']),
+            error: z.string().nullable(),
+            modifiedAt: z.string().nullable(),
+          }),
+        ),
+        issues: z.array(z.object({ path: z.string(), message: z.string() })),
+      }),
+    },
+    /** US-119 AC-2/AC-3: base and effective text and the project skill of an artifact type. */
+    'skills.get': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillArtifact }),
+      output: z.object({
+        artifact: SkillArtifact,
+        source: z.enum(['base', 'project']),
+        mode: SkillMode.nullable(),
+        base: z.string(),
+        effective: z.string(),
+        requiredSections: z.array(z.string()),
+        requiredFields: z.array(z.string()),
+        dod: z.array(DodItem),
+        checks: z.array(CheckCommand),
+        project: z.object({ path: z.string(), hash: z.string(), content: z.string(), form: SkillForm.nullable() }).nullable(),
+        error: z.string().nullable(),
+      }),
+    },
     'projectSettings.get': {
       input: z.object({ projectId: z.string().min(1) }),
       output: z.object({
@@ -1631,6 +1713,8 @@ export const CONTRACT = {
     'features.deltaUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
     /** The impact list of a feature changed (agent items, US-088). */
     'features.impactUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
+    /** Project skill files changed (settings or external edits, US-119 AC-5). */
+    'skills.changed': z.object({ projectId: z.string() }),
     /** A feature wizard draft changed (AI review finished, US-083). */
     'features.wizardUpdated': z.object({ projectId: z.string(), wizardId: z.string() }),
   },

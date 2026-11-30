@@ -35,4 +35,5 @@ As a **product owner**, I want to **confirm the exact check commands of a projec
 - The confirmation is stored only in the local database (`check_confirmation`), so clones never arrive confirmed. The full DoD checklist in the review is US-125.
 
 ## Test Coverage
+- Lines: `check-service.ts` 100 %, `CheckConfirmation.tsx` 94.1 %; full suite 1607 passed.
 - Tests: `packages/application/test/check-service.test.ts` (4), `packages/ui/test/check-confirmation.test.tsx` (4), `packages/core/test/skills-runs-ipc.test.ts` (US-123 test extended with confirm + run now over IPC, +1 AC-4) — 9 new.

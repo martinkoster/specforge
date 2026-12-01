@@ -295,6 +295,39 @@ const CheckResult = z.object({
   outputRef: z.string().nullable(),
   createdAt: z.string(),
 });
+const WorkshopSession = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  intentPath: z.string(),
+  state: z.enum(['open', 'paused', 'finished', 'abandoned']),
+  agentSessionId: z.string().nullable(),
+  skillHash: z.string(),
+  keyPoints: z.array(z.object({ id: z.string(), label: z.string(), coverage: z.enum(['open', 'partial', 'covered']) })),
+  summary: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+const WorkshopTurn = z.object({
+  sessionId: z.string(),
+  seq: z.number().int(),
+  status: z.enum(['running', 'completed', 'failed']),
+  question: z
+    .object({ text: z.string(), keyPointId: z.string().nullable(), why: z.string().nullable(), suggestions: z.array(z.string()) })
+    .nullable(),
+  answer: z.string().nullable(),
+  skipped: z.boolean(),
+  runId: z.string().nullable(),
+  baselineRef: z.string().nullable(),
+  afterRef: z.string().nullable(),
+  changedSections: z.array(z.string()),
+  proposeFinish: z.boolean(),
+  coverageBefore: z.record(z.string(), z.enum(['open', 'partial', 'covered'])),
+  rawAnswer: z.string().nullable(),
+  error: z.string().nullable(),
+  revertedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+const WorkshopResult = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
 const SkillChange = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string() })]);
 
 export const CONTRACT_VERSION = '1.0.0';
@@ -508,6 +541,39 @@ export const CONTRACT = {
         z.object({ ok: z.literal(true), imported: z.array(z.string()) }),
         z.object({ ok: z.literal(false), error: z.string(), conflicts: z.array(SkillArtifact) }),
       ]),
+    },
+    /** US-127 AC-1: the single non-finished workshop session of the intent file, or a new one (its first turn starts). */
+    'workshop.start': {
+      input: z.object({ projectId: z.string().min(1), intentPath: z.string().min(1).optional() }),
+      output: z.union([
+        z.object({ ok: z.literal(true), session: WorkshopSession }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    /** US-127 AC-2: the answer to the current question (or skip / focus on a key point) starts the next turn. */
+    'workshop.answer': {
+      input: z.object({
+        sessionId: z.string().min(1),
+        answer: z.union([
+          z.object({ answer: z.string().min(1) }),
+          z.object({ skip: z.literal(true) }),
+          z.object({ focusKeyPointId: z.string().min(1) }),
+        ]),
+      }),
+      output: WorkshopResult,
+    },
+    /** US-127 AC-3: restores the intent file before the last update (three-way if edited since). */
+    'workshop.undo': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), seq: z.number().int() }),
+        z.object({ ok: z.literal(false), reason: z.string(), conflict: z.literal(true).optional() }),
+      ]),
+    },
+    /** US-127 AC-5: open key points under Open questions, intent Draft, session finished. */
+    'workshop.finish': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: WorkshopResult,
     },
     /** US-124 AC-2: confirms the check commands with the fingerprint the user saw (machine-local). */
     'checks.confirm': {
@@ -1588,6 +1654,11 @@ export const CONTRACT = {
       input: z.object({ projectId: z.string().min(1) }),
       output: z.array(z.object({ path: z.string(), name: z.string(), description: z.string().nullable(), preview: z.string() })),
     },
+    /** US-127: a workshop session with its turns; `running` while an agent turn is in progress. */
+    'workshop.get': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: z.object({ session: WorkshopSession, turns: z.array(WorkshopTurn), running: z.boolean() }).nullable(),
+    },
     /** US-124 AC-1: declared check commands of the implementation skill and their confirmation state. */
     'checks.pending': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -1808,6 +1879,8 @@ export const CONTRACT = {
     'features.impactUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
     /** Project skill files changed (settings or external edits, US-119 AC-5). */
     'skills.changed': z.object({ projectId: z.string() }),
+    /** A workshop session changed: turn started or finished, undo, finish (US-127). */
+    'workshop.updated': z.object({ projectId: z.string(), sessionId: z.string() }),
     /** A feature wizard draft changed (AI review finished, US-083). */
     'features.wizardUpdated': z.object({ projectId: z.string(), wizardId: z.string() }),
   },

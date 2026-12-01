@@ -53,6 +53,8 @@ export interface PendingPermission {
   requestedAt: string;
   /** Stories (active or unmerged) that touched the written files: *Overlap with US-x* (US-097 AC-4). */
   overlaps?: string[];
+  /** The only folder or file the run may write (spec and workshop runs). */
+  writeScope?: string;
 }
 
 export interface PermissionBrokerDeps {
@@ -205,6 +207,7 @@ export class PermissionBroker {
       outsideWorkspace: record.outsideWorkspace,
       requestedAt: record.requestedAt,
       ...(overlaps.length ? { overlaps } : {}),
+      ...(run.writeScope !== undefined ? { writeScope: run.writeScope } : {}),
     };
     return new Promise((resolve) => {
       this.waiting.set(record.id, { pending, resolve });

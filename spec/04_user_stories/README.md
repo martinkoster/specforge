@@ -253,7 +253,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-127](US-127-workshop-core.md) | Intent workshop sessions in the core | M | ready for development |
+| [US-127](US-127-workshop-core.md) | Intent workshop sessions in the core | M | done |
 | [US-128](US-128-workshop-view.md) | Intent workshop view | M | ready for development |
 | [US-129](US-129-workshop-pause-resume.md) | Pause and resume the workshop | S | ready for development |
 | [US-130](US-130-workshop-adopted-codebase.md) | Workshop on an adopted codebase | S | ready for development |
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 124 |
+| done | 125 |
 | in progress | 0 |
-| ready for development | 12 |
+| ready for development | 11 |
 
 ## Requirement coverage (Release 1)
 

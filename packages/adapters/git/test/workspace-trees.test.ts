@@ -47,3 +47,17 @@ describe('US-098: workspace baselines (git)', () => {
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('untracked before\n');
   });
 });
+
+describe('US-127 AC-3: intent baselines as git blobs', () => {
+  it('writes a blob without touching index or working tree and reads it back', async () => {
+    const repo = makeRepo('sf-blob-');
+    commitFile(repo, 'README.md', 'r\n', 'r');
+    const statusBefore = sh(repo, 'status', '--porcelain');
+    const trees = new WorkspaceTrees();
+    const ref = await trees.writeBlob(repo, '# Intent\n\nÄnderung\n');
+    expect(ref).toMatch(/^[0-9a-f]{40,64}$/);
+    expect((await trees.content(repo, ref))?.toString('utf8')).toBe('# Intent\n\nÄnderung\n');
+    expect(await trees.writeBlob(repo, '# Intent\n\nÄnderung\n')).toBe(ref);
+    expect(sh(repo, 'status', '--porcelain')).toBe(statusBefore);
+  });
+});

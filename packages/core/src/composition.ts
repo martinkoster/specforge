@@ -11,6 +11,7 @@ import {
   specCommitMessage,
   SpecRunService,
   ChatService,
+  WorkshopService,
   buildDashboard,
   EpicService,
   EpicReviewService,
@@ -90,6 +91,7 @@ import {
   FeatureEventRepository,
   BaselineRepository,
   ChatChangeRepository,
+  WorkshopRepository,
   EpicReviewRepository,
   ArtifactRevisionRepository,
   DecisionItemRepository,
@@ -1276,6 +1278,55 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
   });
 
+  // US-127 (ADR-029): intent workshop — `workshop` runs resuming the agent session, writes only to the intent file
+  // through the relay, per-turn baselines of the intent file as git blobs / snapshot objects.
+  const workshopSessions = new WorkshopRepository(database.sqlite);
+  const workshop = new WorkshopService({
+    store: execution,
+    sessions: workshopSessions,
+    adapter: agentAdapter,
+    skills,
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
+    files: (projectId) => workspaceFiles(projectId),
+    blobs: {
+      put: async (projectId, content) =>
+        vcsModes.get(projectId) === 'none'
+          ? new SnapshotStore(snapshotRoot(options.appDataDir, projectId)).putObject(Buffer.from(content, 'utf8'))
+          : workspaceTrees.get().writeBlob(specFolder(projectId, '.'), content),
+      get: async (projectId, ref) => {
+        if (vcsModes.get(projectId) !== 'none')
+          return (await workspaceTrees.get().content(specFolder(projectId, '.'), ref))?.toString('utf8');
+        try {
+          return new SnapshotStore(snapshotRoot(options.appDataDir, projectId)).readObject(ref).toString('utf8');
+        } catch {
+          return undefined;
+        }
+      },
+    },
+    onIntentChanged: async (projectId, path, runId) => {
+      if (runId) await approvals.markDraftAfterAiChange(projectId, [path], runId).catch(() => undefined);
+      await reindexIn(projectId, path).catch(() => undefined);
+      projectChanged(projectId);
+    },
+    onUpdated: (session) => {
+      if (!closing) emit?.('workshop.updated', { projectId: session.projectId, sessionId: session.id });
+    },
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    newId: randomUUID,
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    now: () => new Date().toISOString(),
+  });
+
   // US-060: the recommended next step over the indexed project state (ADR-017).
   const GENERATED_PHASE: Partial<Record<GenerationTarget, SpecPhase>> = {
     requirements: 'requirements',
@@ -1769,6 +1820,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return { id: thread.id, title: thread.title };
     },
     'chat.send': async ({ threadId, text }) => chat.send(threadId, text),
+    'workshop.start': async ({ projectId, intentPath }) => workshop.start(projectId, intentPath),
+    'workshop.answer': async ({ sessionId, answer }) => workshop.answer(sessionId, answer),
+    'workshop.undo': async ({ sessionId }) => workshop.undo(sessionId),
+    'workshop.finish': async ({ sessionId }) => workshop.finish(sessionId),
     'runs.cancel': async ({ runId }) => {
       const run = execution.run(runId);
       if (!run?.storyId) return { ok: false as const, reason: `Run ${runId} is not active.` };
@@ -1885,6 +1940,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         })),
       });
     },
+    'workshop.get': async ({ sessionId }) => workshop.get(sessionId) ?? null,
     'chat.threads': async ({ projectId }) =>
       chat.threads(projectId).map((t) => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, active: chat.isAnswering(t.id) })),
     'chat.messages': async ({ threadId }) =>
@@ -2027,7 +2083,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       broker.shutdown();
       await runs.shutdown();
       await scheduler.idle();
-      await Promise.allSettled([specRuns.idle(), quality.idle(), clarifications.idle(), merges.idle(), chat.idle()]);
+      await Promise.allSettled([specRuns.idle(), quality.idle(), clarifications.idle(), merges.idle(), chat.idle(), workshop.idle()]);
       await contexts.close();
       database.close();
     },

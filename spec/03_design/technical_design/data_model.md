@@ -724,13 +724,20 @@ Feature columns on `story` (`feature_id`, `reworks`), `epic` (`feature_id`) and 
 |---|---|---|
 | session_id | TEXT FK→workshop_session | PK (session_id, seq) |
 | seq | INTEGER | |
-| question | TEXT (JSON) | `{text, keyPointId, why, suggestions[]}` |
+| status | TEXT | running / completed / failed |
+| question | TEXT (JSON) NULL | `{text, keyPointId, why, suggestions[]}`; null when the block was missing or invalid |
 | answer | TEXT NULL | |
 | skipped | INTEGER DEFAULT 0 | |
 | run_id | TEXT FK→run NULL | |
-| baseline_ref | TEXT | git blob or snapshot blob of the intent file before the turn |
+| baseline_ref | TEXT NULL | git blob or snapshot blob of the intent file before the turn (null: file did not exist) |
+| after_ref | TEXT NULL | blob after the turn (= baseline_ref when the turn did not change the file); undo compares it with the current file (three-way when edited since) |
 | changed_sections | TEXT (JSON) | |
+| propose_finish | INTEGER DEFAULT 0 | |
+| coverage_before | TEXT (JSON) | key-point coverage before the turn; undo restores it |
+| raw_answer | TEXT NULL | the agent's answer when the `specforge-workshop` block was missing or invalid |
+| error | TEXT NULL | failed turn |
 | reverted_at | TEXT NULL | |
+| created_at | TEXT | |
 
 ## 3. ERD
 

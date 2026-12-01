@@ -783,6 +783,45 @@ export const MIGRATIONS: readonly Migration[] = [
       primary key (run_id, attempt, check_id)
     );`,
   },
+  {
+    version: 38,
+    name: 'workshop',
+    // Intent workshop (US-127, FR-118–FR-120, ADR-029): sessions with key-point coverage and one row per agent turn with
+    // the intent file's baseline blob before and after the turn. Workflow state outside the rebuildable index.
+    sql: `create table workshop_session (
+      id text primary key,
+      project_id text not null references project(id) on delete cascade,
+      intent_path text not null,
+      state text not null check (state in ('open', 'paused', 'finished', 'abandoned')),
+      agent_session_id text,
+      skill_hash text not null,
+      key_points text not null check (json_valid(key_points)),
+      summary text not null default '',
+      created_at text not null,
+      updated_at text not null
+    );
+    create unique index workshop_session_open on workshop_session (project_id, intent_path)
+      where state not in ('finished', 'abandoned');
+    create table workshop_turn (
+      session_id text not null references workshop_session(id) on delete cascade,
+      seq integer not null,
+      status text not null check (status in ('running', 'completed', 'failed')),
+      question text check (question is null or json_valid(question)),
+      answer text,
+      skipped integer not null default 0,
+      run_id text references run(id) on delete set null,
+      baseline_ref text,
+      after_ref text,
+      changed_sections text not null default '[]' check (json_valid(changed_sections)),
+      propose_finish integer not null default 0,
+      coverage_before text not null default '{}' check (json_valid(coverage_before)),
+      raw_answer text,
+      error text,
+      reverted_at text,
+      created_at text not null,
+      primary key (session_id, seq)
+    );`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

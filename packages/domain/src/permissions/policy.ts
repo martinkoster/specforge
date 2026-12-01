@@ -48,7 +48,17 @@ const SHELL_OPERATORS = /&&|\|\||[;|&`<>\n]|\$\(/;
 export function hasShellOperators(command: string): boolean {
   return SHELL_OPERATORS.test(command);
 }
-const SPEC_KINDS = new Set(['clarify', 'generate', 'refine', 'quality_check', 'decision_options', 'analyze', 'feature_review', 'impact']);
+const SPEC_KINDS = new Set([
+  'clarify',
+  'generate',
+  'refine',
+  'quality_check',
+  'decision_options',
+  'analyze',
+  'feature_review',
+  'impact',
+  'workshop',
+]);
 
 export function runKindBucket(runKind: string): Exclude<AppliesTo, 'all'> | 'none' {
   if (runKind === 'implement' || runKind === 'correct') return 'implementation';

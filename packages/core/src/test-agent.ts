@@ -92,8 +92,64 @@ const TEST_CONCEPTS = [
   '',
 ].join('\n');
 
+const WORKSHOP_MARKER = '<!-- workshop -->';
+
+/**
+ * US-127: an intent workshop turn. The opening turn writes the intent skeleton; an answer becomes the section of the
+ * first open key point (Edit before the marker) and covers it; a skipped question leaves it partly covered. Every turn
+ * asks about the next open key point and ends with a `specforge-workshop` block (no question once all are covered).
+ */
+function workshopTurn(prompt: string): MockStep[] {
+  const path = /(?:in|Update) (\S+\.md)/.exec(prompt)?.[1] ?? 'spec/01_intent/intent.md';
+  const points = [...prompt.matchAll(/^- (\w+) \(([^)]+)\): (open|partial|covered)$/gm)].map(([, id, label, state]) => ({
+    id: id!,
+    label: label!,
+    state: state!,
+  }));
+  const steps: MockStep[] = [];
+  const answer = /The user answered:\n([\s\S]*?)\n\n/.exec(prompt)?.[1];
+  const current = points.find((p) => p.state === 'open');
+  const coverage: { keyPointId: string; state: string }[] = [];
+  const changedSections: string[] = [];
+  if (/Start the workshop/.test(prompt)) {
+    steps.push({
+      type: 'tool',
+      toolName: 'Write',
+      input: { file_path: path, content: `---\nkind: intent\napproval: draft\n---\n# Intent\n\n${WORKSHOP_MARKER}\n` },
+    });
+  } else if (answer && current) {
+    steps.push({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path: path, old_string: WORKSHOP_MARKER, new_string: `## ${current.label}\n${answer}\n\n${WORKSHOP_MARKER}` },
+    });
+    coverage.push({ keyPointId: current.id, state: 'covered' });
+    changedSections.push(current.label);
+  } else if (/skipped this question/.test(prompt) && current) {
+    coverage.push({ keyPointId: current.id, state: 'partial' });
+  }
+  const handled = new Set(coverage.map((c) => c.keyPointId));
+  const next = points.find((p) => p.state === 'open' && !handled.has(p.id));
+  const block = {
+    question: next
+      ? {
+          text: `What should the intent say about ${next.label.toLowerCase()}?`,
+          keyPointId: next.id,
+          why: `${next.label} is still open.`,
+          suggestions: [`${next.label}: option A`, `${next.label}: option B`],
+        }
+      : null,
+    coverage,
+    changedSections,
+    proposeFinish: !next,
+  };
+  steps.push({ type: 'result', text: `Noted.\n\`\`\`specforge-workshop\n${JSON.stringify(block)}\n\`\`\`\n` });
+  return steps;
+}
+
 export function testAgentScript(request: RunRequest): MockStep[] {
   const { prompt } = request;
+  if (request.kind === 'workshop') return workshopTurn(prompt);
   // US-089: delta generation — a new element with the next free ID, a modified and a deprecated element (Edit), and in
   // the design phase a new ADR (written as Accepted; SpecForge makes it Proposed).
   const delta = /^Generate the delta (requirements|design) for the feature intent \S+ \((FI-\d+)\)/.exec(prompt);

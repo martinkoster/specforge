@@ -371,7 +371,19 @@ const ExecDefaults = z.object({
   mergeCheckIntervalS: z.number().int(),
 });
 const SaveSettingsResult = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), errors: z.array(z.string()) })]);
-const ConnectionResult = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string() })]);
+const ConnectionResult = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({
+    ok: z.literal(false),
+    /** Always redacted. */
+    error: z.string(),
+    /** US-133 AC-4: known causes with explanation, next step and an optional Claude Console page. */
+    code: z.enum(['invalid_key', 'no_credit', 'rate_limited', 'network', 'runtime_error']).optional(),
+    explanation: z.string().optional(),
+    nextStep: z.string().optional(),
+    link: z.enum(['keys', 'billing', 'limits']).nullable().optional(),
+  }),
+]);
 const SetupStepId = z.enum(['runtime', 'provider', 'git', 'rules', 'defaults', 'summary']);
 const ProjectSettings = z.object({
   baseBranch: z.string(),
@@ -1614,6 +1626,8 @@ export const CONTRACT = {
           connection: z.enum(['ok', 'failed', 'untested']).nullable(),
           settings: z.array(z.object({ name: z.string(), value: z.string().nullable() })),
           fields: z.record(z.string(), z.string()),
+          /** US-133 AC-2: suggested name of a new Anthropic API key. */
+          suggestedKeyName: z.string(),
         }),
         git: z.object({ status: z.enum(['ok', 'warning', 'missing', 'skipped']), version: z.string().nullable(), detail: z.string() }),
         rules: z.object({ count: z.number().int() }),

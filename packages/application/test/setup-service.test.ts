@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { CapabilityMissingError, SetupService, type SecretStore, type SetupDeps, type SetupStore } from '../src/index.js';
+import {
+  CapabilityMissingError,
+  SetupService,
+  classifyConnectionError,
+  suggestedKeyName,
+  type SecretStore,
+  type SetupDeps,
+  type SetupStore,
+} from '../src/index.js';
 
 function setup(overrides: Partial<SetupDeps> = {}) {
   const record = {
@@ -93,7 +101,14 @@ describe('US-012 AC-2: AI provider', () => {
     const { service } = setup();
     await service.saveProvider({ kind: 'anthropic_api_key', apiKey: 'bad' });
 
-    await expect(service.testConnection()).resolves.toEqual({ ok: false, error: 'Invalid API key (401).' });
+    await expect(service.testConnection()).resolves.toEqual({
+      ok: false,
+      error: 'Invalid API key (401).',
+      code: 'invalid_key',
+      explanation: expect.any(String),
+      nextStep: expect.any(String),
+      link: 'keys',
+    });
     expect((await service.state()).steps.find((s) => s.id === 'provider')).toMatchObject({
       status: 'warning',
       detail: expect.stringMatching(/failed/),
@@ -237,6 +252,7 @@ describe('US-110 AC-1: environment status', () => {
         { name: 'AWS_PROFILE', value: 'dev' },
       ],
       fields: { region: 'eu-central-1', profile: 'dev' },
+      suggestedKeyName: 'specforge-machine',
     });
     expect(env.git).toEqual({ status: 'ok', version: '2.56.0', detail: 'Worktrees and in-memory integration merges (merge-tree).' });
     expect(env.rules).toEqual({ count: 3 });
@@ -294,5 +310,52 @@ describe('US-110 AC-3: changing the provider keeps the stored key', () => {
       ok: false,
       errors: ['Enter the API key.'],
     });
+  });
+});
+
+describe('US-133 AC-4: connection errors are classified with explanation and next step', () => {
+  it.each([
+    ['Invalid API key · Fix external API key', 'invalid_key', 'keys'],
+    ['API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}', 'invalid_key', 'keys'],
+    ['Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing', 'no_credit', 'billing'],
+    ['API Error: 429 rate_limit_error: Number of request tokens has exceeded your rate limit', 'rate_limited', 'limits'],
+    ['request to https://api.anthropic.com failed, reason: getaddrinfo ENOTFOUND api.anthropic.com', 'network', null],
+    ['The connection test did not finish within 60 s.', 'network', null],
+    ['Claude Code process exited with code 1', 'runtime_error', null],
+  ])('%s → %s', (error, code, link) => {
+    const c = classifyConnectionError(error);
+    expect(c).toMatchObject({ code, link });
+    expect(c!.explanation.length).toBeGreaterThan(10);
+    expect(c!.nextStep.length).toBeGreaterThan(10);
+  });
+
+  it('leaves unknown errors unclassified', () => {
+    expect(classifyConnectionError('Something odd happened.')).toBeNull();
+  });
+
+  it('redacts the key from the error and classifies it; unknown errors keep only the redacted message', async () => {
+    const key = 'sk-ant-api03-abcdefghijklmnop';
+    const { service } = setup({
+      connectionTest: async () => ({ ok: false, error: `Unexpected reply for key ${key} and secret-value-9876` }),
+    });
+    await service.saveProvider({ kind: 'anthropic_api_key', apiKey: key });
+    const result = await service.testConnection();
+    expect(result).toEqual({ ok: false, error: 'Unexpected reply for key *** and secret-value-9876' });
+
+    const own = setup({ connectionTest: async () => ({ ok: false, error: 'Bad value mysecretvalue42: credit balance is too low' }) });
+    await own.service.saveProvider({ kind: 'foundry', resource: 'r', apiKey: 'mysecretvalue42' });
+    expect(await own.service.testConnection()).toMatchObject({ error: 'Bad value ***: credit balance is too low', code: 'no_credit' });
+  });
+});
+
+describe('US-133 AC-2: suggested key name', () => {
+  it('is specforge-<machine> in lower case with safe characters', () => {
+    expect(suggestedKeyName('DESKTOP-4F2K_Ö.local')).toBe('specforge-desktop-4f2k-local');
+    expect(suggestedKeyName('')).toBe('specforge-machine');
+  });
+
+  it('is part of the environment status', async () => {
+    const { service } = setup({ machineName: () => 'Build01' });
+    expect((await service.environment()).provider.suggestedKeyName).toBe('specforge-build01');
   });
 });

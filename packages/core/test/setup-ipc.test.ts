@@ -60,7 +60,11 @@ describe('US-012 over IPC', () => {
     expect(first.steps.map((s) => s.id)).toEqual(['runtime', 'provider', 'git', 'rules', 'defaults', 'summary']);
 
     await client.command('setup.saveProvider', { provider: { kind: 'anthropic_api_key', apiKey: 'sk-bad' } });
-    await expect(client.command('setup.testConnection', {})).resolves.toEqual({ ok: false, error: 'Invalid API key' });
+    await expect(client.command('setup.testConnection', {})).resolves.toMatchObject({
+      ok: false,
+      error: 'Invalid API key',
+      code: 'invalid_key',
+    });
     await client.command('setup.saveProvider', { provider: { kind: 'anthropic_api_key', apiKey: 'sk-good' } });
     await expect(client.command('setup.testConnection', {})).resolves.toEqual({ ok: true });
     expect(values.get('provider/ANTHROPIC_API_KEY')).toBe('sk-good');

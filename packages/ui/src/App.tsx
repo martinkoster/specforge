@@ -28,7 +28,7 @@ import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.
 import { StartWizard, type RecentProject } from './projects/StartWizard.js';
 import type { ThemeBridge } from './settings/AppearanceSettings.js';
 import { SettingsArea } from './settings/SettingsArea.js';
-import { SetupWizard } from './setup/SetupWizard.js';
+import { SetupWizard, type OpenConsole } from './setup/SetupWizard.js';
 import { AppShell, AREAS, type Area, type ShellState } from './shell/AppShell.js';
 import { SpecificationsArea } from './specs/SpecificationsArea.js';
 import { SetupChecklist, type SetupTarget } from './dashboard/SetupChecklist.js';
@@ -82,6 +82,8 @@ export interface AppProps {
   testMode: boolean;
   /** Native folder picker (main process); absent outside Electron. */
   pickFolder?(title: string): Promise<string | null>;
+  /** US-133: Claude Console pages opened by main (allow-list). */
+  openConsole?: OpenConsole;
   /** OS notification (main process); used when the window is not focused (US-053 AC-3). */
   notify?(title: string, body: string): void;
   isFocused?(): boolean;
@@ -95,7 +97,16 @@ type Capabilities = QueryOutput<'capabilities.get'>;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function App({ session, testMode, pickFolder, notify, isFocused = () => document.hasFocus(), closeBridge, theme }: AppProps) {
+export function App({
+  session,
+  testMode,
+  pickFolder,
+  openConsole,
+  notify,
+  isFocused = () => document.hasFocus(),
+  closeBridge,
+  theme,
+}: AppProps) {
   const [status, setStatus] = useState<CoreStatus>(session.currentStatus);
   const [state, setState] = useState<ShellState>(EMPTY_STATE);
   const [active, setActive] = useState<Area>('dashboard');
@@ -469,6 +480,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
     return (
       <SetupWizard
         session={session}
+        {...(openConsole ? { openConsole } : {})}
         startAtFirstIncomplete={setupAtFirstIncomplete}
         {...(setupFromSettings?.step ? { initialStep: setupFromSettings.step } : {})}
         {...(setupFromSettings

@@ -41,6 +41,10 @@ contextBridge.exposeInMainWorld('specforgeShell', {
   setTheme(theme: string): Promise<string | null> {
     return ipcRenderer.invoke('specforge:set-theme', theme) as Promise<string | null>;
   },
+  /** US-133: opens a Claude Console page (`keys`, `billing`, `limits`) in the browser; main holds the URLs. */
+  openConsole(page: string): Promise<boolean> {
+    return ipcRenderer.invoke('specforge:open-console', page) as Promise<boolean>;
+  },
   /** Native folder picker; resolves to the chosen folder or null when cancelled. */
   pickFolder(title: string): Promise<string | null> {
     return ipcRenderer.invoke('specforge:pick-folder', title) as Promise<string | null>;

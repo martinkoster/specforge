@@ -2,9 +2,9 @@
 // First-start setup wizard (US-012, UC-028, UF-01): step list with status, one panel per step, "Skip setup" always visible.
 import { Circle, CircleCheck, CircleDot, TriangleAlert } from 'lucide-react';
 import { Icon } from '../components/icons.js';
-import { Dialog, Skeleton, StatusBadge } from '../components/index.js';
+import { Callout, Dialog, Skeleton, StatusBadge } from '../components/index.js';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
+import type { CommandInput, CommandOutput, QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { ExecDefaultsForm, type ExecDefaults } from '../settings/ExecDefaultsForm.js';
 
@@ -29,6 +29,17 @@ const STEP_ICON = { current: CircleDot, done: CircleCheck, warning: TriangleAler
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** US-133: Claude Console pages main opens from its allow-list. */
+export type ConsolePage = 'keys' | 'billing' | 'limits';
+export type OpenConsole = (page: ConsolePage) => Promise<boolean>;
+type Connection = CommandOutput<'setup.testConnection'>;
+const CONSOLE_LABEL: Readonly<Record<ConsolePage, string>> = {
+  keys: 'Open API keys',
+  billing: 'Open billing',
+  limits: 'Open spend limits',
+};
+const NO_SHELL = 'Opens the Claude Console in your browser from the SpecForge desktop app.';
+
 export interface SetupWizardProps {
   session: CoreSession;
   /** Setup finished or skipped: continue to the start wizard. */
@@ -39,6 +50,8 @@ export interface SetupWizardProps {
   initialStep?: StepId;
   /** Re-opened from Settings: *Back to Settings* leaves the wizard without finishing or skipping it. */
   onClose?(): void;
+  /** US-133: opens a Claude Console page through main (absent outside the desktop app). */
+  openConsole?: OpenConsole;
 }
 
 function RuntimePanel({
@@ -103,18 +116,33 @@ function ProviderPanel({
   session,
   reload,
   current,
+  openConsole,
 }: {
   session: CoreSession;
   reload(): Promise<void>;
   current: Environment['provider'] | null;
+  openConsole?: OpenConsole | undefined;
 }) {
   const configured = PROVIDERS.find((p) => p.kind === current?.kind)?.kind;
   const [kind, setKind] = useState<Provider['kind']>(configured ?? 'anthropic_api_key');
   const [fields, setFields] = useState<Record<string, string>>(current?.fields ?? {});
   /** US-110 AC-3: the configured provider keeps its stored key when the key field stays empty. */
   const storedKey = configured === kind && (current?.settings.some((s) => s.value === null) ?? false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | undefined>();
+  const [result, setResult] = useState<Connection | { ok: false; error: string } | undefined>();
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const keyName = current?.suggestedKeyName ?? 'specforge-<this computer>';
+  const consoleButton = (page: ConsolePage, label: string) => (
+    <button
+      className="btn btn-secondary btn-sm"
+      type="button"
+      disabled={!openConsole}
+      title={openConsole ? undefined : NO_SHELL}
+      onClick={() => void openConsole?.(page)}
+    >
+      {label}
+    </button>
+  );
   const field = (name: string, label: string, secret = false) => (
     <label>
       {label}
@@ -142,16 +170,14 @@ function ProviderPanel({
     try {
       const saved = await session.client().command('setup.saveProvider', { provider: provider() });
       if (!saved.ok) {
-        setResult({ ok: false, text: saved.errors.join(' ') });
+        setResult({ ok: false, error: saved.errors.join(' ') });
         return;
       }
-      const tested = await session.client().command('setup.testConnection', {});
-      setResult(
-        tested.ok ? { ok: true, text: 'Connection test succeeded.' } : { ok: false, text: `Connection test failed: ${tested.error}` },
-      );
+      // US-133 AC-3: the key is in the OS credential store now; the connection test verifies it.
+      setResult(await session.client().command('setup.testConnection', {}));
       await reload();
     } catch (e) {
-      setResult({ ok: false, text: message(e) });
+      setResult({ ok: false, error: message(e) });
     } finally {
       setBusy(false);
     }
@@ -170,7 +196,40 @@ function ProviderPanel({
         ))}
       </fieldset>
       {storedKey && <p className="hint">A key is stored — leave the key field empty to keep it.</p>}
-      {kind === 'anthropic_api_key' && field('apiKey', 'API key', true)}
+      {kind === 'anthropic_api_key' && (
+        <>
+          <ol className="key-steps" aria-label="Create an API key">
+            <li>
+              <span>Create a key in the Claude Console.</span> {consoleButton('keys', 'Open Claude Console')}
+            </li>
+            <li>
+              <span>
+                Choose a workspace and name the key, e.g. <code>{keyName}</code>
+              </span>{' '}
+              <button
+                className="btn btn-ghost btn-sm"
+                type="button"
+                aria-label="Copy key name"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(keyName).then(
+                    () => setCopied(true),
+                    () => setCopied(false),
+                  )
+                }
+              >
+                Copy
+              </button>
+              {copied && <span className="field-hint"> Copied</span>}
+            </li>
+            <li>
+              <span>Set a spend limit (recommended) so a runaway agent cannot exceed your budget.</span>{' '}
+              {consoleButton('limits', 'Open spend limits')}
+            </li>
+            <li>{field('apiKey', 'API key', true)}</li>
+          </ol>
+          <p className="hint">SpecForge cannot create keys for you — Anthropic only allows this in the Console.</p>
+        </>
+      )}
       {kind === 'bedrock' && (
         <>
           {field('region', 'AWS region')}
@@ -191,9 +250,22 @@ function ProviderPanel({
       )}
       <p className="hint">Keys are stored in the operating system's credential store and passed only to the agent process.</p>
       <button className="btn btn-secondary" type="submit" disabled={busy}>
-        Save and test connection
+        {kind === 'anthropic_api_key' ? 'Verify & save' : 'Save and test connection'}
       </button>
-      {result && <p role={result.ok ? 'status' : 'alert'}>{result.text}</p>}
+      {result?.ok && <p role="status">{kind === 'anthropic_api_key' ? 'Verified ✓' : 'Connection test succeeded.'}</p>}
+      {result && !result.ok && (
+        <Callout
+          tone="danger"
+          role="alert"
+          title={'explanation' in result && result.explanation ? result.explanation : 'The connection test failed'}
+          {...('link' in result && result.link && openConsole
+            ? { action: { label: CONSOLE_LABEL[result.link], onClick: () => void openConsole(result.link!) } }
+            : {})}
+        >
+          {'nextStep' in result && result.nextStep && <p>{result.nextStep}</p>}
+          <p className="field-hint">{result.error}</p>
+        </Callout>
+      )}
     </form>
   );
 }
@@ -268,7 +340,7 @@ function DefaultsPanel({ session, reload }: { session: CoreSession; reload(): Pr
   );
 }
 
-export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, initialStep, onClose }: SetupWizardProps) {
+export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, initialStep, onClose, openConsole }: SetupWizardProps) {
   const [data, setData] = useState<SetupData | undefined>();
   const [current, setCurrent] = useState<StepId>(initialStep ?? 'runtime');
   /** Current values (US-110 AC-3): the panels start from the configured runtime path and provider. */
@@ -353,6 +425,7 @@ export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, i
               session={session}
               reload={reload}
               current={environment?.provider ?? null}
+              openConsole={openConsole}
             />
           )}
           {current === 'git' && <p>{step.detail}</p>}

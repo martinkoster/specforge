@@ -22,6 +22,7 @@ import { CoreSupervisor } from './core-supervisor.js';
 import { notificationContent } from './notifications.js';
 import { RendererLink } from './renderer-link.js';
 import { handleOpenPath } from './open-path.js';
+import { handleOpenConsole } from './console-links.js';
 import { handleSecretRequest } from './secret-bridge.js';
 import { SecretVault } from './secret-vault.js';
 import { contentSecurityPolicy, createStyleNonce, installNavigationGuards, secureWebPreferences } from './security.js';
@@ -135,6 +136,11 @@ void app.whenReady().then(() => {
     const notification = new Notification(content);
     notification.on('click', () => window.show());
     notification.show();
+  });
+  // US-133 (ADR-030): Claude Console pages from a constant allow-list; answers only our own page.
+  ipcMain.handle('specforge:open-console', async (event, page: unknown) => {
+    if (event.senderFrame?.url.split('?')[0] !== pathToFileURL(paths.page).href) return false;
+    return handleOpenConsole(page, (url) => shell.openExternal(url));
   });
   // Native folder picker for the start wizard (US-018, US-019); answers only our own page.
   ipcMain.handle('specforge:pick-folder', async (event, title: unknown) => {

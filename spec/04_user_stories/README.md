@@ -264,7 +264,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-133](US-133-guided-api-key-setup.md) | Guided API key setup | M | ready for development |
+| [US-133](US-133-guided-api-key-setup.md) | Guided API key setup | M | done |
 | [US-134](US-134-guided-cloud-provider-setup.md) | Guided cloud provider setup | M | ready for development |
 | [US-135](US-135-spike-s4-console-oauth.md) | Spike S4: Claude Console OAuth for third-party apps | S | ready for development |
 
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 130 |
+| done | 131 |
 | in progress | 0 |
-| ready for development | 6 |
+| ready for development | 5 |
 
 ## Requirement coverage (Release 1)
 

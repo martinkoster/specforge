@@ -13,6 +13,7 @@ declare global {
     specforgeShell?: {
       onCoreStatus(listener: (status: string) => void): void;
       pickFolder(title: string): Promise<string | null>;
+      openConsole?(page: string): Promise<boolean>;
       styleNonce?: string;
       notify?(title: string, body: string): void;
       onCloseRequested?(listener: () => void): void;
@@ -66,6 +67,7 @@ createRoot(document.getElementById('root')!).render(
       session={session}
       testMode={testMode}
       {...(window.specforgeShell ? { pickFolder: (title: string) => window.specforgeShell!.pickFolder(title) } : {})}
+      {...(window.specforgeShell?.openConsole ? { openConsole: (page: string) => window.specforgeShell!.openConsole!(page) } : {})}
       {...(theme ? { theme } : {})}
       {...(window.specforgeShell?.notify ? { notify: (title: string, body: string) => window.specforgeShell!.notify!(title, body) } : {})}
       {...(window.specforgeShell?.onCloseRequested

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core composition root: opens the database and wires adapters, application services and IPC handlers (ADR-002, ADR-003).
 import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -688,6 +689,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const spaceManager = new ExecutionSpaceManager(git);
   const setup = new SetupService({
     store: settingsStore,
+    machineName: () => hostname(),
     secrets: options.secrets ?? NO_SECRET_STORAGE,
     runtime: async () => {
       const runtime = runtimes.get('claude-code');

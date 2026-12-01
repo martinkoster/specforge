@@ -3,6 +3,8 @@
 // connection test, finish and skip.
 import type { AgentAdapter } from '../ports/agent-adapter.js';
 import type { SecretStore } from '../settings/settings-service.js';
+import { createRedactor } from '../secrets/redactor.js';
+import { classifyConnectionError, suggestedKeyName, type ConnectionErrorInfo } from './connection-errors.js';
 
 export type SetupState = 'not_started' | 'incomplete' | 'complete';
 export type StepId = 'runtime' | 'provider' | 'git' | 'rules' | 'defaults' | 'summary';
@@ -30,7 +32,10 @@ export type ProviderInput =
   | { kind: 'vertex'; region: string; projectId: string }
   | { kind: 'foundry'; resource: string; apiKey: string };
 
-export type ConnectionResult = { ok: true } | { ok: false; error: string };
+export type ConnectionResult =
+  | { ok: true }
+  /** US-133 AC-4: `code` / `explanation` / `nextStep` / `link` for known causes; `error` is always redacted. */
+  | ({ ok: false; error: string } & Partial<ConnectionErrorInfo>);
 
 /** What the AI features need (ADR-018, FR-074). */
 export interface Capabilities {
@@ -71,6 +76,8 @@ export interface SetupDeps {
   connectionTest(env: Record<string, string>): Promise<ConnectionResult>;
   /** The available agent adapter, if any. */
   agent?(): Promise<AgentProbe | undefined>;
+  /** Host name of this machine (suggested API key name, US-133). */
+  machineName?(): string;
 }
 
 /** Environment status in Settings (US-110, FR-075); never contains secret values. */
@@ -85,6 +92,8 @@ export interface EnvironmentStatus {
     settings: { name: string; value: string | null }[];
     /** Non-secret form fields (pre-filled when the setup wizard is re-opened). */
     fields: Record<string, string>;
+    /** US-133 AC-2: suggested name for a new Anthropic API key (`specforge-<machine>`). */
+    suggestedKeyName: string;
   };
   git: { status: StepStatus; version: string | null; detail: string };
   rules: { count: number };
@@ -341,6 +350,7 @@ export class SetupService {
         connection,
         settings: env.map((e) => ({ name: e.name, value: 'secretRef' in e ? null : e.value })),
         fields: Object.fromEntries(env.flatMap((e) => ('secretRef' in e || !FIELD_OF[e.name] ? [] : [[FIELD_OF[e.name]!, e.value]]))),
+        suggestedKeyName: suggestedKeyName(this.deps.machineName?.() ?? ''),
       },
       git: gitStatus(await this.deps.gitVersion()),
       rules: { count: this.deps.globalRuleCount() },
@@ -364,11 +374,17 @@ export class SetupService {
   async testConnection(): Promise<ConnectionResult> {
     const record = this.deps.store.setup();
     if (record.providerKind === null) return { ok: false, error: 'Configure an AI provider first.' };
-    const { env } = await this.providerEnv();
+    const { env, secrets } = await this.providerEnv();
     const result = await this.deps.connectionTest(env);
     this.deps.store.setProviderOk(result.ok);
-    if (result.ok) this.deps.store.recordStep('provider', 'done');
-    return result;
+    if (result.ok) {
+      this.deps.store.recordStep('provider', 'done');
+      return result;
+    }
+    // US-133 AC-4: never show a secret; known causes get an explanation and the next step.
+    const error = createRedactor(secrets).text(result.error);
+    const info = classifyConnectionError(error);
+    return info ? { ok: false, error, ...info } : { ok: false, error };
   }
 
   async skipStep(step: StepId): Promise<void> {

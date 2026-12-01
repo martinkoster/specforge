@@ -23,6 +23,7 @@ export * from './board/plan-service.js';
 export * from './specs/artifact-service.js';
 export * from './settings/settings-service.js';
 export * from './setup/setup-service.js';
+export * from './setup/connection-errors.js';
 export * from './settings/project-settings-service.js';
 export * from './execution/execution-service.js';
 export * from './pending/pending-decisions.js';

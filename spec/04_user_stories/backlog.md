@@ -6,10 +6,10 @@ _Last updated: 2026-11-30_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 6 |
+| ready for development | 5 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 130 |
+| done | 131 |
 | **Total** | **137** |
 
 ## Stories
@@ -148,7 +148,7 @@ _Last updated: 2026-11-30_
 | US-130 | Workshop on an adopted codebase | Intent workshop (Release 3) | S | done |
 | US-131 | Workshop entry points in start wizard and intent phase | Intent workshop (Release 3) | S | done |
 | US-132 | Project setup checklist | Intent workshop (Release 3) | M | done |
-| US-133 | Guided API key setup | Guided setup (Release 3) | M | ready for development |
+| US-133 | Guided API key setup | Guided setup (Release 3) | M | done |
 | US-134 | Guided cloud provider setup | Guided setup (Release 3) | M | ready for development |
 | US-135 | Spike S4: Claude Console OAuth for third-party apps | Guided setup (Release 3) | S | ready for development |
 | US-136 | Release 3 end-to-end scenarios and workshop effort check | Quality & release readiness (Release 3) | M | ready for development |

@@ -9,6 +9,7 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { MockAdapter } from '@specforge/agent-mock';
 import { connectClient, serveContract, type PortLike } from '@specforge/ipc-contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RunRequest } from '@specforge/application';
 import { createCore } from '../src/index.js';
 import { testAgentScript } from '../src/test-agent.js';
 
@@ -34,15 +35,22 @@ async function waitFor<T>(fn: () => Promise<T | undefined | null | false>, timeo
   }
 }
 
-async function boot(initGit: boolean) {
+async function boot(initGit: boolean, restart?: { appDataDir: string; projectId: string }) {
+  const appDataDir = restart?.appDataDir ?? mkdtempSync(join(tmpdir(), 'sf-wsh-app-'));
+  const requests: RunRequest[] = [];
   const core = await createCore({
-    appDataDir: mkdtempSync(join(tmpdir(), 'sf-wsh-app-')),
+    appDataDir,
     platform: process.platform,
     pid: process.pid,
     testMode: false,
     exit: () => undefined,
     watch: false,
-    agentAdapter: new MockAdapter({ script: testAgentScript }),
+    agentAdapter: new MockAdapter({
+      script: (request) => {
+        requests.push(request);
+        return testAgentScript(request);
+      },
+    }),
   });
   open.push(core);
   const { port1, port2 } = new MessageChannel();
@@ -59,11 +67,13 @@ async function boot(initGit: boolean) {
       .command('permission.decide', { id: e.id, decision: 'allow', ...(relayed.length === 1 ? { alwaysAllow: true } : {}) })
       .catch(() => undefined);
   });
-  const project = await client.command('projects.create', {
-    name: 'Workshop',
-    path: join(mkdtempSync(join(tmpdir(), 'sf-wsh-ws-')), 'workshop'),
-    initGit,
-  });
+  const project = restart
+    ? await client.command('projects.openById', { projectId: restart.projectId })
+    : await client.command('projects.create', {
+        name: 'Workshop',
+        path: join(mkdtempSync(join(tmpdir(), 'sf-wsh-ws-')), 'workshop'),
+        initGit,
+      });
   await client.command('projects.openById', { projectId: project.id });
   const intent = join(project.path, 'spec', '01_intent', 'intent.md');
   const idle = (sessionId: string) =>
@@ -71,8 +81,37 @@ async function boot(initGit: boolean) {
       const view = await client.query('workshop.get', { sessionId });
       return view && !view.running && view.turns.every((t) => t.status !== 'running') ? view : undefined;
     });
-  return { client, project, intent, relayed, updates, idle };
+  return { client, project, intent, relayed, updates, idle, requests, appDataDir, core };
 }
+
+describe('US-129 over IPC: pause and resume after a restart', () => {
+  it('keeps dialogue and coverage across a restart and continues with agent session resume', async () => {
+    const first = await boot(false);
+    const started = await first.client.command('workshop.start', { projectId: first.project.id });
+    if (!started.ok) throw new Error(started.reason);
+    const id = started.session.id;
+    await first.idle(id);
+    await first.client.command('workshop.answer', { sessionId: id, answer: { answer: 'Teams lose track of decisions.' } });
+    const before = await first.idle(id);
+    expect(await first.client.command('workshop.pause', { sessionId: id })).toEqual({ ok: true });
+    await first.core.close();
+
+    const second = await boot(false, { appDataDir: first.appDataDir, projectId: first.project.id });
+    const resumed = await second.client.query('workshop.current', { projectId: second.project.id });
+    expect(resumed?.session).toMatchObject({ id, state: 'paused', agentSessionId: before.session.agentSessionId });
+    expect(resumed?.session.keyPoints.find((k) => k.id === 'problem')?.coverage).toBe('covered');
+    expect(resumed?.turns.map((t) => [t.seq, t.answer])).toEqual([
+      [1, 'Teams lose track of decisions.'],
+      [2, null],
+    ]);
+
+    await second.client.command('workshop.answer', { sessionId: id, answer: { answer: 'Product owners.' } });
+    const after = await second.idle(id);
+    expect(second.requests.at(-1)?.resumeSessionId).toBe(before.session.agentSessionId);
+    expect(after.session.state).toBe('open');
+    expect(readFileSync(second.intent, 'utf8')).toContain('## Target users\nProduct owners.');
+  });
+});
 
 describe('US-127 over IPC', () => {
   for (const initGit of [true, false]) {

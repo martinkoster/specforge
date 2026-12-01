@@ -78,6 +78,8 @@ export interface WorkshopRepository {
   openSession(projectId: string, intentPath: string): WorkshopSession | undefined;
   saveTurn(turn: WorkshopTurn): void;
   turns(sessionId: string): WorkshopTurn[];
+  /** After a restart (US-129): open sessions become paused, turns that were running are failed with `reason`. */
+  recover(reason: string): void;
 }
 
 export interface WorkshopStore extends AgentRunStore {
@@ -251,6 +253,22 @@ export class WorkshopService {
     return { ok: true };
   }
 
+  /** US-129 AC-1: the session stays as it is (dialogue, coverage, agent session) until it is resumed. */
+  pause(sessionId: string): WorkshopResult {
+    const session = this.deps.sessions.session(sessionId);
+    if (!session) return { ok: false, reason: `Unknown workshop session ${sessionId}.` };
+    if (session.state === 'finished' || session.state === 'abandoned') return { ok: false, reason: 'The workshop is finished.' };
+    const paused: WorkshopSession = { ...session, state: 'paused', updatedAt: this.deps.now() };
+    this.deps.sessions.saveSession(paused);
+    this.deps.onUpdated?.(paused);
+    return { ok: true };
+  }
+
+  /** US-129: called once at start-up — sessions of the previous run of SpecForge are paused. */
+  recover(): void {
+    this.deps.sessions.recover('SpecForge was closed during this turn; answer again to continue.');
+  }
+
   /** US-127 AC-3: restores the intent file before the last (not yet reverted) update. */
   async undo(sessionId: string): Promise<WorkshopUndoResult> {
     const { deps } = this;
@@ -363,14 +381,18 @@ export class WorkshopService {
       this.active.delete(session.id);
       throw e;
     }
-    const runId = deps.store.createRun(session.projectId, {
-      storyId: null,
-      kind: 'workshop',
-      startKind: null,
-      trigger: `Workshop ${session.id}`,
-    });
-    deps.store.setRunStatus(runId, 'running');
-    const base: WorkshopTurn = {
+    const createRun = () => {
+      const id = deps.store.createRun(session.projectId, {
+        storyId: null,
+        kind: 'workshop',
+        startKind: null,
+        trigger: `Workshop ${session.id}`,
+      });
+      deps.store.setRunStatus(id, 'running');
+      return id;
+    };
+    let runId = createRun();
+    let base: WorkshopTurn = {
       sessionId: session.id,
       seq,
       status: 'running',
@@ -392,20 +414,33 @@ export class WorkshopService {
     deps.onUpdated?.(session);
 
     const resume = session.agentSessionId && adapter.capabilities().resume ? session.agentSessionId : null;
-    const prompt = resume
-      ? `${message}\n\nUpdate ${session.intentPath} with what was agreed. Current coverage:\n${coverageLines(session.keyPoints)}`
-      : await this.opening(session, message);
-    const run = runAgent(adapter, deps, {
-      runId,
-      projectId: session.projectId,
-      kind: 'workshop',
-      cwd: space.root,
-      nonGit: space.nonGit,
-      prompt,
-      writeScope: session.intentPath,
-      ...(resume ? { resumeSessionId: resume } : {}),
-    });
-    const done = run.done
+    const launch = async (resumeId: string | null) => {
+      const prompt = resumeId
+        ? `${message}\n\nUpdate ${session.intentPath} with what was agreed. Current coverage:\n${coverageLines(session.keyPoints)}`
+        : await this.opening(session, message);
+      return runAgent(adapter, deps, {
+        runId,
+        projectId: session.projectId,
+        kind: 'workshop',
+        cwd: space.root,
+        nonGit: space.nonGit,
+        prompt,
+        writeScope: session.intentPath,
+        ...(resumeId ? { resumeSessionId: resumeId } : {}),
+      }).done;
+    };
+    const done = (async () => {
+      let outcome = await launch(resume);
+      // US-129 AC-3: the agent session is gone (or cannot be resumed) — a new session gets the summary and the file.
+      if (resume && outcome.status === 'failed') {
+        deps.store.setRunStatus(runId, 'failed', outcome.reason);
+        runId = createRun();
+        base = { ...base, runId };
+        deps.sessions.saveTurn(base);
+        outcome = await launch(null);
+      }
+      return outcome;
+    })()
       .then(async (outcome) => {
         // An unchanged file keeps the baseline blob (the turn did not update the intent).
         const afterContent = await read().catch(() => baselineContent);

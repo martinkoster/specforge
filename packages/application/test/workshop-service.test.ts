@@ -100,6 +100,10 @@ function setup(options: { skills?: SkillSource; file?: string } = {}) {
         else turns.push(structuredClone(t));
       },
       turns: (sessionId) => turns.filter((t) => t.sessionId === sessionId).map((t) => structuredClone(t)),
+      recover: (reason) => {
+        for (const s of sessions.values()) if (s.state === 'open') s.state = 'paused';
+        for (const t of turns) if (t.status === 'running') Object.assign(t, { status: 'failed', error: reason });
+      },
     },
     adapter: agent,
     skills: options.skills ?? BASE_SKILL_SOURCE,
@@ -224,6 +228,7 @@ describe('US-127 AC-2: each answer is a workshop run resuming the agent session;
     const started = await s.service.start('p1');
     const id = started.ok ? started.session.id : '';
     expect(await s.service.answer(id, { answer: 'x' })).toEqual({ ok: false, reason: expect.stringMatching(/still/) });
+    while (!release) await new Promise((r) => setTimeout(r, 0));
     release();
     await s.service.idle();
     s.agent.resume = false;
@@ -358,5 +363,62 @@ describe('US-127 AC-5: finish', () => {
     const next = await s.service.start('p1');
     expect(next.ok && next.session.id).not.toBe(id);
     expect(await s.service.finish(id)).toEqual({ ok: false, reason: expect.stringMatching(/finished/) });
+  });
+});
+
+describe('US-129 AC-1: pause keeps the session', () => {
+  it('pauses an open session; an answer opens it again; recovery after a restart pauses open sessions and fails running turns', async () => {
+    const s = setup();
+    s.agent.steps.push(
+      async () => turn('Problem?', 'problem', []),
+      async () => turn('Users?', 'target_users', []),
+    );
+    const started = await s.service.start('p1');
+    const id = started.ok ? started.session.id : '';
+    await s.service.idle();
+    expect(s.service.pause(id)).toEqual({ ok: true });
+    expect(s.service.get(id)!.session.state).toBe('paused');
+    expect((await s.service.start('p1')).ok && s.service.current('p1')?.session.id).toBe(id);
+    await s.service.answer(id, { answer: 'Lost decisions.' });
+    expect(s.service.get(id)!.session.state).toBe('open');
+    await s.service.idle();
+    expect(s.service.pause('nope')).toEqual({ ok: false, reason: expect.stringMatching(/Unknown/) });
+
+    s.turns.push({ ...s.turns[0]!, seq: 3, status: 'running' });
+    s.service.recover();
+    expect(s.service.get(id)!.session.state).toBe('paused');
+    expect(s.service.get(id)!.turns.at(-1)).toMatchObject({ status: 'failed', error: expect.stringMatching(/closed/) });
+  });
+});
+
+describe('US-129 AC-3: a lost agent session continues in a new session with the summary and the current file', () => {
+  it('retries a failed resumed turn once without resume, with summary, current file and coverage', async () => {
+    const s = setup({ file: V1 });
+    s.agent.steps.push(
+      async () => turn('Users?', 'target_users', [{ keyPointId: 'problem', state: 'covered' }]),
+      async () => {
+        throw new Error('No conversation found with session ID agent-session-1');
+      },
+      async () => turn('Goals?', 'goals', [{ keyPointId: 'target_users', state: 'covered' }]),
+    );
+    const started = await s.service.start('p1');
+    const id = started.ok ? started.session.id : '';
+    await s.service.idle();
+    await s.service.answer(id, { answer: 'Product owners in small teams.' });
+    await s.service.idle();
+
+    expect(s.agent.requests[1]!.resumeSessionId).toBe('agent-session-1');
+    const fresh = s.agent.requests[2]!;
+    expect(fresh.resumeSessionId).toBeUndefined();
+    expect(fresh.prompt).toContain('Q: Users?\nA: Product owners in small teams.');
+    expect(fresh.prompt).toContain('Teams lose track of decisions.');
+    expect(fresh.prompt).toMatch(/- problem \(Problem\): covered/);
+    expect(fresh.prompt).toMatch(/- goals \(Goals\): open/);
+    const view = s.service.get(id)!;
+    expect(view.turns.map((t) => [t.seq, t.status])).toEqual([
+      [1, 'completed'],
+      [2, 'completed'],
+    ]);
+    expect(view.turns[1]!.question?.text).toBe('Goals?');
   });
 });

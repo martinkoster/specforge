@@ -1327,6 +1327,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
   });
 
+  // US-129: sessions of the previous start are paused; turns interrupted by closing SpecForge are failed.
+  workshop.recover();
+
   // US-060: the recommended next step over the indexed project state (ADR-017).
   const GENERATED_PHASE: Partial<Record<GenerationTarget, SpecPhase>> = {
     requirements: 'requirements',
@@ -1824,6 +1827,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'workshop.answer': async ({ sessionId, answer }) => workshop.answer(sessionId, answer),
     'workshop.undo': async ({ sessionId }) => workshop.undo(sessionId),
     'workshop.finish': async ({ sessionId }) => workshop.finish(sessionId),
+    'workshop.pause': async ({ sessionId }) => workshop.pause(sessionId),
     'runs.cancel': async ({ runId }) => {
       const run = execution.run(runId);
       if (!run?.storyId) return { ok: false as const, reason: `Run ${runId} is not active.` };

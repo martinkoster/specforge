@@ -89,6 +89,15 @@ describe('US-128 AC-5: intent workshop with the keyboard', () => {
     await press(page, 'Undo last update');
     await expect.poll(() => draft.textContent(), { timeout: 30_000 }).not.toContain('Teams lose track of decisions.');
 
+    // US-129: Pause keeps the session; the dashboard offers Resume with the coverage.
+    await press(page, 'Pause');
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Dashboard' }).click();
+    const card = page.getByRole('region', { name: 'Intent workshop' });
+    await card.waitFor({ timeout: 30_000 });
+    await expect.poll(() => card.textContent(), { timeout: 30_000 }).toContain('Workshop paused');
+    await press(page, 'Resume (0/8 key points)');
+    await page.getByRole('region', { name: 'Dialogue' }).waitFor();
+
     // Finish: summary screen with the next steps.
     await press(page, 'Finish workshop');
     const summary = page.getByRole('region', { name: 'Workshop finished' });

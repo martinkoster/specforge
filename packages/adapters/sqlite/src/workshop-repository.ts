@@ -116,6 +116,13 @@ export class WorkshopRepository {
       });
   }
 
+  recover(reason: string): void {
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare(`update workshop_session set state = 'paused' where state = 'open'`).run();
+      this.sqlite.prepare(`update workshop_turn set status = 'failed', error = ? where status = 'running'`).run(reason);
+    })();
+  }
+
   turns(sessionId: string): WorkshopTurn[] {
     return (this.sqlite.prepare('select * from workshop_turn where session_id = ? order by seq').all(sessionId) as TurnRow[]).map(turn);
   }

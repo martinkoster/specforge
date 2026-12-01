@@ -4,7 +4,7 @@
 // Release 3: *Write intent myself* or *Develop with AI* — the intent workshop (US-128, UF-20), resumable while open.
 import { useBaselines } from '../specs/use-baselines.js';
 import { PageHeader, Skeleton } from '../components/index.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
 import { ArtifactAiPanel, headingLine } from '../specs/ArtifactAiPanel.js';
 import { ArtifactEditor } from '../specs/ArtifactEditor.js';
@@ -21,9 +21,20 @@ export interface IntentAreaProps {
   onAddFeature?(): void;
   /** US-128 AC-4: *Back to dashboard* from the workshop summary. */
   onDashboard?(): void;
+  /** US-129: open the current workshop session right away (Resume from the dashboard). */
+  resumeWorkshop?: boolean;
+  onResumed?(): void;
 }
 
-export function IntentArea({ session, projectId, aiDisabledReason = null, onAddFeature, onDashboard }: IntentAreaProps) {
+export function IntentArea({
+  session,
+  projectId,
+  aiDisabledReason = null,
+  onAddFeature,
+  onDashboard,
+  resumeWorkshop = false,
+  onResumed,
+}: IntentAreaProps) {
   // US-078: the intent lives below the project's specification root.
   const INTENT_PATH = useSpecLayout().intentPath;
   const [doc, setDoc] = useState<{ content: string; hash: string } | null | undefined>(undefined);
@@ -35,10 +46,16 @@ export function IntentArea({ session, projectId, aiDisabledReason = null, onAddF
   const [error, setError] = useState<string | null>(null);
   const [workshop, setWorkshop] = useState<{ id: string; covered: number; total: number } | null>(null);
   const [workshopOpen, setWorkshopOpen] = useState<string | null>(null);
+  const resumed = useRef(onResumed);
+  resumed.current = onResumed;
 
   const load = useCallback(async () => {
     const client = session.client();
     const current = await client.query('workshop.current', { projectId }).catch(() => null);
+    if (current && resumeWorkshop) {
+      setWorkshopOpen(current.session.id);
+      resumed.current?.();
+    }
     setWorkshop(
       current
         ? {
@@ -53,7 +70,7 @@ export function IntentArea({ session, projectId, aiDisabledReason = null, onAddF
     setContent(file?.content ?? '');
     const groups = await client.query('artifacts.list', { projectId }).catch(() => []);
     setApproval(groups.flatMap((g) => g.artifacts).find((a) => a.path === INTENT_PATH)?.approval ?? 'draft');
-  }, [session, projectId, INTENT_PATH]);
+  }, [session, projectId, INTENT_PATH, resumeWorkshop]);
 
   useEffect(() => {
     void load();

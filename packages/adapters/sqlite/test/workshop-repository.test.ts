@@ -75,5 +75,12 @@ describe('US-127: workshop_session and workshop_turn', () => {
     expect(repo.openSession('p1', 'spec/01_intent/intent.md')?.id).toBe('w2');
     // One non-finished session per intent file (partial unique index).
     expect(() => repo.saveSession({ ...session, id: 'w3' })).toThrow();
+
+    // US-129: after a restart open sessions are paused and running turns failed.
+    repo.saveTurn({ ...turn, sessionId: 'w2', seq: 1, status: 'running' });
+    repo.recover('closed');
+    expect(repo.session('w2')?.state).toBe('paused');
+    expect(repo.session('w1')?.state).toBe('finished');
+    expect(repo.turns('w2')).toEqual([expect.objectContaining({ status: 'failed', error: 'closed' })]);
   });
 });

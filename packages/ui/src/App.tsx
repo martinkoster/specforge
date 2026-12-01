@@ -414,6 +414,8 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
     await refresh();
   });
 
+  // US-129: Resume on the dashboard opens the workshop in the intent area.
+  const [resumeWorkshop, setResumeWorkshop] = useState(false);
   const navigate = useCallback((area: Area) => {
     setFeatureView(null);
     setActive(area);
@@ -556,6 +558,10 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         onCreateBaseline={() => setBaselineOpen(true)}
         onTurnIdeaIntoFeature={(idea) => setWizard({ resumeId: null, idea: { id: idea.id, text: idea.text, note: idea.note } })}
         onOpenFeature={setFeatureView}
+        onResumeWorkshop={() => {
+          setResumeWorkshop(true);
+          navigate('intent');
+        }}
         onEditSpecs={() => {
           setSpecPhase(null);
           setActive('specifications');
@@ -602,6 +608,8 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         aiDisabledReason={aiDisabledReason}
         onAddFeature={() => setWizard({ resumeId: null })}
         onDashboard={() => navigate('dashboard')}
+        resumeWorkshop={resumeWorkshop}
+        onResumed={() => setResumeWorkshop(false)}
       />
     );
   } else if (active === 'kanban' && state.currentProjectId !== null) {

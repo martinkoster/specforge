@@ -302,3 +302,52 @@ describe('US-128: entry from the intent area and the permission prompt', () => {
     expect(screen.getByRole('button', { name: 'Always allow for this workshop' })).toBeInTheDocument();
   });
 });
+
+describe('US-129: pause and resume in the view', () => {
+  it('Pause keeps the session and closes the view; leaving the view pauses it as well', async () => {
+    const pause = vi.fn(async () => ({ ok: true as const }));
+    const onClose = vi.fn();
+    const b = backend(view(['covered', 'covered', 'open'], TWO_TURNS));
+    const { session } = await fakeCoreWithEvents({ ...b.handlers, 'workshop.pause': pause } as never);
+    const { unmount } = render(<IntentWorkshop session={session} projectId="p1" sessionId="w1" onClose={onClose} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(pause).toHaveBeenCalledWith({ sessionId: 'w1' });
+    pause.mockClear();
+    unmount();
+    await waitFor(() => expect(pause).toHaveBeenCalledWith({ sessionId: 'w1' }));
+  });
+
+  it('after an interrupted turn the last question is shown with the reason; answering continues', async () => {
+    const b = await renderWorkshop(
+      view(['covered', 'covered', 'open'], [...TWO_TURNS, turn(3, { status: 'failed', error: 'SpecForge was closed during this turn.' })]),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('SpecForge was closed during this turn.');
+    expect(screen.getByRole('heading', { name: 'What are the goals?' })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your answer' }), 'Faster decisions');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(b.answer).toHaveBeenCalledWith({ sessionId: 'w1', answer: { answer: 'Faster decisions' } });
+  });
+});
+
+describe('US-129 AC-2: Resume from the dashboard opens the workshop directly', () => {
+  it('opens the current session when the intent area is asked to resume it', async () => {
+    const onResumed = vi.fn();
+    const { session } = await fakeCoreWithEvents({
+      'artifact.read': async () => ({ content: DRAFT, hash: 'h1' }),
+      'artifacts.list': async () => [],
+      'workshop.current': async () =>
+        view(['covered', 'partial', 'open'], TWO_TURNS, {
+          session: { ...view([], []).session, state: 'paused', keyPoints: view(['covered', 'partial', 'open'], []).session.keyPoints },
+        }),
+      'workshop.get': async () => view(['covered', 'partial', 'open'], TWO_TURNS),
+      'clarify.current': async () => null,
+      'quality.findings': async () => [],
+    } as never);
+    render(<IntentArea session={session} projectId="p1" resumeWorkshop onResumed={onResumed} />);
+    expect(await screen.findByRole('region', { name: 'Dialogue' })).toBeInTheDocument();
+    expect(screen.getByText('Earlier questions (1)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Target users: partly covered' })).toBeInTheDocument();
+    expect(onResumed).toHaveBeenCalled();
+  });
+});

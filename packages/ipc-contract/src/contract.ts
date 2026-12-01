@@ -570,6 +570,11 @@ export const CONTRACT = {
         z.object({ ok: z.literal(false), reason: z.string(), conflict: z.literal(true).optional() }),
       ]),
     },
+    /** US-129 AC-1: pauses the session (dialogue, coverage and agent session are kept). */
+    'workshop.pause': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: WorkshopResult,
+    },
     /** US-127 AC-5: open key points under Open questions, intent Draft, session finished. */
     'workshop.finish': {
       input: z.object({ sessionId: z.string().min(1) }),

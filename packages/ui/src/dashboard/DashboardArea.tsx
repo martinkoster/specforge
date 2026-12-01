@@ -37,6 +37,8 @@ export interface DashboardAreaProps {
   onOpenKanban(): void;
   onOpenPending(): void;
   onOpenPhase(phase: GuidedPhase): void;
+  /** US-129 AC-1: resumes the open intent workshop. */
+  onResumeWorkshop?(): void;
   /** Re-read when the project state changes (US-060 AC-3). */
   refreshKey?: unknown;
   /** Limited mode disables the chat input (US-062 AC-4). */
@@ -155,11 +157,21 @@ export function DashboardArea({
   onCreateBaseline,
   onCreateFeatureFromChat,
   onSaveChatAsIdea,
+  onResumeWorkshop,
 }: DashboardAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<Dashboard | null>(null);
   const [drafts, setDrafts] = useState<QueryOutput<'features.wizard.drafts'>>([]);
   const [features, setFeatures] = useState<QueryOutput<'features.list'>>([]);
+  const [workshop, setWorkshop] = useState<QueryOutput<'workshop.current'>>(null);
+
+  useEffect(() => {
+    if (!onResumeWorkshop) return;
+    void session
+      .client()
+      .query('workshop.current', { projectId })
+      .then(setWorkshop, () => setWorkshop(null));
+  }, [session, projectId, refreshKey, onResumeWorkshop]);
 
   useEffect(() => {
     if (!onOpenFeature) return;
@@ -252,6 +264,18 @@ export function DashboardArea({
       )}
       {error && <p role="alert">{error}</p>}
       {phases && <PhaseStepper status={phases} current={null} onOpen={onOpenPhase} />}
+      {workshop && onResumeWorkshop && (
+        <section aria-label="Intent workshop" className="callout callout-info workshop-resume">
+          <div className="callout-body">
+            <strong className="callout-title">{workshop.session.state === 'paused' ? 'Workshop paused' : 'Workshop in progress'}</strong>
+            <p className="callout-text">Continue developing the intent with the AI where you stopped.</p>
+          </div>
+          <button className="btn btn-secondary" type="button" onClick={onResumeWorkshop}>
+            Resume ({workshop.session.keyPoints.filter((k) => k.coverage === 'covered').length}/{workshop.session.keyPoints.length} key
+            points)
+          </button>
+        </section>
+      )}
       <ChatPanel
         session={session}
         projectId={projectId}

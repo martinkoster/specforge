@@ -268,3 +268,52 @@ describe('US-085: Active features widget', () => {
     expect(onOpenFeature).toHaveBeenCalledWith('FI-001');
   });
 });
+
+describe('US-129 AC-1: a paused workshop on the dashboard', () => {
+  it('shows "Workshop paused — Resume (n/m key points)" and resumes it', async () => {
+    const onResumeWorkshop = vi.fn();
+    const keyPoints = [
+      { id: 'problem', label: 'Problem', coverage: 'covered' as const },
+      { id: 'goals', label: 'Goals', coverage: 'partial' as const },
+      { id: 'risks', label: 'Risks', coverage: 'open' as const },
+    ];
+    const session = await fakeCore({
+      'dashboard.get': async () => dashboard,
+      'workshop.current': async () => ({
+        session: {
+          id: 'w1',
+          projectId: 'p1',
+          intentPath: 'spec/01_intent/intent.md',
+          state: 'paused' as const,
+          agentSessionId: 's1',
+          skillHash: 'h',
+          keyPoints,
+          summary: '',
+          createdAt: 'now',
+          updatedAt: 'now',
+        },
+        turns: [],
+        running: false,
+      }),
+    });
+    render(
+      <DashboardArea
+        session={session}
+        projectId="p1"
+        nextStep={nextStep}
+        phases={phases}
+        onNextStep={vi.fn()}
+        onOpenArtifact={vi.fn()}
+        onOpenEpic={vi.fn()}
+        onOpenKanban={vi.fn()}
+        onOpenPending={vi.fn()}
+        onOpenPhase={vi.fn()}
+        onResumeWorkshop={onResumeWorkshop}
+      />,
+    );
+    const card = await screen.findByRole('region', { name: 'Intent workshop' });
+    expect(card).toHaveTextContent('Workshop paused');
+    await userEvent.click(within(card).getByRole('button', { name: 'Resume (1/3 key points)' }));
+    expect(onResumeWorkshop).toHaveBeenCalled();
+  });
+});

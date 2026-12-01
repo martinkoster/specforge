@@ -3,7 +3,7 @@
 // (a click asks the AI to focus on one), the dialogue with the current question card (why, suggestion chips, free text,
 // Skip) and collapsed earlier turns, and the live draft of the intent file — sections changed in the last update
 // highlighted, Edit, Undo last update. Finish leads to a summary with quality check, approval and the dashboard.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -55,6 +55,8 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [keepRefining, setKeepRefining] = useState(false);
+  const finished = useRef(false);
+  finished.current = view?.session.state === 'finished';
 
   const load = useCallback(async () => {
     const client = session.client();
@@ -69,6 +71,18 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
       if (e.sessionId === sessionId) void load().catch(() => undefined);
     });
   }, [session, sessionId, load]);
+
+  // US-129 AC-1: leaving the view (or closing the app) keeps the session as paused.
+  useEffect(
+    () => () => {
+      if (!finished.current)
+        void session
+          .client()
+          .command('workshop.pause', { sessionId })
+          .catch(() => undefined);
+    },
+    [session, sessionId],
+  );
 
   if (view === undefined) return <Skeleton label="Loading the workshop" lines={6} />;
   if (view === null) return <p role="alert">This workshop no longer exists.</p>;
@@ -155,8 +169,18 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
             >
               Finish workshop
             </button>
-            <button className="btn btn-secondary" type="button" onClick={onClose}>
-              Back to intent
+            <button
+              className="btn btn-secondary"
+              type="button"
+              title="Keep the dialogue and coverage; resume later"
+              onClick={() =>
+                void session
+                  .client()
+                  .command('workshop.pause', { sessionId })
+                  .then(onClose, (e: unknown) => setError(errorText(e)))
+              }
+            >
+              Pause
             </button>
           </>
         }
@@ -208,7 +232,7 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
               </ol>
             </details>
           )}
-          <QuestionCard turn={current} />
+          <QuestionCard turn={current} asked={[...turns].reverse().find((t) => t.question)} />
           {running && (
             <p role="status" className="field-hint">
               Updating the draft…
@@ -324,23 +348,29 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
 
 type QueryOutputAnswer = { answer: string } | { skip: true } | { focusKeyPointId: string };
 
-function QuestionCard({ turn }: { turn: Turn | undefined }) {
+function Question({ question }: { question: NonNullable<Turn['question']> }) {
+  return (
+    <article className="workshop-question" aria-label="Current question">
+      <h3>{question.text}</h3>
+      {question.why && <p className="field-hint">{question.why}</p>}
+    </article>
+  );
+}
+
+/** The current question; after a failed or interrupted turn the reason and the last question (answer again). */
+function QuestionCard({ turn, asked }: { turn: Turn | undefined; asked: Turn | undefined }) {
   if (!turn) return null;
   if (turn.status === 'failed') {
     return (
-      <Callout tone="danger" role="alert" title="The AI could not continue">
-        {turn.error}
-      </Callout>
+      <>
+        <Callout tone="danger" role="alert" title="The AI could not continue">
+          {turn.error} Answer again to continue.
+        </Callout>
+        {asked?.question && <Question question={asked.question} />}
+      </>
     );
   }
-  if (turn.question) {
-    return (
-      <article className="workshop-question" aria-label="Current question">
-        <h3>{turn.question.text}</h3>
-        {turn.question.why && <p className="field-hint">{turn.question.why}</p>}
-      </article>
-    );
-  }
+  if (turn.question) return <Question question={turn.question} />;
   if (turn.rawAnswer) {
     return (
       <article className="workshop-question" aria-label="Answer of the AI">

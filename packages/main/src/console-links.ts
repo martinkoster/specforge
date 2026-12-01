@@ -6,6 +6,10 @@ export const CONSOLE_PAGES = Object.freeze({
   keys: 'https://console.anthropic.com/settings/keys',
   billing: 'https://console.anthropic.com/settings/billing',
   limits: 'https://console.anthropic.com/settings/limits',
+  // US-134: help for the cloud provider guides.
+  bedrock_help: 'https://docs.claude.com/en/docs/claude-code/amazon-bedrock',
+  vertex_help: 'https://docs.claude.com/en/docs/claude-code/google-vertex-ai',
+  foundry_help: 'https://docs.claude.com/en/docs/claude-code/microsoft-foundry',
 } as const);
 
 export type ConsolePage = keyof typeof CONSOLE_PAGES;

@@ -152,7 +152,7 @@ describe('US-110 AC-3: the wizard re-opened with the current values', () => {
     const panel = await screen.findByRole('region', { name: 'provider' });
     await waitFor(() => expect(within(panel).getByRole('radio', { name: 'Amazon Bedrock' })).toBeChecked());
     expect(within(panel).getByRole('textbox', { name: 'AWS region' })).toHaveValue('eu-central-1');
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save and test connection' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(calls).toEqual([JSON.stringify({ kind: 'bedrock', region: 'eu-central-1' })]));
     expect(screen.queryByRole('button', { name: 'Skip setup' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Back to Settings' }));

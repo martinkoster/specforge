@@ -378,12 +378,15 @@ const ConnectionResult = z.union([
     /** Always redacted. */
     error: z.string(),
     /** US-133 AC-4: known causes with explanation, next step and an optional Claude Console page. */
-    code: z.enum(['invalid_key', 'no_credit', 'rate_limited', 'network', 'runtime_error']).optional(),
+    code: z
+      .enum(['invalid_key', 'no_credit', 'rate_limited', 'network', 'runtime_error', 'cloud_credentials', 'no_model_access'])
+      .optional(),
     explanation: z.string().optional(),
     nextStep: z.string().optional(),
     link: z.enum(['keys', 'billing', 'limits']).nullable().optional(),
   }),
 ]);
+const DetectedCredential = z.object({ label: z.string(), found: z.boolean() });
 const SetupStepId = z.enum(['runtime', 'provider', 'git', 'rules', 'defaults', 'summary']);
 const ProjectSettings = z.object({
   baseBranch: z.string(),
@@ -496,9 +499,9 @@ export const CONTRACT = {
       input: z.object({
         provider: z.union([
           z.object({ kind: z.literal('anthropic_api_key'), apiKey: z.string() }),
-          z.object({ kind: z.literal('bedrock'), region: z.string(), profile: z.string().optional() }),
-          z.object({ kind: z.literal('vertex'), region: z.string(), projectId: z.string() }),
-          z.object({ kind: z.literal('foundry'), resource: z.string(), apiKey: z.string() }),
+          z.object({ kind: z.literal('bedrock'), region: z.string(), profile: z.string().optional(), model: z.string().optional() }),
+          z.object({ kind: z.literal('vertex'), region: z.string(), projectId: z.string(), model: z.string().optional() }),
+          z.object({ kind: z.literal('foundry'), resource: z.string(), apiKey: z.string(), model: z.string().optional() }),
         ]),
       }),
       output: SaveSettingsResult,
@@ -1631,6 +1634,15 @@ export const CONTRACT = {
         }),
         git: z.object({ status: z.enum(['ok', 'warning', 'missing', 'skipped']), version: z.string().nullable(), detail: z.string() }),
         rules: z.object({ count: z.number().int() }),
+      }),
+    },
+    /** US-134 AC-2: existing cloud credentials, by presence only (no secret values). */
+    'setup.cloudCredentials': {
+      input: z.object({}),
+      output: z.object({
+        bedrock: z.object({ items: z.array(DetectedCredential), profiles: z.array(z.string()) }),
+        vertex: z.object({ items: z.array(DetectedCredential) }),
+        foundry: z.object({ items: z.array(DetectedCredential) }),
       }),
     },
     'setup.ruleSuggestions': {

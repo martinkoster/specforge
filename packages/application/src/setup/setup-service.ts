@@ -28,9 +28,10 @@ export interface SetupStore {
 
 export type ProviderInput =
   | { kind: 'anthropic_api_key'; apiKey: string }
-  | { kind: 'bedrock'; region: string; profile?: string }
-  | { kind: 'vertex'; region: string; projectId: string }
-  | { kind: 'foundry'; resource: string; apiKey: string };
+  /** US-134: `model` (optional) is passed to Claude Code as ANTHROPIC_MODEL. */
+  | { kind: 'bedrock'; region: string; profile?: string; model?: string }
+  | { kind: 'vertex'; region: string; projectId: string; model?: string }
+  | { kind: 'foundry'; resource: string; apiKey: string; model?: string };
 
 export type ConnectionResult =
   | { ok: true }
@@ -113,6 +114,7 @@ const FIELD_OF: Record<string, string> = {
   CLOUD_ML_REGION: 'region',
   ANTHROPIC_VERTEX_PROJECT_ID: 'projectId',
   ANTHROPIC_FOUNDRY_RESOURCE: 'resource',
+  ANTHROPIC_MODEL: 'model',
 };
 
 function gitStatus(version: string | null): EnvironmentStatus['git'] {
@@ -148,6 +150,13 @@ const secretRef = (name: string): string => `provider/${name}`;
 
 /** Agent environment per provider (Claude Code configuration variables). */
 function providerEnv(input: ProviderInput): { env: ProviderEnv[]; secrets: Record<string, string>; errors: string[] } {
+  const result = baseProviderEnv(input);
+  const model = input.kind === 'anthropic_api_key' ? undefined : input.model?.trim();
+  if (model) result.env.push({ name: 'ANTHROPIC_MODEL', value: model });
+  return result;
+}
+
+function baseProviderEnv(input: ProviderInput): { env: ProviderEnv[]; secrets: Record<string, string>; errors: string[] } {
   const errors: string[] = [];
   const need = (value: string | undefined, label: string): string => {
     if (!value?.trim()) errors.push(`Enter the ${label}.`);

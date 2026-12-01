@@ -172,7 +172,7 @@ describe('US-012 AC-2: AI provider', () => {
     await userEvent.click(step('AI provider'));
     await userEvent.click(screen.getByRole('radio', { name: 'Amazon Bedrock' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'AWS region' }), 'eu-central-1');
-    await userEvent.click(screen.getByRole('button', { name: 'Save and test connection' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Test connection' }));
 
     await screen.findByRole('status');
     expect(calls[0]).toBe('provider bedrock');
@@ -335,5 +335,81 @@ describe('US-133: guided API key setup', () => {
     const open = screen.getByRole('button', { name: 'Open Claude Console' });
     expect(open).toBeDisabled();
     expect(open).toHaveAttribute('title', expect.stringMatching(/desktop app/));
+  });
+});
+
+describe('US-134: guided cloud provider setup', () => {
+  const credentials = {
+    bedrock: {
+      profiles: ['default', 'dev-sso'],
+      items: [
+        { label: 'AWS profile default', found: true },
+        { label: 'AWS profile dev-sso', found: true },
+        { label: 'Environment variable AWS_PROFILE', found: false },
+      ],
+    },
+    vertex: { items: [{ label: 'gcloud application-default credentials', found: false }] },
+    foundry: { items: [{ label: 'Azure CLI (az)', found: true }] },
+  };
+
+  it('AC-1/AC-2: Bedrock lists required settings, the model, a help link and the detected credentials', async () => {
+    const openConsole = vi.fn(async () => true);
+    const { calls } = await renderWizard({ 'setup.cloudCredentials': async () => credentials }, openConsole);
+    await userEvent.click(step('AI provider'));
+    await userEvent.click(screen.getByRole('radio', { name: 'Amazon Bedrock' }));
+
+    const detected = await screen.findByRole('region', { name: 'Detected credentials' });
+    expect(
+      within(detected)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['AWS profile default — found', 'AWS profile dev-sso — found', 'Environment variable AWS_PROFILE — not found']);
+    await userEvent.click(within(detected).getByRole('button', { name: 'Use profile dev-sso' }));
+    expect(screen.getByRole('textbox', { name: 'AWS profile (optional)' })).toHaveValue('dev-sso');
+    await userEvent.click(screen.getByRole('button', { name: 'Bedrock setup guide' }));
+    expect(openConsole).toHaveBeenCalledWith('bedrock_help');
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'AWS region' }), 'eu-central-1');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Model (optional)' }), 'eu.anthropic.claude-opus-5-5-v1:0');
+    await userEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    await screen.findByRole('status');
+    expect(calls.slice(0, 2)).toEqual(['provider bedrock', 'test']);
+  });
+
+  it('AC-1: Vertex AI and Foundry show their settings and help links', async () => {
+    const openConsole = vi.fn(async () => true);
+    await renderWizard({ 'setup.cloudCredentials': async () => credentials }, openConsole);
+    await userEvent.click(step('AI provider'));
+    await userEvent.click(screen.getByRole('radio', { name: 'Google Vertex AI' }));
+    expect(screen.getByRole('textbox', { name: 'Google Cloud project ID' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Model (optional)' })).toBeInTheDocument();
+    expect(await screen.findByText('gcloud application-default credentials — not found')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Vertex AI setup guide' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Microsoft Foundry' }));
+    expect(screen.getByRole('textbox', { name: 'Foundry resource name' })).toBeInTheDocument();
+    expect(screen.getByText('Azure CLI (az) — found')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Foundry setup guide' }));
+    expect(openConsole.mock.calls.map((c) => c[0])).toEqual(['vertex_help', 'foundry_help']);
+  });
+
+  it('AC-3: missing model access is explained', async () => {
+    await renderWizard({
+      'setup.cloudCredentials': async () => credentials,
+      'setup.testConnection': async () => ({
+        ok: false,
+        error: "AccessDeniedException: You don't have access to the model.",
+        code: 'no_model_access',
+        explanation: 'The credentials work, but this account cannot use the Claude model.',
+        nextStep: 'Enable the Claude model for your account, then test again.',
+        link: null,
+      }),
+    });
+    await userEvent.click(step('AI provider'));
+    await userEvent.click(screen.getByRole('radio', { name: 'Amazon Bedrock' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'AWS region' }), 'us-east-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('this account cannot use the Claude model');
+    expect(alert).toHaveTextContent("AccessDeniedException: You don't have access to the model.");
   });
 });

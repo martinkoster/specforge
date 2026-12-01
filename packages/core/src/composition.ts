@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core composition root: opens the database and wires adapters, application services and IPC handlers (ADR-002, ADR-003).
 import { randomUUID } from 'node:crypto';
-import { hostname } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -113,6 +113,7 @@ import {
 import { identify, killOrphan, killTree, listDescendants, runCommand } from '@specforge/process';
 import { DEFAULT_EXCLUSIONS, SnapshotBaselines, SnapshotStore } from '@specforge/snapshot';
 import { ProjectFolderProbe, WorkspaceFiles } from '@specforge/workspace-fs';
+import { detectCloudCredentials } from './cloud-credentials.js';
 import { createDependencyHandlers } from './handlers/dependency-handlers.js';
 import { createProjectHandlers } from './handlers/project-handlers.js';
 import { createRuleHandlers } from './handlers/rule-handlers.js';
@@ -1491,6 +1492,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       }),
     'setup.state': () => setup.state(),
     'setup.environment': () => setup.environment(),
+    'setup.cloudCredentials': async () => detectCloudCredentials({ platform: process.platform, home: homedir(), env: process.env }),
     'setup.saveProvider': async ({ provider }) => rechecked(await setup.saveProvider(provider)),
     'setup.testConnection': async () => rechecked(await setup.testConnection()),
     'capabilities.get': async () => setup.capabilities() ?? setup.checkCapabilities(),

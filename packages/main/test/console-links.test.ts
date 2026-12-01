@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { CONSOLE_PAGES, handleOpenConsole } from '../src/console-links.js';
 
 describe('US-133 AC-1: Claude Console allow-list', () => {
-  it('maps the known pages to constant https URLs of the Claude Console', () => {
-    expect(Object.keys(CONSOLE_PAGES).sort()).toEqual(['billing', 'keys', 'limits']);
-    for (const url of Object.values(CONSOLE_PAGES)) expect(url).toMatch(/^https:\/\/console\.anthropic\.com\//);
+  it('maps the known pages to constant https URLs of the Claude Console and the provider guides (US-134)', () => {
+    expect(Object.keys(CONSOLE_PAGES).sort()).toEqual(['bedrock_help', 'billing', 'foundry_help', 'keys', 'limits', 'vertex_help']);
+    for (const url of Object.values(CONSOLE_PAGES)) expect(url).toMatch(/^https:\/\/(console\.anthropic\.com|docs\.claude\.com)\//);
   });
 
   it('opens a known page and refuses anything else', async () => {

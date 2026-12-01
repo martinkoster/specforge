@@ -359,3 +359,34 @@ describe('US-133 AC-2: suggested key name', () => {
     expect((await service.environment()).provider.suggestedKeyName).toBe('specforge-build01');
   });
 });
+
+describe('US-134 AC-1: the model is a setting of every cloud provider', () => {
+  it('passes the model as ANTHROPIC_MODEL and pre-fills it when the wizard is re-opened', async () => {
+    const { service, tested } = setup();
+    await service.saveProvider({ kind: 'bedrock', region: 'eu-central-1', model: 'eu.anthropic.claude-opus-5-5-v1:0' });
+    await service.testConnection();
+    await service.saveProvider({ kind: 'vertex', region: 'europe-west1', projectId: 'p', model: ' ' });
+    await service.testConnection();
+    expect(tested).toEqual([
+      { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'eu-central-1', ANTHROPIC_MODEL: 'eu.anthropic.claude-opus-5-5-v1:0' },
+      { CLAUDE_CODE_USE_VERTEX: '1', CLOUD_ML_REGION: 'europe-west1', ANTHROPIC_VERTEX_PROJECT_ID: 'p' },
+    ]);
+    await service.saveProvider({ kind: 'foundry', resource: 'res', apiKey: 'k', model: 'claude-opus-5-5' });
+    expect((await service.environment()).provider.fields).toEqual({ resource: 'res', model: 'claude-opus-5-5' });
+  });
+});
+
+describe('US-134 AC-3: cloud errors are classified, including missing model access', () => {
+  it.each([
+    ["AccessDeniedException: You don't have access to the model with the specified model ID.", 'no_model_access'],
+    ['Error: Publisher Model `claude-opus-5-5` was not found or your project does not have access to it.', 'no_model_access'],
+    ['PERMISSION_DENIED: Permission denied on resource project my-proj (or it may not exist).', 'no_model_access'],
+    ['DeploymentNotFound: The API deployment for this resource does not exist.', 'no_model_access'],
+    ['Unable to locate credentials. You can configure credentials by running "aws configure".', 'cloud_credentials'],
+    ['ExpiredTokenException: The security token included in the request is expired', 'cloud_credentials'],
+    ['Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication', 'cloud_credentials'],
+    ['DefaultAzureCredential failed to retrieve a token from the included credentials. Please run az login', 'cloud_credentials'],
+  ])('%s → %s', (error, code) => {
+    expect(classifyConnectionError(error)?.code).toBe(code);
+  });
+});

@@ -30,13 +30,33 @@ const STEP_ICON = { current: CircleDot, done: CircleCheck, warning: TriangleAler
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** US-133: Claude Console pages main opens from its allow-list. */
-export type ConsolePage = 'keys' | 'billing' | 'limits';
+export type ConsolePage = 'keys' | 'billing' | 'limits' | 'bedrock_help' | 'vertex_help' | 'foundry_help';
 export type OpenConsole = (page: ConsolePage) => Promise<boolean>;
 type Connection = CommandOutput<'setup.testConnection'>;
 const CONSOLE_LABEL: Readonly<Record<ConsolePage, string>> = {
   keys: 'Open API keys',
   billing: 'Open billing',
   limits: 'Open spend limits',
+  bedrock_help: 'Bedrock setup guide',
+  vertex_help: 'Vertex AI setup guide',
+  foundry_help: 'Foundry setup guide',
+};
+type CloudCredentials = QueryOutput<'setup.cloudCredentials'>;
+type CloudKind = 'bedrock' | 'vertex' | 'foundry';
+/** US-134 AC-1: what each cloud guide asks for. */
+const CLOUD_GUIDE: Readonly<Record<CloudKind, { intro: string; help: ConsolePage }>> = {
+  bedrock: {
+    intro: 'Claude Code uses your AWS credentials (profile, SSO or environment). Enable access to the Claude models in Bedrock first.',
+    help: 'bedrock_help',
+  },
+  vertex: {
+    intro: 'Claude Code uses your gcloud application-default login. Enable the Claude models in the Vertex AI Model Garden first.',
+    help: 'vertex_help',
+  },
+  foundry: {
+    intro: 'Claude Code uses your Foundry resource with its API key. Deploy a Claude model in the resource first.',
+    help: 'foundry_help',
+  },
 };
 const NO_SHELL = 'Opens the Claude Console in your browser from the SpecForge desktop app.';
 
@@ -131,6 +151,14 @@ function ProviderPanel({
   const [result, setResult] = useState<Connection | { ok: false; error: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [credentials, setCredentials] = useState<CloudCredentials | null>(null);
+  // US-134 AC-2: detected cloud credentials (presence only).
+  useEffect(() => {
+    void session
+      .client()
+      .query('setup.cloudCredentials', {})
+      .then(setCredentials, () => setCredentials(null));
+  }, [session]);
   const keyName = current?.suggestedKeyName ?? 'specforge-<this computer>';
   const consoleButton = (page: ConsolePage, label: string) => (
     <button
@@ -158,10 +186,12 @@ function ProviderPanel({
 
   const provider = (): Provider => {
     const f = (name: string) => fields[name] ?? '';
+    const model = f('model').trim() ? { model: f('model').trim() } : {};
     if (kind === 'anthropic_api_key') return { kind, apiKey: f('apiKey') };
-    if (kind === 'bedrock') return f('profile') ? { kind, region: f('region'), profile: f('profile') } : { kind, region: f('region') };
-    if (kind === 'vertex') return { kind, region: f('region'), projectId: f('projectId') };
-    return { kind, resource: f('resource'), apiKey: f('apiKey') };
+    if (kind === 'bedrock')
+      return f('profile') ? { kind, region: f('region'), profile: f('profile'), ...model } : { kind, region: f('region'), ...model };
+    if (kind === 'vertex') return { kind, region: f('region'), projectId: f('projectId'), ...model };
+    return { kind, resource: f('resource'), apiKey: f('apiKey'), ...model };
   };
 
   const submit = async (event: FormEvent): Promise<void> => {
@@ -230,27 +260,66 @@ function ProviderPanel({
           <p className="hint">SpecForge cannot create keys for you — Anthropic only allows this in the Console.</p>
         </>
       )}
+      {kind !== 'anthropic_api_key' && (
+        <div className="cloud-guide">
+          <p className="hint">
+            {CLOUD_GUIDE[kind].intro} {consoleButton(CLOUD_GUIDE[kind].help, CONSOLE_LABEL[CLOUD_GUIDE[kind].help])}
+          </p>
+          {credentials && (
+            <section aria-label="Detected credentials" className="detected-credentials">
+              <h4>Detected credentials</h4>
+              <ul>
+                {credentials[kind].items.map((c) => (
+                  <li key={c.label} className={c.found ? 'credential-found' : 'credential-missing'}>
+                    <Icon icon={c.found ? CircleCheck : Circle} />
+                    {`${c.label} — ${c.found ? 'found' : 'not found'}`}
+                  </li>
+                ))}
+              </ul>
+              {kind === 'bedrock' && credentials.bedrock.profiles.length > 0 && (
+                <div className="detected-actions">
+                  {credentials.bedrock.profiles.map((p) => (
+                    <button
+                      key={p}
+                      className="btn btn-ghost btn-sm"
+                      type="button"
+                      aria-label={`Use profile ${p}`}
+                      onClick={() => setFields({ ...fields, profile: p })}
+                    >
+                      Use {p}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="field-hint">SpecForge only checks whether credentials exist; it never reads or stores their values.</p>
+            </section>
+          )}
+        </div>
+      )}
       {kind === 'bedrock' && (
         <>
           {field('region', 'AWS region')}
           {field('profile', 'AWS profile (optional)')}
+          {field('model', 'Model (optional)')}
         </>
       )}
       {kind === 'vertex' && (
         <>
           {field('region', 'Region')}
           {field('projectId', 'Google Cloud project ID')}
+          {field('model', 'Model (optional)')}
         </>
       )}
       {kind === 'foundry' && (
         <>
           {field('resource', 'Foundry resource name')}
           {field('apiKey', 'Foundry API key', true)}
+          {field('model', 'Model (optional)')}
         </>
       )}
       <p className="hint">Keys are stored in the operating system's credential store and passed only to the agent process.</p>
       <button className="btn btn-secondary" type="submit" disabled={busy}>
-        {kind === 'anthropic_api_key' ? 'Verify & save' : 'Save and test connection'}
+        {kind === 'anthropic_api_key' ? 'Verify & save' : 'Test connection'}
       </button>
       {result?.ok && <p role="status">{kind === 'anthropic_api_key' ? 'Verified ✓' : 'Connection test succeeded.'}</p>}
       {result && !result.ok && (

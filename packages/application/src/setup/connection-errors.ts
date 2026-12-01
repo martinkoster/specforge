@@ -2,7 +2,15 @@
 // Connection test errors (US-133 AC-4, FR-133, ADR-030): the runtime's error output is mapped to a known cause with an
 // explanation and the next step; unknown errors stay unclassified (the UI shows the redacted message).
 
-export type ConnectionErrorCode = 'invalid_key' | 'no_credit' | 'rate_limited' | 'network' | 'runtime_error';
+export type ConnectionErrorCode =
+  | 'invalid_key'
+  | 'no_credit'
+  | 'rate_limited'
+  | 'network'
+  | 'runtime_error'
+  /** US-134: cloud providers. */
+  | 'cloud_credentials'
+  | 'no_model_access';
 /** Claude Console pages main may open (constant allow-list in main). */
 export type ConsolePage = 'keys' | 'billing' | 'limits';
 
@@ -14,6 +22,27 @@ export interface ConnectionErrorInfo {
 }
 
 const RULES: readonly { code: ConnectionErrorCode; pattern: RegExp; info: Omit<ConnectionErrorInfo, 'code'> }[] = [
+  {
+    code: 'cloud_credentials',
+    pattern:
+      /unable to locate credentials|could not load (?:the default )?credentials|expired ?token|security token[^.]*(?:expired|invalid)|DefaultAzureCredential|run az login|no (?:valid )?credentials|sso session[^.]*expired|token has expired/i,
+    info: {
+      explanation: 'The cloud credentials are missing or expired.',
+      nextStep: 'Sign in again (aws sso login, gcloud auth application-default login or az login), then test again.',
+      link: null,
+    },
+  },
+  {
+    code: 'no_model_access',
+    pattern:
+      /AccessDeniedException|(?:don't|do not) have access to (?:the )?model|does not have access to it|not authori[sz]ed to (?:perform|invoke)|PERMISSION_DENIED|model access|DeploymentNotFound|Publisher Model|model[^.]*(?:not found|not available|not enabled)/i,
+    info: {
+      explanation: 'The credentials work, but this account cannot use the Claude model.',
+      nextStep:
+        'Enable the Claude model for your account (Bedrock model access, Vertex AI Model Garden or a Foundry deployment) or choose another model, then test again.',
+      link: null,
+    },
+  },
   {
     code: 'no_credit',
     pattern: /credit balance|insufficient (?:credit|funds|balance)|billing/i,

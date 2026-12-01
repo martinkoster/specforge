@@ -31,6 +31,7 @@ import { SettingsArea } from './settings/SettingsArea.js';
 import { SetupWizard } from './setup/SetupWizard.js';
 import { AppShell, AREAS, type Area, type ShellState } from './shell/AppShell.js';
 import { SpecificationsArea } from './specs/SpecificationsArea.js';
+import { SetupChecklist, type SetupTarget } from './dashboard/SetupChecklist.js';
 import { SpecLayoutContext } from './specs/spec-layout-context.js';
 
 const EMPTY_STATE: ShellState = {
@@ -416,10 +417,20 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
 
   // US-129: Resume on the dashboard opens the workshop in the intent area.
   const [resumeWorkshop, setResumeWorkshop] = useState(false);
+  // US-132: setup checklist links open the settings at a section.
+  const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const navigate = useCallback((area: Area) => {
     setFeatureView(null);
     setActive(area);
   }, []);
+  const openSetupItem = useCallback(
+    (target: SetupTarget) => {
+      if (target.area === 'setup') return setShowSetup(true);
+      if (target.area === 'settings') setSettingsSection(target.section);
+      navigate(target.area);
+    },
+    [navigate],
+  );
   /** Opens an artifact from the dashboard or a trace (US-061, US-034). */
   const layout = useMemo(() => specLayout(state.specRoot ?? undefined), [state.specRoot]);
   const openArtifactPath = useCallback(
@@ -497,6 +508,8 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
       <SettingsArea
         session={session}
         projectId={state.currentProjectId}
+        initialSection={settingsSection}
+        onSectionShown={() => setSettingsSection(null)}
         onOpenSetup={(step) => {
           setSetupFromSettings(step ? { step } : {});
           setShowSetup(true);
@@ -525,6 +538,19 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
     content = (
       <ProjectsArea
         currentProjectId={state.currentProjectId}
+        {...(state.currentProjectId
+          ? {
+              currentProjectChecklist: (
+                <SetupChecklist
+                  session={session}
+                  projectId={state.currentProjectId}
+                  mode="overview"
+                  onNavigate={openSetupItem}
+                  refreshKey={state}
+                />
+              ),
+            }
+          : {})}
         refreshKey={state}
         load={loadProjects}
         onSwitch={openById}
@@ -562,6 +588,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
           setResumeWorkshop(true);
           navigate('intent');
         }}
+        onSetupItem={openSetupItem}
         onEditSpecs={() => {
           setSpecPhase(null);
           setActive('specifications');

@@ -51,6 +51,22 @@ export class SettingsRepository implements SettingsStore, ProjectSettingsStore {
     return row?.agent_overrides ? (JSON.parse(row.agent_overrides) as AgentOverrides) : undefined;
   }
 
+  /** US-132 AC-3: the project setup checklist card is hidden on the dashboard. */
+  setupChecklistDismissed(projectId: string): boolean {
+    const row = this.sqlite.prepare('select setup_checklist_dismissed from project_settings where project_id = ?').get(projectId) as
+      { setup_checklist_dismissed: number } | undefined;
+    return row?.setup_checklist_dismissed === 1;
+  }
+
+  setSetupChecklistDismissed(projectId: string, dismissed: boolean): void {
+    this.sqlite
+      .prepare(
+        `insert into project_settings (project_id, setup_checklist_dismissed) values (?, ?)
+         on conflict (project_id) do update set setup_checklist_dismissed = excluded.setup_checklist_dismissed`,
+      )
+      .run(projectId, dismissed ? 1 : 0);
+  }
+
   setProjectOverrides(projectId: string, overrides: AgentOverrides): void {
     this.sqlite
       .prepare(

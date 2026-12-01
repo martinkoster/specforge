@@ -23,6 +23,9 @@ export interface SettingsAreaProps {
   onOpenSetup?(step?: SetupStepTarget): void;
   /** Colour theme preference (US-077); absent outside Electron. */
   theme?: ThemeBridge;
+  /** US-132: open at this section (e.g. `skills`, `rules`) — from a setup checklist link. */
+  initialSection?: string | null;
+  onSectionShown?(): void;
 }
 
 /** In-page navigation of the settings sections (US-076 AC-4). */
@@ -40,7 +43,7 @@ export function SettingsNav({ sections, onSelect }: { sections: readonly { id: s
 
 const scrollToSection = (id: string): void => document.getElementById(`settings-${id}`)?.scrollIntoView?.({ block: 'start' });
 
-export function SettingsArea({ session, projectId, onOpenSetup, theme }: SettingsAreaProps) {
+export function SettingsArea({ session, projectId, onOpenSetup, theme, initialSection = null, onSectionShown }: SettingsAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<SettingsData | undefined>();
   const [rules, setRules] = useState<EffectiveRuleRow[]>([]);
@@ -76,6 +79,15 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
       .query('projectSettings.get', { projectId })
       .then(setProject, () => undefined);
   }, [session, projectId]);
+
+  // US-132: the section is scrolled to once the settings (and so the section) are rendered.
+  const shown = useRef(onSectionShown);
+  shown.current = onSectionShown;
+  useEffect(() => {
+    if (!initialSection || !data || !document.getElementById(`settings-${initialSection}`)) return;
+    scrollToSection(initialSection);
+    shown.current?.();
+  }, [initialSection, data, project]);
 
   const saved = async <T extends { ok: boolean }>(result: T): Promise<T> => {
     // The forms keep the values just saved; the reload refreshes the effective settings.

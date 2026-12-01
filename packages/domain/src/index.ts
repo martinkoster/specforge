@@ -11,6 +11,7 @@ export * from './dependencies/graph.js';
 export * from './permissions/policy.js';
 export * from './project/phase.js';
 export * from './project/next-step.js';
+export * from './project/setup-checklist.js';
 export * from './project/spec-layout.js';
 export * from './permissions/built-in-denies.js';
 export * from './scheduling/policy.js';

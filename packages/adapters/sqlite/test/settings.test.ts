@@ -69,3 +69,17 @@ describe('US-012: setup state (app_setup)', () => {
     });
   });
 });
+
+describe('US-132 AC-3: setup checklist dismissal (project_settings.setup_checklist_dismissed)', () => {
+  it('is off by default, persists across restarts and can be undone', async () => {
+    const first = await setup();
+    expect(first.settings.setupChecklistDismissed('p1')).toBe(false);
+    first.settings.setSetupChecklistDismissed('p1', true);
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+    const second = await setup(first.dir);
+    expect(second.settings.setupChecklistDismissed('p1')).toBe(true);
+    second.settings.setSetupChecklistDismissed('p1', false);
+    expect(second.settings.setupChecklistDismissed('p1')).toBe(false);
+  });
+});

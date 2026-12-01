@@ -822,6 +822,12 @@ export const MIGRATIONS: readonly Migration[] = [
       primary key (session_id, seq)
     );`,
   },
+  {
+    version: 39,
+    name: 'setup_checklist_dismissed',
+    // Project setup checklist (US-132, FR-122): the dashboard card was dismissed; the project overview keeps the entry.
+    sql: `alter table project_settings add column setup_checklist_dismissed integer not null default 0;`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

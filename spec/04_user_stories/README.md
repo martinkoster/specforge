@@ -258,7 +258,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | [US-129](US-129-workshop-pause-resume.md) | Pause and resume the workshop | S | done |
 | [US-130](US-130-workshop-adopted-codebase.md) | Workshop on an adopted codebase | S | done |
 | [US-131](US-131-workshop-entry-points.md) | Workshop entry points in start wizard and intent phase | S | done |
-| [US-132](US-132-project-setup-checklist.md) | Project setup checklist | M | ready for development |
+| [US-132](US-132-project-setup-checklist.md) | Project setup checklist | M | done |
 
 ### Guided setup (Release 3)
 
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 129 |
+| done | 130 |
 | in progress | 0 |
-| ready for development | 7 |
+| ready for development | 6 |
 
 ## Requirement coverage (Release 1)
 

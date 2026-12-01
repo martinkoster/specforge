@@ -16,6 +16,7 @@ import { COLUMN_LABELS } from '../board/types.js';
 import { PhaseStepper, type GuidedPhase, type PhaseStatus } from '../shell/PhaseStepper.js';
 import { useSpecLayout } from '../specs/spec-layout-context.js';
 import { ChatPanel } from './ChatPanel.js';
+import { SetupChecklist, type SetupTarget } from './SetupChecklist.js';
 
 type Dashboard = QueryOutput<'dashboard.get'>;
 type NextStep = NonNullable<QueryOutput<'shell.state'>['nextStep']>;
@@ -39,6 +40,8 @@ export interface DashboardAreaProps {
   onOpenPhase(phase: GuidedPhase): void;
   /** US-129 AC-1: resumes the open intent workshop. */
   onResumeWorkshop?(): void;
+  /** US-132: follows a setup checklist link; without it the checklist card is not shown. */
+  onSetupItem?(target: SetupTarget): void;
   /** Re-read when the project state changes (US-060 AC-3). */
   refreshKey?: unknown;
   /** Limited mode disables the chat input (US-062 AC-4). */
@@ -158,6 +161,7 @@ export function DashboardArea({
   onCreateFeatureFromChat,
   onSaveChatAsIdea,
   onResumeWorkshop,
+  onSetupItem,
 }: DashboardAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<Dashboard | null>(null);
@@ -264,6 +268,7 @@ export function DashboardArea({
       )}
       {error && <p role="alert">{error}</p>}
       {phases && <PhaseStepper status={phases} current={null} onOpen={onOpenPhase} />}
+      {onSetupItem && <SetupChecklist session={session} projectId={projectId} onNavigate={onSetupItem} refreshKey={refreshKey} />}
       {workshop && onResumeWorkshop && (
         <section aria-label="Intent workshop" className="callout callout-info workshop-resume">
           <div className="callout-body">

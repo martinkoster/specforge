@@ -12,6 +12,7 @@ import {
   SpecRunService,
   ChatService,
   WorkshopService,
+  baseSkill,
   buildDashboard,
   EpicService,
   EpicReviewService,
@@ -78,6 +79,7 @@ import {
   nextStep,
   orderQueue,
   phaseStepper,
+  setupChecklist,
   specLayout,
   usageTotals,
   unapprovedInputs,
@@ -1327,6 +1329,29 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
   });
 
+  // US-132 (FR-122, ADR-017): the project setup checklist from the current project state.
+  const setupChecklistOf = async (projectId: string) => {
+    const layout = specLayout(specRootOf(projectId));
+    const intent = index.artifacts(projectId).find((a) => a.path === layout.intentPath);
+    const [skillList, implementation, pendingChecks] = await Promise.all([
+      skills.list(projectId),
+      skills.resolve(projectId, 'implementation'),
+      checks.pending(projectId),
+    ]);
+    const baseDod = baseSkill('implementation').dod;
+    return setupChecklist({
+      specRootExists: existsSync(specFolder(projectId, layout.root)),
+      specRoot: layout.root,
+      intent: !intent ? 'missing' : intent.approval === 'approved' ? 'approved' : 'draft',
+      projectSkills: skillList.skills.filter((s) => s.source === 'project').length,
+      implementationDod: JSON.stringify(implementation.dod) === JSON.stringify(baseDod) ? 'base' : 'project',
+      checks: pendingChecks.state,
+      checkCount: pendingChecks.checks.length,
+      approvalRules: rules.effective(projectId).filter((r) => !r.disabled).length,
+      aiAvailable: setup.capabilities()?.aiAvailable ?? false,
+    });
+  };
+
   // US-129: sessions of the previous start are paused; turns interrupted by closing SpecForge are failed.
   workshop.recover();
 
@@ -1828,6 +1853,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'workshop.undo': async ({ sessionId }) => workshop.undo(sessionId),
     'workshop.finish': async ({ sessionId }) => workshop.finish(sessionId),
     'workshop.pause': async ({ sessionId }) => workshop.pause(sessionId),
+    'setupChecklist.dismiss': async ({ projectId, dismissed }) => {
+      settingsStore.setSetupChecklistDismissed(projectId, dismissed);
+      projectChanged(projectId);
+      return { ok: true as const };
+    },
     'runs.cancel': async ({ runId }) => {
       const run = execution.run(runId);
       if (!run?.storyId) return { ok: false as const, reason: `Run ${runId} is not active.` };
@@ -1946,6 +1976,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'workshop.get': async ({ sessionId }) => workshop.get(sessionId) ?? null,
     'workshop.current': async ({ projectId }) => workshop.current(projectId) ?? null,
+    'setupChecklist.get': async ({ projectId }) => ({
+      items: await setupChecklistOf(projectId),
+      dismissed: settingsStore.setupChecklistDismissed(projectId),
+    }),
     'chat.threads': async ({ projectId }) =>
       chat.threads(projectId).map((t) => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, active: chat.isAnswering(t.id) })),
     'chat.messages': async ({ threadId }) =>

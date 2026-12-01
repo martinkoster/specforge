@@ -570,6 +570,11 @@ export const CONTRACT = {
         z.object({ ok: z.literal(false), reason: z.string(), conflict: z.literal(true).optional() }),
       ]),
     },
+    /** US-132 AC-3: hides (or shows again) the setup checklist card on the dashboard; emits `project.changed`. */
+    'setupChecklist.dismiss': {
+      input: z.object({ projectId: z.string().min(1), dismissed: z.boolean() }),
+      output: z.object({ ok: z.literal(true) }),
+    },
     /** US-129 AC-1: pauses the session (dialogue, coverage and agent session are kept). */
     'workshop.pause': {
       input: z.object({ sessionId: z.string().min(1) }),
@@ -1658,6 +1663,26 @@ export const CONTRACT = {
     'skills.importCandidates': {
       input: z.object({ projectId: z.string().min(1) }),
       output: z.array(z.object({ path: z.string(), name: z.string(), description: z.string().nullable(), preview: z.string() })),
+    },
+    /** US-132 AC-1: the project setup checklist (rule-based, like the next step) and whether its card was dismissed. */
+    'setupChecklist.get': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        items: z.array(
+          z.object({
+            id: z.enum(['spec_root', 'intent', 'skills', 'dod', 'checks', 'approval_rules', 'provider']),
+            label: z.string(),
+            status: z.enum(['done', 'recommended', 'missing']),
+            detail: z.string(),
+            action: z.string(),
+            target: z.union([
+              z.object({ area: z.enum(['intent', 'setup']) }),
+              z.object({ area: z.literal('settings'), section: z.enum(['project', 'skills', 'rules']) }),
+            ]),
+          }),
+        ),
+        dismissed: z.boolean(),
+      }),
     },
     /** US-127: a workshop session with its turns; `running` while an agent turn is in progress. */
     'workshop.get': {

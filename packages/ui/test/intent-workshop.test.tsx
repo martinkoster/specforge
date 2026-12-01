@@ -351,3 +351,25 @@ describe('US-129 AC-2: Resume from the dashboard opens the workshop directly', (
     expect(onResumed).toHaveBeenCalled();
   });
 });
+
+describe('US-130 AC-1: the as-is part of an adopted intent is labelled', () => {
+  it('labels the sections before Desired change "from codebase analysis"', async () => {
+    const adopted = '---\nkind: intent\n---\n# Intent\n## As-is\nA small web shop.\n## Desired change\nPay online.\n';
+    const v = view([], [turn(1, { question: { ...QUESTION, keyPointId: 'desired_change' } })]);
+    v.session.keyPoints = [
+      { id: 'desired_change', label: 'Desired change', coverage: 'open' },
+      { id: 'problem', label: 'Problem', coverage: 'open' },
+    ];
+    const b = backend(v);
+    const { session } = await fakeCoreWithEvents({
+      ...b.handlers,
+      'artifact.read': async () => ({ content: adopted, hash: 'h1' }),
+    } as never);
+    render(<IntentWorkshop session={session} projectId="p1" sessionId="w1" onClose={vi.fn()} />);
+    const draft = await screen.findByRole('region', { name: 'Draft' });
+    const asIs = await within(draft).findByRole('region', { name: 'As-is (from codebase analysis)' });
+    expect(asIs).toHaveTextContent('from codebase analysis');
+    expect(asIs).toHaveTextContent('A small web shop.');
+    expect(within(draft).queryByRole('region', { name: /Desired change \(from/ })).not.toBeInTheDocument();
+  });
+});

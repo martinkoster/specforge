@@ -111,7 +111,19 @@ function workshopTurn(prompt: string): MockStep[] {
   const current = points.find((p) => p.state === 'open');
   const coverage: { keyPointId: string; state: string }[] = [];
   const changedSections: string[] = [];
-  if (/Start the workshop/.test(prompt)) {
+  // US-130: an adopted codebase's intent (as-is + Desired change) is kept; the desired change replaces the placeholder.
+  const adopted = points[0]?.id === 'desired_change';
+  if (/Start the workshop/.test(prompt) && adopted) {
+    // The analysed intent is the starting point; nothing to write yet.
+  } else if (answer && current?.id === 'desired_change') {
+    steps.push({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path: path, old_string: '_Describe the change you want to make._', new_string: `${answer}\n\n${WORKSHOP_MARKER}` },
+    });
+    coverage.push({ keyPointId: current.id, state: 'covered' });
+    changedSections.push(current.label);
+  } else if (/Start the workshop/.test(prompt)) {
     steps.push({
       type: 'tool',
       toolName: 'Write',

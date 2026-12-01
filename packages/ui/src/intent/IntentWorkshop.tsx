@@ -95,6 +95,7 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
   const lastUpdate = [...turns].reverse().find((t) => t.status === 'completed' && t.revertedAt === null && t.baselineRef !== t.afterRef);
   const changed = new Set(current && current.revertedAt === null ? current.changedSections : []);
   const allCovered = workshop.keyPoints.every((k) => k.coverage === 'covered');
+  const adopted = workshop.keyPoints[0]?.id === 'desired_change';
   const open = workshop.keyPoints.filter((k) => k.coverage !== 'covered');
 
   const call = async (run: () => Promise<{ ok: boolean; reason?: string }>) => {
@@ -324,18 +325,32 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
             </div>
           ) : draft ? (
             <div className="markdown-preview">
-              {draftSections(draft.content).map((s, i) => {
-                const highlighted = s.heading !== null && changed.has(s.heading);
-                return (
-                  <section
-                    key={`${i}-${s.heading ?? ''}`}
-                    className={highlighted ? 'workshop-section workshop-section-changed' : 'workshop-section'}
-                    {...(highlighted ? { 'aria-label': `${s.heading} (changed in the last update)` } : {})}
-                  >
-                    <Markdown remarkPlugins={[remarkGfm]}>{s.text}</Markdown>
-                  </section>
-                );
-              })}
+              {(() => {
+                const sections = draftSections(draft.content);
+                // US-130 AC-1: the as-is part of an adopted codebase's intent (sections before "Desired change").
+                const desired = adopted ? sections.findIndex((x) => x.heading?.toLowerCase() === 'desired change') : -1;
+                return sections.map((s, i) => {
+                  const highlighted = s.heading !== null && changed.has(s.heading);
+                  const asIs = i < desired && s.heading !== null;
+                  const label = highlighted
+                    ? `${s.heading} (changed in the last update)`
+                    : asIs
+                      ? `${s.heading} (from codebase analysis)`
+                      : undefined;
+                  return (
+                    <section
+                      key={`${i}-${s.heading ?? ''}`}
+                      className={['workshop-section', highlighted ? 'workshop-section-changed' : '', asIs ? 'workshop-section-asis' : '']
+                        .filter(Boolean)
+                        .join(' ')}
+                      {...(label ? { 'aria-label': label } : {})}
+                    >
+                      {asIs && <span className="workshop-origin">from codebase analysis</span>}
+                      <Markdown remarkPlugins={[remarkGfm]}>{s.text}</Markdown>
+                    </section>
+                  );
+                });
+              })()}
             </div>
           ) : (
             <p className="field-hint">The AI creates {path} with the first update.</p>

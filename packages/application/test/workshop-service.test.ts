@@ -422,3 +422,71 @@ describe('US-129 AC-3: a lost agent session continues in a new session with the 
     expect(view.turns[1]!.question?.text).toBe('Goals?');
   });
 });
+
+const ADOPTED = [
+  '---',
+  'kind: intent',
+  'approval: draft',
+  '---',
+  '# Intent',
+  '## As-is',
+  'A small web shop: customers log in and place orders.',
+  '## Desired change',
+  '_Describe the change you want to make._',
+  '',
+].join('\n');
+
+describe('US-130: workshop on an adopted codebase', () => {
+  it('AC-2: an intent with an as-is part starts with the key point Desired change and says so in the prompt', async () => {
+    const s = setup({ file: ADOPTED });
+    s.agent.steps.push(async () => turn('What should change?', 'desired_change', []));
+    const started = await s.service.start('p1');
+    expect(started.ok && started.session.keyPoints[0]).toEqual({ id: 'desired_change', label: 'Desired change', coverage: 'open' });
+    await s.service.idle();
+    expect(s.agent.requests[0]!.prompt).toMatch(/as-is description from the codebase analysis/);
+    expect(s.agent.requests[0]!.prompt).toMatch(/- desired_change \(Desired change\): open/);
+  });
+
+  it('AC-3: the as-is part stays as it was unless the user edited it', async () => {
+    const s = setup({ file: ADOPTED });
+    const agentEdit = ADOPTED.replace('place orders.', 'place orders and pay online.').replace(
+      '_Describe the change you want to make._',
+      'Add online payment.',
+    );
+    s.agent.steps.push(
+      async () => turn('What should change?', 'desired_change', []),
+      s.write(
+        agentEdit,
+        turn('Who pays?', 'target_users', [{ keyPointId: 'desired_change', state: 'covered' }], ['As-is', 'Desired change']),
+      ),
+      s.write(
+        ADOPTED.replace('place orders.', 'place orders (edited by the user).').replace(
+          '_Describe the change you want to make._',
+          'Add vouchers.',
+        ),
+        turn('Goals?', 'goals', []),
+      ),
+    );
+    const started = await s.service.start('p1');
+    const id = started.ok ? started.session.id : '';
+    await s.service.idle();
+    await s.service.answer(id, { answer: 'Online payment.' });
+    await s.service.idle();
+    // The agent's change of the as-is part is reverted; its desired change stays.
+    expect(s.files.get(INTENT)).toBe(ADOPTED.replace('_Describe the change you want to make._', 'Add online payment.'));
+
+    // The user edits the as-is part between turns: that version is kept from now on.
+    const userEdit = s.files.get(INTENT)!.replace('place orders.', 'place orders (edited by the user).');
+    s.files.set(INTENT, userEdit);
+    await s.service.answer(id, { answer: 'Customers.' });
+    await s.service.idle();
+    expect(s.files.get(INTENT)).toContain('place orders (edited by the user).');
+    expect(s.files.get(INTENT)).toContain('Add vouchers.');
+  });
+
+  it('a regular intent keeps the key points of the skill', async () => {
+    const s = setup({ file: V1 });
+    const started = await s.service.start('p1');
+    expect(started.ok && started.session.keyPoints[0]!.id).toBe('problem');
+  });
+});

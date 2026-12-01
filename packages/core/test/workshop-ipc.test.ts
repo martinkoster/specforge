@@ -167,3 +167,22 @@ describe('US-127 over IPC', () => {
     });
   }
 });
+
+describe('US-130 over IPC: workshop on an adopted codebase', () => {
+  it('starts from the analysed intent, asks about the desired change first and keeps the as-is part', async () => {
+    const { client, project, intent, idle } = await boot(false);
+    const asIs = '# Intent\n## As-is\nA small web shop: customers log in and place orders.\n';
+    writeFileSync(intent, `---\nkind: intent\napproval: draft\n---\n${asIs}## Desired change\n_Describe the change you want to make._\n`);
+    const started = await client.command('workshop.start', { projectId: project.id });
+    if (!started.ok) throw new Error(started.reason);
+    expect(started.session.keyPoints[0]).toMatchObject({ id: 'desired_change', label: 'Desired change' });
+    let view = await idle(started.session.id);
+    expect(view.turns[0]!.question?.keyPointId).toBe('desired_change');
+
+    await client.command('workshop.answer', { sessionId: started.session.id, answer: { answer: 'Customers pay online.' } });
+    view = await idle(started.session.id);
+    const content = readFileSync(intent, 'utf8');
+    expect(content).toContain(`${asIs}## Desired change\nCustomers pay online.`);
+    expect(view.session.keyPoints[0]!.coverage).toBe('covered');
+  });
+});

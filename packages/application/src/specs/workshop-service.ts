@@ -168,6 +168,24 @@ const BLOCK_FORMAT = [
 const coverageLines = (keyPoints: readonly WorkshopKeyPoint[]) => keyPoints.map((k) => `- ${k.id} (${k.label}): ${k.coverage}`).join('\n');
 const SUMMARY_LIMIT = 6000;
 const OPEN_QUESTIONS = /^##\s+Open questions\s*$/im;
+const DESIRED_CHANGE = /^##\s+Desired change\s*$/im;
+const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+/** US-130: the key point an adopted codebase's workshop starts with. */
+export const DESIRED_CHANGE_KEY_POINT = { id: 'desired_change', label: 'Desired change' } as const;
+
+/**
+ * US-130 (FR-121): an intent drafted by the codebase analysis — an as-is description followed by `## Desired change`.
+ * Returns the front-matter, the as-is part (everything up to the heading) and the rest; null for other intents.
+ */
+export function adoptedIntentParts(content: string): { front: string; asIs: string; rest: string } | null {
+  const front = FRONT_MATTER.exec(content)?.[0] ?? '';
+  const body = content.slice(front.length);
+  const heading = DESIRED_CHANGE.exec(body);
+  if (!heading) return null;
+  const asIs = body.slice(0, heading.index);
+  if (asIs.replace(/^#\s.*$/m, '').trim() === '') return null;
+  return { front, asIs, rest: body.slice(heading.index) };
+}
 
 export class WorkshopService {
   private readonly active = new Map<string, Promise<void>>();
@@ -184,6 +202,13 @@ export class WorkshopService {
     if (unavailable) return { ok: false, reason: unavailable };
     const skill = await deps.skills.resolve(projectId, 'intent');
     const now = deps.now();
+    // US-130 AC-2: an adopted codebase's intent starts with the desired change.
+    const intent = await deps.files(projectId).read(path);
+    const adopted = intent !== undefined && adoptedIntentParts(intent.content) !== null;
+    const keyPoints = [
+      ...(adopted ? [DESIRED_CHANGE_KEY_POINT] : []),
+      ...skill.keyPoints.filter((k) => !adopted || k.id !== DESIRED_CHANGE_KEY_POINT.id),
+    ];
     const session: WorkshopSession = {
       id: deps.newId(),
       projectId,
@@ -191,7 +216,7 @@ export class WorkshopService {
       state: 'open',
       agentSessionId: null,
       skillHash: skill.uses.contentHash,
-      keyPoints: skill.keyPoints.map((k) => ({ id: k.id, label: k.label, coverage: 'open' })),
+      keyPoints: keyPoints.map((k) => ({ id: k.id, label: k.label, coverage: 'open' })),
       summary: '',
       createdAt: now,
       updatedAt: now,
@@ -442,6 +467,17 @@ export class WorkshopService {
       return outcome;
     })()
       .then(async (outcome) => {
+        // US-130 AC-3: the as-is part of an adopted intent stays as it was before the turn (the user's edits included).
+        const adoptedBefore = baselineContent === null ? null : adoptedIntentParts(baselineContent);
+        if (adoptedBefore && session.keyPoints[0]?.id === DESIRED_CHANGE_KEY_POINT.id) {
+          const now = await files.read(session.intentPath).catch(() => undefined);
+          const parts = now ? adoptedIntentParts(now.content) : null;
+          if (now && parts && parts.asIs !== adoptedBefore.asIs) {
+            await files
+              .writeAtomic(session.intentPath, `${parts.front}${adoptedBefore.asIs}${parts.rest}`, { expectedHash: now.hash })
+              .catch(() => undefined);
+          }
+        }
         // An unchanged file keeps the baseline blob (the turn did not update the intent).
         const afterContent = await read().catch(() => baselineContent);
         const afterRef = afterContent === baselineContent ? baselineRef : await store(afterContent).catch(() => baselineRef);
@@ -498,6 +534,12 @@ export class WorkshopService {
       'Ask one question at a time, offer two to four suggested answers, and after each answer update the intent file with what',
       `was agreed. You may change only ${session.intentPath}; every write needs the user's approval in SpecForge.`,
       'Work through the open key points first; set "proposeFinish" to true once every key point is covered.',
+      ...(session.keyPoints[0]?.id === DESIRED_CHANGE_KEY_POINT.id
+        ? [
+            'This intent starts with an as-is description from the codebase analysis, followed by "## Desired change". Keep the',
+            'as-is part unchanged (SpecForge restores it) and start with the desired change.',
+          ]
+        : []),
       '',
       renderSkill(skill.text, layout),
       '',

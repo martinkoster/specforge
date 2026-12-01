@@ -56,7 +56,8 @@ describe('US-028 AC-1: intent editor with template', () => {
     });
     render(<IntentArea session={session} projectId="p1" />);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Start from the template' }));
+    // US-128: "Write intent myself" opens the template in the editor (as before).
+    await userEvent.click(await screen.findByRole('button', { name: 'Write intent myself' }));
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'p1' }));
     expect(await screen.findByText('01_intent/intent.md')).toHaveAttribute('title', INTENT);
     expect(await screen.findByRole('button', { name: 'Analyse intent' })).toBeInTheDocument();
@@ -216,7 +217,7 @@ describe('US-028 AC-1: editing and approving the intent', () => {
       },
     });
     render(<IntentArea session={session} projectId="p1" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Start from the template' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Write intent myself' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('already exists');
   });
 });

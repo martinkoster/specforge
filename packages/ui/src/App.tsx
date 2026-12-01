@@ -601,6 +601,7 @@ export function App({ session, testMode, pickFolder, notify, isFocused = () => d
         projectId={state.currentProjectId}
         aiDisabledReason={aiDisabledReason}
         onAddFeature={() => setWizard({ resumeId: null })}
+        onDashboard={() => navigate('dashboard')}
       />
     );
   } else if (active === 'kanban' && state.currentProjectId !== null) {

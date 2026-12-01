@@ -6,10 +6,10 @@ _Last updated: 2026-11-30_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 11 |
+| ready for development | 10 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 125 |
+| done | 126 |
 | **Total** | **137** |
 
 ## Stories
@@ -143,7 +143,7 @@ _Last updated: 2026-11-30_
 | US-125 | Definition-of-done checklist in the review | Definition of done (Release 3) | M | done |
 | US-126 | Security tests: skills and check commands cannot weaken permissions | Definition of done (Release 3) | S | done |
 | US-127 | Intent workshop sessions in the core | Intent workshop (Release 3) | M | done |
-| US-128 | Intent workshop view | Intent workshop (Release 3) | M | ready for development |
+| US-128 | Intent workshop view | Intent workshop (Release 3) | M | done |
 | US-129 | Pause and resume the workshop | Intent workshop (Release 3) | S | ready for development |
 | US-130 | Workshop on an adopted codebase | Intent workshop (Release 3) | S | ready for development |
 | US-131 | Workshop entry points in start wizard and intent phase | Intent workshop (Release 3) | S | ready for development |

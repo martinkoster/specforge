@@ -155,6 +155,9 @@ describe('US-127 AC-1: start opens or returns the single non-finished session', 
     const again = await s.service.start('p1');
     expect(again.ok && again.session.id).toBe(session!.id);
     expect(s.agent.requests).toHaveLength(1);
+    // US-128: the intent area finds the open session (Resume workshop).
+    expect(s.service.current('p1')?.session.id).toBe(session!.id);
+    expect(s.service.current('p2')).toBeUndefined();
   });
 
   it('a project intent skill adding a key point makes it part of the next session', async () => {

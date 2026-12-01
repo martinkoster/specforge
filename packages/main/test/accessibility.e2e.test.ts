@@ -67,7 +67,7 @@ describe('US-065 AC-3: keyboard and contrast', () => {
     await page.getByRole('heading', { name: 'Intent' }).waitFor();
 
     // Intent from the template, approved.
-    await press(page, 'Start from the template');
+    await press(page, 'Write intent myself');
     await press(page, 'Approve');
     await page.getByRole('button', { name: 'Approve', exact: true }).waitFor({ state: 'detached' });
 

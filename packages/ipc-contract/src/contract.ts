@@ -1659,6 +1659,11 @@ export const CONTRACT = {
       input: z.object({ sessionId: z.string().min(1) }),
       output: z.object({ session: WorkshopSession, turns: z.array(WorkshopTurn), running: z.boolean() }).nullable(),
     },
+    /** US-128: the non-finished workshop session of the project's intent file (*Resume workshop*). */
+    'workshop.current': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({ session: WorkshopSession, turns: z.array(WorkshopTurn), running: z.boolean() }).nullable(),
+    },
     /** US-124 AC-1: declared check commands of the implementation skill and their confirmation state. */
     'checks.pending': {
       input: z.object({ projectId: z.string().min(1) }),

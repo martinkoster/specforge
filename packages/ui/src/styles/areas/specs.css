@@ -239,4 +239,122 @@
   .artifact-revisions .checkbox-label {
     gap: var(--space-2);
   }
+
+  /* Intent start options and the intent workshop (US-128, UF-20). */
+  .intent-start-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+
+  .intent-start-option {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    max-width: 20rem;
+  }
+
+  .workshop-coverage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+
+  .workshop-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .workshop-chip:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+
+  .workshop-chip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .workshop-chip:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
+
+  .workshop-chip-partial {
+    border-color: var(--warning);
+    background: var(--warning-subtle);
+  }
+
+  .workshop-chip-covered {
+    border-color: var(--success);
+    background: var(--success-subtle);
+  }
+
+  .workshop-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .workshop-dialogue,
+  .workshop-draft,
+  .workshop-answer,
+  .workshop-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .workshop-question {
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .workshop-question h3 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-lg);
+  }
+
+  .workshop-earlier ol {
+    margin: var(--space-2) 0 0;
+    padding-left: var(--space-4);
+  }
+
+  .workshop-suggestions,
+  .workshop-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .workshop-section {
+    padding: 0 var(--space-2);
+    border-left: 3px solid transparent;
+  }
+
+  .workshop-section-changed {
+    border-left-color: var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  .workshop-summary .workshop-actions {
+    margin-top: var(--space-3);
+  }
+
+  @media (max-width: 60rem) {
+    .workshop-panes {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 }

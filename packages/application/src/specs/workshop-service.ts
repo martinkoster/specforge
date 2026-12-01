@@ -199,6 +199,13 @@ export class WorkshopService {
     return { ok: true, session };
   }
 
+  /** US-128: the non-finished session of the project's intent file (*Resume workshop*). */
+  current(projectId: string, intentPath?: string): WorkshopView | undefined {
+    const path = intentPath ?? specLayout(this.deps.workspace(projectId).specRoot).intentPath;
+    const open = this.deps.sessions.openSession(projectId, path);
+    return open ? this.get(open.id) : undefined;
+  }
+
   get(sessionId: string): WorkshopView | undefined {
     const session = this.deps.sessions.session(sessionId);
     if (!session) return undefined;

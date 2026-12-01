@@ -1941,6 +1941,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       });
     },
     'workshop.get': async ({ sessionId }) => workshop.get(sessionId) ?? null,
+    'workshop.current': async ({ projectId }) => workshop.current(projectId) ?? null,
     'chat.threads': async ({ projectId }) =>
       chat.threads(projectId).map((t) => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, active: chat.isAnswering(t.id) })),
     'chat.messages': async ({ threadId }) =>

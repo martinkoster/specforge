@@ -26,7 +26,13 @@ export function PermissionPrompt({ storyId, permission, onDecide }: PermissionPr
   const [message, setMessage] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const who = storyId ?? (permission.runKind === 'chat' ? 'The project chat' : 'A specification run');
+  const who =
+    storyId ??
+    (permission.runKind === 'chat'
+      ? 'The project chat'
+      : permission.runKind === 'workshop'
+        ? 'The intent workshop'
+        : 'A specification run');
 
   const decide = async (decision: PermissionDecision): Promise<void> => {
     setBusy(true);
@@ -79,7 +85,7 @@ export function PermissionPrompt({ storyId, permission, onDecide }: PermissionPr
             disabled={busy}
             onClick={() => void decide({ decision: 'allow', alwaysAllow: true })}
           >
-            Always allow for this project
+            {permission.runKind === 'workshop' ? 'Always allow for this workshop' : 'Always allow for this project'}
           </button>
         )}
       </div>

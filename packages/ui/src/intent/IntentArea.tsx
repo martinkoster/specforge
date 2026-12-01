@@ -3,7 +3,8 @@
 // refinement, the clarification dialogue and the codebase analysis of adopted projects (US-080).
 // Release 3: *Write intent myself* or *Develop with AI* — the intent workshop (US-128, UF-20), resumable while open.
 import { useBaselines } from '../specs/use-baselines.js';
-import { PageHeader, Skeleton } from '../components/index.js';
+import { FilePen, Sparkles } from 'lucide-react';
+import { PageHeader, Skeleton, StartCard } from '../components/index.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
 import { ArtifactAiPanel, headingLine } from '../specs/ArtifactAiPanel.js';
@@ -98,13 +99,18 @@ export function IntentArea({
       />
     );
   }
-  const workshopButton = aiDisabledReason ? null : (
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const workshopLabel = workshop ? `Resume workshop (${workshop.covered}/${workshop.total} key points)` : 'Develop with AI';
+  // US-131 AC-2: in limited mode the workshop is shown disabled with the capability explanation.
+  const workshopButton = (
     <button
       className="btn btn-secondary"
       type="button"
-      onClick={() => void developWithAi().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))}
+      disabled={aiDisabledReason !== null}
+      title={aiDisabledReason ?? undefined}
+      onClick={() => void developWithAi().catch(fail)}
     >
-      {workshop ? `Resume workshop (${workshop.covered}/${workshop.total} key points)` : 'Develop with AI'}
+      {workshopLabel}
     </button>
   );
   const actions = (
@@ -127,30 +133,28 @@ export function IntentArea({
       {doc === null ? (
         <section aria-label="No intent yet" className="intent-start">
           <p>This project has no intent yet. Describe what should be built and why.</p>
-          <div className="intent-start-options">
-            <div className="intent-start-option">
-              <button
-                className="btn btn-secondary"
-                type="button"
-                onClick={() =>
-                  void session
-                    .client()
-                    .command('intent.create', { projectId })
-                    .then(load)
-                    .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-                }
-              >
-                Write intent myself
-              </button>
-              <p className="field-hint">Start from the template in the editor.</p>
-            </div>
-            {workshopButton && (
-              <div className="intent-start-option">
-                {workshopButton}
-                <p className="field-hint">Brainstorm the key points with the AI; you keep the final say.</p>
-              </div>
-            )}
+          <div className="start-cards intent-start-options">
+            <StartCard
+              id="intent-write"
+              icon={FilePen}
+              title="Write intent myself"
+              text="Start from the template in the editor."
+              onClick={() => void session.client().command('intent.create', { projectId }).then(load).catch(fail)}
+            />
+            <StartCard
+              id="intent-workshop"
+              icon={Sparkles}
+              title={workshopLabel}
+              text="Brainstorm the key points with the AI; you keep the final say."
+              onClick={() => void developWithAi().catch(fail)}
+              disabledReason={aiDisabledReason}
+            />
           </div>
+          {aiDisabledReason && (
+            <p role="note" className="field-hint">
+              {aiDisabledReason}
+            </p>
+          )}
         </section>
       ) : (
         <div className="intent-layout">

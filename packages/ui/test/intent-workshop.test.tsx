@@ -267,7 +267,8 @@ describe('US-128: entry from the intent area and the permission prompt', () => {
     expect(await screen.findByRole('region', { name: 'Dialogue' })).toBeInTheDocument();
   });
 
-  it('is not offered in limited mode', async () => {
+  it('US-131 AC-1/AC-2: two cards; in limited mode Develop with AI is disabled with the capability explanation', async () => {
+    const reason = 'AI functions are disabled: no AI provider is configured. Complete the setup to enable them.';
     const { session } = await fakeCoreWithEvents({
       'artifact.read': async () => {
         throw new IpcError('NOT_FOUND', 'not indexed');
@@ -275,9 +276,29 @@ describe('US-128: entry from the intent area and the permission prompt', () => {
       'artifacts.list': async () => [],
       'workshop.current': async () => null,
     } as never);
-    render(<IntentArea session={session} projectId="p1" aiDisabledReason="No AI provider." />);
-    expect(await screen.findByRole('button', { name: 'Write intent myself' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Develop with AI' })).not.toBeInTheDocument();
+    render(<IntentArea session={session} projectId="p1" aiDisabledReason={reason} />);
+    const write = await screen.findByRole('button', { name: 'Write intent myself' });
+    expect(write).toHaveClass('start-card');
+    expect(write).toBeEnabled();
+    const ai = screen.getByRole('button', { name: 'Develop with AI' });
+    expect(ai).toHaveClass('start-card');
+    expect(ai).toBeDisabled();
+    expect(ai).toHaveAttribute('title', reason);
+    expect(screen.getByRole('note')).toHaveTextContent(reason);
+  });
+
+  it('US-131 AC-2: a Draft intent shows Develop with AI disabled in the header in limited mode', async () => {
+    const { session } = await fakeCoreWithEvents({
+      'artifact.read': async () => ({ content: DRAFT, hash: 'h1' }),
+      'artifacts.list': async () => [],
+      'workshop.current': async () => null,
+      'clarify.current': async () => null,
+      'quality.findings': async () => [],
+    } as never);
+    render(<IntentArea session={session} projectId="p1" aiDisabledReason="AI functions are disabled." />);
+    const ai = await screen.findByRole('button', { name: 'Develop with AI' });
+    expect(ai).toBeDisabled();
+    expect(ai).toHaveAttribute('title', 'AI functions are disabled.');
   });
 
   it('labels the rule of a workshop run "Always allow for this workshop"', () => {

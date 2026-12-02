@@ -2,7 +2,7 @@
 // Project setup checklist (US-132, FR-122, UC-054, UF-24): rule-based items — specification folder, intent, skills,
 // definition of done, check commands, approval rules, AI provider — each done / recommended / missing with a link to
 // the setting. On the dashboard a card while items are open (Dismiss hides it); the project overview keeps the entry.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import { StatusBadge, type Tone } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
@@ -24,11 +24,28 @@ export interface SetupChecklistProps {
   mode?: 'card' | 'overview';
   /** Changes whenever the shell state changes (project data re-read). */
   refreshKey?: unknown;
+  /** US-141: the card loads but is not shown (the focus zone expands it from its chip). */
+  hidden?: boolean;
+  /** US-141: open items and the dismissed flag after each load. */
+  onSummary?(summary: { open: number; dismissed: boolean }): void;
 }
 
-export function SetupChecklist({ session, projectId, onNavigate, mode = 'card', refreshKey }: SetupChecklistProps) {
+export function SetupChecklist({
+  session,
+  projectId,
+  onNavigate,
+  mode = 'card',
+  refreshKey,
+  hidden = false,
+  onSummary,
+}: SetupChecklistProps) {
   const [checklist, setChecklist] = useState<Checklist | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const summary = useRef(onSummary);
+  summary.current = onSummary;
+  useEffect(() => {
+    if (checklist) summary.current?.({ open: checklist.items.filter((i) => i.status !== 'done').length, dismissed: checklist.dismissed });
+  }, [checklist]);
 
   const load = useCallback(
     () =>
@@ -59,7 +76,7 @@ export function SetupChecklist({ session, projectId, onNavigate, mode = 'card', 
 
   if (!checklist) return error ? <p role="alert">{error}</p> : <div data-loading="" />;
   const open = checklist.items.filter((i) => i.status !== 'done').length;
-  if (mode === 'card' && (checklist.dismissed || open === 0)) return <div data-loaded="" />;
+  if (mode === 'card' && (checklist.dismissed || open === 0 || hidden)) return <div data-loaded="" />;
 
   const title = mode === 'card' ? 'Set up this project' : 'Setup checklist';
   return (

@@ -287,7 +287,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 |----|-------|------|--------|
 | [US-139](US-139-chat-area.md) | Project chat as its own navigation area | M | done |
 | [US-140](US-140-dashboard-chat-card.md) | Chat card on the dashboard | S | done |
-| [US-141](US-141-dashboard-focus-zone.md) | Focus zone for what needs the user | S | ready for development |
+| [US-141](US-141-dashboard-focus-zone.md) | Focus zone for what needs the user | S | done |
 | [US-142](US-142-dashboard-two-column-layout.md) | Two-column dashboard layout | M | ready for development |
 
 ### Startup (Release 3)
@@ -498,9 +498,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 138 |
+| done | 139 |
 | in progress | 0 |
-| ready for development | 9 |
+| ready for development | 8 |
 
 ## Requirement coverage (Release 1)
 

@@ -2,12 +2,9 @@
 // Project dashboard (US-061, UC-034, UF-12): phase stepper, next step with action, story statistics and progress,
 // runs, pending decisions, recent activity, artifacts per phase, epics and the Kanban link; ＋ Add feature and the
 // feature wizard drafts (US-082, UF-12).
-import { ReviewDecisionsButton } from '../decisions/ReviewDecisionsButton.js';
 import { UsageWidget } from './UsageWidget.js';
-import { ArrowRightCircle } from 'lucide-react';
 import { IdeaInbox } from '../features/IdeaInbox.js';
 import { SpecHistory } from '../features/SpecHistory.js';
-import { Icon } from '../components/icons.js';
 import { EmptyState, Menu, PageHeader, Skeleton, StatusBadge } from '../components/index.js';
 import { useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -15,7 +12,8 @@ import type { CoreSession } from '../core/core-session.js';
 import { COLUMN_LABELS } from '../board/types.js';
 import { PhaseStepper, type GuidedPhase, type PhaseStatus } from '../shell/PhaseStepper.js';
 import { useSpecLayout } from '../specs/spec-layout-context.js';
-import { SetupChecklist, type SetupTarget } from './SetupChecklist.js';
+import type { SetupTarget } from './SetupChecklist.js';
+import { FocusZone } from './FocusZone.js';
 import { ChatCard, type ChatTarget } from './ChatCard.js';
 
 type Dashboard = QueryOutput<'dashboard.get'>;
@@ -247,53 +245,23 @@ export function DashboardArea({
       {onCreateBaseline && intentApproved && (
         <SpecHistory session={session} projectId={projectId} onCreate={onCreateBaseline} refreshKey={refreshKey} />
       )}
-      {drafts.length > 0 && onAddFeature && (
-        <ul aria-label="Draft features" className="feature-drafts">
-          {drafts.map((d) => (
-            <li key={d.id}>
-              Draft feature: {d.title} —{' '}
-              <button
-                className="btn btn-secondary btn-sm"
-                type="button"
-                aria-label={`Resume ${d.title}`}
-                onClick={() => onAddFeature(d.id)}
-              >
-                resume
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       {error && <p role="alert">{error}</p>}
       {phases && <PhaseStepper status={phases} current={null} onOpen={onOpenPhase} />}
-      {onSetupItem && <SetupChecklist session={session} projectId={projectId} onNavigate={onSetupItem} refreshKey={refreshKey} />}
-      {workshop && onResumeWorkshop && (
-        <section aria-label="Intent workshop" className="callout callout-info workshop-resume">
-          <div className="callout-body">
-            <strong className="callout-title">{workshop.session.state === 'paused' ? 'Workshop paused' : 'Workshop in progress'}</strong>
-            <p className="callout-text">Continue developing the intent with the AI where you stopped.</p>
-          </div>
-          <button className="btn btn-secondary" type="button" onClick={onResumeWorkshop}>
-            Resume ({workshop.session.keyPoints.filter((k) => k.coverage === 'covered').length}/{workshop.session.keyPoints.length} key
-            points)
-          </button>
-        </section>
-      )}
-      {nextStep && (
-        <section aria-label="Next step" className="callout callout-info next-step">
-          <Icon icon={ArrowRightCircle} className="callout-icon" />
-          <div className="callout-body">
-            <strong className="callout-title">Next step</strong>
-            <p className="callout-text">{nextStep.reason}</p>
-          </div>
-          <button className="btn btn-primary" type="button" onClick={() => onNextStep(nextStep.target)}>
-            {nextStep.label}
-          </button>
-        </section>
-      )}
-      <div className="decisions-entry">
-        <ReviewDecisionsButton session={session} projectId={projectId} refreshKey={data} />
-      </div>
+      {/* US-141: the next step and everything waiting for the user in one place. */}
+      <FocusZone
+        session={session}
+        projectId={projectId}
+        nextStep={nextStep}
+        onNextStep={onNextStep}
+        pendingDecisions={data ? data.pendingDecisions : null}
+        onOpenPending={onOpenPending}
+        workshop={workshop}
+        {...(onResumeWorkshop ? { onResumeWorkshop } : {})}
+        drafts={drafts}
+        {...(onAddFeature ? { onResumeDraft: (id: string) => onAddFeature(id) } : {})}
+        {...(onSetupItem ? { onSetupItem } : {})}
+        refreshKey={data ?? refreshKey}
+      />
       <div className="dashboard-grid">
         {!data && !error && <Skeleton label="Loading the dashboard" lines={5} />}
         {data && (
@@ -349,9 +317,6 @@ export function DashboardArea({
                 {data.runs.active} running · {data.runs.queued} queued
                 {data.unmerged > 0 ? ` · ${plural(data.unmerged, 'approved branch', 'approved branches')} to merge` : ''}
               </p>
-              <button className="btn btn-secondary" type="button" onClick={onOpenPending}>
-                {plural(data.pendingDecisions, 'pending decision')}
-              </button>
             </section>
             {onOpenChat && <ChatCard session={session} projectId={projectId} aiDisabledReason={aiDisabledReason} onOpenChat={onOpenChat} />}
             <UsageWidget session={session} projectId={projectId} refreshKey={data} />

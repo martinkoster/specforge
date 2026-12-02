@@ -193,9 +193,11 @@ describe('US-082 AC-1/AC-4: Add feature on the dashboard', () => {
 
   it('lists unsaved feature drafts with resume', async () => {
     const props = await renderWith({ intentApproved: true, drafts: [{ id: 'w1', title: 'Task comments' }] });
-    const drafts = await screen.findByRole('list', { name: 'Draft features' });
-    expect(drafts).toHaveTextContent('Draft feature: Task comments');
-    await userEvent.click(within(drafts).getByRole('button', { name: 'Resume Task comments' }));
+    // US-141: drafts are chips in the focus zone.
+    const zone = await screen.findByRole('region', { name: 'Waiting for you' });
+    const draft = await within(zone).findByRole('button', { name: 'Resume Task comments' });
+    expect(draft).toHaveTextContent('Draft: Task comments');
+    await userEvent.click(draft);
     expect(props.onAddFeature).toHaveBeenCalledWith('w1');
   });
 });
@@ -291,7 +293,7 @@ describe('US-085: Active features widget', () => {
 });
 
 describe('US-129 AC-1: a paused workshop on the dashboard', () => {
-  it('shows "Workshop paused — Resume (n/m key points)" and resumes it', async () => {
+  it('shows "Workshop paused · n/m" and resumes it', async () => {
     const onResumeWorkshop = vi.fn();
     const keyPoints = [
       { id: 'problem', label: 'Problem', coverage: 'covered' as const },
@@ -332,9 +334,11 @@ describe('US-129 AC-1: a paused workshop on the dashboard', () => {
         onResumeWorkshop={onResumeWorkshop}
       />,
     );
-    const card = await screen.findByRole('region', { name: 'Intent workshop' });
-    expect(card).toHaveTextContent('Workshop paused');
-    await userEvent.click(within(card).getByRole('button', { name: 'Resume (1/3 key points)' }));
+    // US-141: the workshop is a chip in the focus zone.
+    const zone = await screen.findByRole('region', { name: 'Waiting for you' });
+    const chip = await within(zone).findByRole('button', { name: 'Resume the paused workshop (1 of 3 key points)' });
+    expect(chip).toHaveTextContent('Workshop paused · 1/3');
+    await userEvent.click(chip);
     expect(onResumeWorkshop).toHaveBeenCalled();
   });
 });

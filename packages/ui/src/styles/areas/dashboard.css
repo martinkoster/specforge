@@ -1,17 +1,62 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Project dashboard (UF-12, US-074, ui_design_concept.md §4.2): next-step callout and widget cards in a responsive grid. */
 @layer areas {
-  .next-step,
-  .workshop-resume {
-    align-items: center;
+  /* Focus zone (US-141): the next step and chips for everything waiting for the user. */
+  .focus-zone {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
     margin-bottom: var(--space-5);
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
   }
 
-  .next-step .callout-text,
-  .workshop-resume .callout-text {
+  .next-step {
+    align-items: center;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .next-step .callout-text {
     margin: 0;
     color: var(--text-muted);
+  }
+
+  .focus-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .focus-chips:not(:has(button)) {
+    display: none;
+  }
+
+  .focus-chip-slot:not(:has(button)) {
+    display: none;
+  }
+
+  .focus-chip {
+    border-radius: var(--radius-full);
+  }
+
+  .focus-chip[aria-expanded='true'] {
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .focus-zone .setup-checklist {
+    margin: 0;
+  }
+
+  .focus-nothing {
+    margin: 0;
   }
 
   .dashboard-grid {

@@ -227,9 +227,9 @@ describe('US-136: Release 3 journeys end to end', () => {
     page = (await app.firstWindow()) as Page;
     await page.getByRole('button', { name: 'Close project' }).waitFor({ timeout: 30_000 });
     await nav(page, 'Dashboard').click();
-    const card = page.getByRole('region', { name: 'Intent workshop' });
-    await expect.poll(() => card.textContent(), { timeout: 30_000 }).toContain('Workshop paused');
-    await card.getByRole('button', { name: 'Resume (0/8 key points)' }).click();
+    // US-141: the paused workshop is a chip in the focus zone.
+    const zone = page.getByRole('region', { name: 'Waiting for you' });
+    await zone.getByRole('button', { name: 'Resume the paused workshop (0 of 8 key points)' }).click({ timeout: 30_000 });
     await page.getByRole('region', { name: 'Dialogue' }).waitFor();
 
     // Finish: the open key points go under Open questions and the intent is a Draft.

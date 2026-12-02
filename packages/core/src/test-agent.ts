@@ -262,6 +262,18 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     if (target.endsWith('/04_user_stories/epics'))
       return [write(`${target}/EP-001-accounts.md`, EPIC), { type: 'result', text: 'Epics written.' }];
     if (target.endsWith('/04_user_stories')) {
+      // US-136 AC-1: a fix run ("Ask agent to fix") appends the sections the validation reported missing with Edit — a
+      // full rewrite of an existing story file (with its status line) is denied by the built-in rules.
+      const missing = [...new Set([...prompt.matchAll(/has no "## (.+?)" section/g)].map((m) => m[1]!))];
+      if (missing.length > 0) {
+        const sections = missing.map((section) => `## ${section}\n${section} of this story.\n`).join('');
+        const edits = [...new Set([...prompt.matchAll(/^- (\S+\.md): \S+ has no "## /gm)].map((m) => m[1]!))].map((file): MockStep => {
+          const title = /US-001/.test(file) ? 'Log in' : /US-002/.test(file) ? 'Log out slow' : 'Remember me';
+          const last = `- [ ] ${title} works.\n`;
+          return { type: 'tool', toolName: 'Edit', input: { file_path: file, old_string: last, new_string: `${last}${sections}` } };
+        });
+        return [...edits, { type: 'result', text: 'Missing sections added.' }];
+      }
       return [
         write(`${target}/US-001-log-in.md`, story('US-001', 'Log in')),
         write(
@@ -429,6 +441,9 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     const dod = dodReport(request, /\bunmet\b/i.test(title) && first ? { [first]: 'not_met' } : {});
     return [...steps, { type: 'result', text: structuredResult({ outcome: 'success', summary: `${id} implemented.`, dod }) }];
   }
+  // US-136 AC-4: a key containing "no-credit" fails the connection test like an account without credit.
+  if (request.kind === 'connection_test' && /no-credit/.test(request.config.env?.ANTHROPIC_API_KEY ?? ''))
+    return [{ type: 'fail', reason: 'Your credit balance is too low to access the Anthropic API.' }];
   return [{ type: 'result', text: 'PONG' }];
 }
 

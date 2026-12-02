@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-127: intent workshop sessions — structured turns as resumable `workshop` runs, per-turn baselines of the intent
 // file with undo, the `specforge-workshop` block and finishing (FR-118, FR-119, ADR-029).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   WorkshopService,
   parseWorkshopBlock,
@@ -56,7 +56,7 @@ const turn = (question: string, keyPointId: string, coverage: { keyPointId: stri
     proposeFinish: false,
   });
 
-function setup(options: { skills?: SkillSource; file?: string } = {}) {
+function setup(options: { skills?: SkillSource; file?: string; deps?: Partial<WorkshopDeps> } = {}) {
   const agent = new WorkshopAgent();
   const files = new Map<string, string>(options.file !== undefined ? [[INTENT, options.file]] : []);
   const blobs = new Map<string, string>();
@@ -137,7 +137,7 @@ function setup(options: { skills?: SkillSource; file?: string } = {}) {
     newId: () => `id${++ids}`,
     now: () => '2026-12-01T10:00:00.000Z',
   };
-  const service = new WorkshopService(deps);
+  const service = new WorkshopService({ ...deps, ...options.deps });
   return { service, agent, files, turns, asked, changed, write };
 }
 
@@ -488,5 +488,30 @@ describe('US-130: workshop on an adopted codebase', () => {
     const s = setup({ file: V1 });
     const started = await s.service.start('p1');
     expect(started.ok && started.session.keyPoints[0]!.id).toBe('problem');
+  });
+});
+
+describe('US-136 AC-5 (NFR-035): the workshop view learns about an applied turn without waiting for the reindex', () => {
+  it('notifies the update as soon as the turn is saved, before the intent change is processed', async () => {
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const reindexed = new Promise<void>((resolve) => (release = resolve));
+    const s = setup({
+      deps: {
+        onIntentChanged: async () => {
+          order.push('reindex started');
+          await reindexed;
+          order.push('reindexed');
+        },
+        onUpdated: (session) => void order.push(`updated ${session.keyPoints.find((k) => k.id === 'problem')!.coverage}`),
+      },
+    });
+    s.agent.steps.push(s.write(V1, turn('Users?', 'target_users', [{ keyPointId: 'problem', state: 'covered' }], ['Problem'])));
+    await s.service.start('p1');
+    await vi.waitFor(() => expect(order).toContain('reindex started'));
+    expect(order.slice(0, order.indexOf('reindex started'))).toContain('updated covered');
+    release();
+    await s.service.idle();
+    expect(order.at(-1)).toBe('updated covered');
   });
 });

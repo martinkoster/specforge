@@ -478,22 +478,25 @@ export class WorkshopService {
               .catch(() => undefined);
           }
         }
-        // An unchanged file keeps the baseline blob (the turn did not update the intent).
+        // An unchanged file keeps the baseline blob (the turn did not update the intent). A changed file's blob is stored
+        // after the view was notified (US-136 AC-5, NFR-035); undo waits for it, as the session is active until then.
         const afterContent = await read().catch(() => baselineContent);
-        const afterRef = afterContent === baselineContent ? baselineRef : await store(afterContent).catch(() => baselineRef);
+        const changed = afterContent !== baselineContent;
         const latest = deps.sessions.session(session.id) ?? session;
+        let saved: WorkshopTurn;
         if (outcome.status !== 'completed') {
           const reason = outcome.status === 'failed' ? outcome.reason : 'The turn was cancelled.';
           deps.store.setRunStatus(runId, outcome.status === 'failed' ? 'failed' : 'cancelled', reason);
-          deps.sessions.saveTurn({ ...base, status: 'failed', afterRef, error: reason });
+          saved = { ...base, status: 'failed', afterRef: baselineRef, error: reason };
+          deps.sessions.saveTurn(saved);
         } else {
           deps.store.setRunStatus(runId, 'completed');
           const parsed = parseWorkshopBlock(outcome.resultText);
           const states = new Map(parsed.ok ? parsed.block.coverage.map((c) => [c.keyPointId, c.state]) : []);
-          deps.sessions.saveTurn({
+          saved = {
             ...base,
             status: 'completed',
-            afterRef,
+            afterRef: baselineRef,
             ...(parsed.ok
               ? {
                   question: parsed.block.question,
@@ -501,7 +504,8 @@ export class WorkshopService {
                   proposeFinish: parsed.block.proposeFinish,
                 }
               : { rawAnswer: outcome.resultText.trim() }),
-          });
+          };
+          deps.sessions.saveTurn(saved);
           deps.sessions.saveSession({
             ...latest,
             agentSessionId: outcome.sessionId,
@@ -509,6 +513,12 @@ export class WorkshopService {
             updatedAt: deps.now(),
           });
         }
+        // US-136 AC-5 (NFR-035): the view shows the applied turn at once, not only after the blob and the reindex.
+        const applied = deps.sessions.session(session.id);
+        if (applied) deps.onUpdated?.(applied);
+        if (!changed) return;
+        const afterRef = await store(afterContent).catch(() => baselineRef);
+        deps.sessions.saveTurn({ ...saved, afterRef });
         if (afterRef !== baselineRef) await deps.onIntentChanged?.(session.projectId, session.intentPath, runId);
       })
       .catch((e: unknown) => {

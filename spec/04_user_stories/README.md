@@ -272,7 +272,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-136](US-136-r3-e2e-suite.md) | Release 3 end-to-end scenarios and workshop effort check | M | ready for development |
+| [US-136](US-136-r3-e2e-suite.md) | Release 3 end-to-end scenarios and workshop effort check | M | done |
 
 ### Feature workflow (Release 3)
 
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 133 |
+| done | 134 |
 | in progress | 0 |
-| ready for development | 3 |
+| ready for development | 2 |
 
 ## Requirement coverage (Release 1)
 

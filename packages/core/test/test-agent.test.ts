@@ -171,3 +171,44 @@ describe('US-083: feature review with the scripted agent', () => {
     expect(r.covered).toEqual({ ref: 'FI-001', text: 'Already covered.' });
   });
 });
+
+describe('US-136: Release 3 journeys with the scripted agent', () => {
+  const content = (steps: ReturnType<typeof testAgentScript>, path: string) =>
+    steps.flatMap((s) =>
+      s.type === 'tool' && (s.input as { file_path: string }).file_path === path ? [(s.input as { content: string }).content] : [],
+    )[0] ?? '';
+
+  it('AC-1: a fix run adds the sections the validation reported missing to every story', () => {
+    const first = testAgentScript(request('generate', 'Write only files inside spec/04_user_stories/'));
+    expect(content(first, 'spec/04_user_stories/US-001-log-in.md')).not.toContain('## Notes');
+    const fix = testAgentScript(
+      request(
+        'generate',
+        'Write only files inside spec/04_user_stories/\n\nThe files you produced have validation issues. Fix them:\n' +
+          '- spec/04_user_stories/US-001-log-in.md: US-001 has no "## Notes" section (stories skill).\n' +
+          '- spec/04_user_stories/US-002-log-out.md: US-002 has no "## Risks" section (stories skill).',
+      ),
+    );
+    // Edits without a status line (a full rewrite of an existing story file is denied by the built-in rules).
+    const edits = fix.flatMap((s) => (s.type === 'tool' && s.toolName === 'Edit' ? [s.input as Record<string, string>] : []));
+    expect(edits.map((e) => e.file_path)).toEqual(['spec/04_user_stories/US-001-log-in.md', 'spec/04_user_stories/US-002-log-out.md']);
+    expect(edits[0]).toMatchObject({ old_string: '- [ ] Log in works.\n' });
+    for (const e of edits) {
+      expect(e.new_string).toContain('\n## Notes\n');
+      expect(e.new_string).toContain('\n## Risks\n');
+      expect(e.new_string).not.toMatch(/status:/);
+    }
+    expect(edits[1]).toMatchObject({ old_string: '- [ ] Log out slow works.\n' });
+  });
+
+  it('AC-4: the connection test fails with the no-credit message for a key containing "no-credit"', () => {
+    const connection = (key: string): RunRequest => ({
+      ...request('connection_test', 'Reply with the single word OK.'),
+      config: { env: { ANTHROPIC_API_KEY: key } },
+    });
+    expect(testAgentScript(connection('sk-ant-api03-good'))).toEqual([{ type: 'result', text: 'PONG' }]);
+    expect(testAgentScript(connection('sk-ant-api03-no-credit'))).toEqual([
+      { type: 'fail', reason: 'Your credit balance is too low to access the Anthropic API.' },
+    ]);
+  });
+});

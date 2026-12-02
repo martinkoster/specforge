@@ -66,4 +66,4 @@
 
 ### CON-016: API keys cannot be created programmatically (D31)
 **Description**: Anthropic's Admin API can list and update API keys but cannot create them, and it requires an admin key that is itself created in the Claude Console. SpecForge can therefore not create an API key for the user; a claude.ai subscription login is not offered either.
-**Impact**: Provider setup is a guided flow (FR-133, FR-134): the user creates the key in the Claude Console and pastes it. A Claude Console login via OAuth (API billing) is investigated in a spike before any requirement is written for it.
+**Impact**: Provider setup is a guided flow (FR-133, FR-134): the user creates the key in the Claude Console and pastes it. A Claude Console login via OAuth (API billing) was investigated in spike S4 and is not adopted (D33): Claude Platform OAuth needs a publisher backend, and Claude Code's Console profile keeps its token outside the OS credential store.

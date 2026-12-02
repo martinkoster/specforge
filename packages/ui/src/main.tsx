@@ -7,6 +7,10 @@ import { App } from './App.js';
 import { CoreSession, type CoreStatus } from './core/core-session.js';
 import type { Theme, ThemeBridge } from './settings/AppearanceSettings.js';
 import './styles/index.css';
+import { noteSplash } from './splash.js';
+
+// US-143 AC-1: the static splash is in the page when the bundle starts (it was rendered with the first frame).
+noteSplash();
 
 declare global {
   interface Window {

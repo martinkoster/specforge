@@ -14,6 +14,7 @@ import { type ImpactFlags, PendingDecisionsPanel, type PendingGroups } from './p
 import { Toasts, type Toast } from './pending/Toasts.js';
 import { CloseGuard, type CloseBridge } from './shell/CloseGuard.js';
 import { DashboardArea } from './dashboard/DashboardArea.js';
+import { dismissSplash, markFirstScreen } from './splash.js';
 import { ChatArea, type ChatSelection } from './chat/ChatArea.js';
 import { IntentArea } from './intent/IntentArea.js';
 import { CommitSpecDialog } from './shell/CommitSpecDialog.js';
@@ -167,6 +168,8 @@ export function App({
   const [baselineOpen, setBaselineOpen] = useState(false);
   /** US-084: the open feature page (shown instead of the area content). */
   const [featureView, setFeatureView] = useState<string | null>(null);
+  // US-143: the splash stays until the first screen is known (shell state loaded).
+  const [stateLoaded, setStateLoaded] = useState(false);
   const [pending, setPending] = useState<PendingGroups>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextToast = useRef(1);
@@ -204,6 +207,7 @@ export function App({
   const refresh = useCallback(async (): Promise<void> => {
     const next = await session.client().query('shell.state', {});
     setState(next);
+    setStateLoaded(true);
     setPhases(
       next.currentProjectId !== null
         ? await session
@@ -483,6 +487,16 @@ export function App({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [openProjectId]);
+  // US-143 AC-5: the splash fades into the first interactive screen — the setup wizard, the start screen or the project
+  // (the dashboard marks itself once its data is shown; other areas and the gallery count at once).
+  useEffect(() => {
+    if (gallery) return markFirstScreen();
+    if (status === 'failed') return dismissSplash();
+    if (status !== 'connected' || !setupChecked) return;
+    if (showSetup) return markFirstScreen();
+    if (!stateLoaded) return;
+    if (state.currentProjectId === null || active !== 'dashboard' || featureView !== null) markFirstScreen();
+  }, [gallery, status, setupChecked, showSetup, stateLoaded, state.currentProjectId, active, featureView]);
   const label = AREAS.find((a) => a.id === active)?.label;
 
   if (gallery) return <ComponentGallery />;

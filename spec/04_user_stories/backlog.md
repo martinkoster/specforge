@@ -6,10 +6,10 @@ _Last updated: 2026-12-02_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 7 |
+| ready for development | 6 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 140 |
+| done | 141 |
 | **Total** | **148** |
 
 ## Stories
@@ -158,7 +158,7 @@ _Last updated: 2026-12-02_
 | US-140 | Chat card on the dashboard | Dashboard and chat (Release 3) | S | done |
 | US-141 | Focus zone for what needs the user | Dashboard and chat (Release 3) | S | done |
 | US-142 | Two-column dashboard layout | Dashboard and chat (Release 3) | M | done |
-| US-143 | Animated splash screen from the first frame | Startup (Release 3) | M | ready for development |
+| US-143 | Animated splash screen from the first frame | Startup (Release 3) | M | done |
 | US-144 | Start steps and taskbar progress on the splash screen | Startup (Release 3) | S | ready for development |
 | US-145 | Core ready after the database; reopen and environment check in the background | Startup (Release 3) | M | ready for development |
 | US-146 | Faster project reopen | Startup (Release 3) | M | ready for development |

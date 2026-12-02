@@ -14,6 +14,7 @@ import { PhaseStepper, type GuidedPhase, type PhaseStatus } from '../shell/Phase
 import { useSpecLayout } from '../specs/spec-layout-context.js';
 import type { SetupTarget } from './SetupChecklist.js';
 import { FocusZone } from './FocusZone.js';
+import { markFirstScreen } from '../splash.js';
 import { ChatCard, type ChatTarget } from './ChatCard.js';
 
 type Dashboard = QueryOutput<'dashboard.get'>;
@@ -210,6 +211,10 @@ export function DashboardArea({
   useEffect(() => {
     if (shown && performance.getEntriesByName(INTERACTIVE_MARK).length === 0) performance.mark(INTERACTIVE_MARK);
   }, [shown]);
+  // US-143 AC-5: the project screen is the first screen; the splash fades into it (also when loading failed).
+  useEffect(() => {
+    if (shown || error !== null) markFirstScreen();
+  }, [shown, error]);
 
   return (
     <div className="dashboard">

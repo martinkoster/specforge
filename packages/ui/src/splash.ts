@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: Apache-2.0
+// Splash screen control (US-143, FR-136, ADR-031): the splash is static markup in index.html; the app fades it out once
+// the first screen (setup wizard, start screen or project) is interactive. No minimum display time.
+
+/** Set once when the first screen is interactive (User Timing; read by the startup tests). */
+export const FIRST_SCREEN_MARK = 'specforge:first-screen';
+/** The splash was in the page when the bundle started, i.e. in the first frame. */
+export const SPLASH_SHOWN_MARK = 'specforge:splash-shown';
+export const SPLASH_REMOVED_MARK = 'specforge:splash-removed';
+
+const FADE_MS = 250;
+
+const held = () => {
+  try {
+    return new URLSearchParams(window.location.search).get('splash') === 'hold';
+  } catch {
+    return false;
+  }
+};
+
+const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Records that the splash is shown (called by the renderer entry before rendering). */
+export function noteSplash(doc: Document = document): boolean {
+  const shown = doc.getElementById('splash') !== null;
+  if (shown && performance.getEntriesByName(SPLASH_SHOWN_MARK).length === 0) performance.mark(SPLASH_SHOWN_MARK);
+  return shown;
+}
+
+/** Cross-fades the splash into the app and removes it (≤ 300 ms); a no-op without a splash. */
+export function dismissSplash(doc: Document = document): void {
+  const splash = doc.getElementById('splash');
+  if (!splash || splash.classList.contains('splash-leaving') || held()) return;
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
+    splash.remove();
+    performance.mark(SPLASH_REMOVED_MARK);
+  };
+  if (reducedMotion()) return remove();
+  splash.classList.add('splash-leaving');
+  splash.addEventListener('transitionend', remove, { once: true });
+  setTimeout(remove, FADE_MS + 30);
+}
+
+/** The first screen is interactive: mark it once and dismiss the splash. */
+export function markFirstScreen(doc: Document = document): void {
+  if (performance.getEntriesByName(FIRST_SCREEN_MARK).length === 0) performance.mark(FIRST_SCREEN_MARK);
+  dismissSplash(doc);
+}

@@ -21,7 +21,7 @@ export function tempProfile(): string {
  */
 export async function launch(
   userData: string,
-  options: { setup?: 'skip' | 'keep'; mockAgent?: boolean } = {},
+  options: { setup?: 'skip' | 'keep'; mockAgent?: boolean; env?: Record<string, string> } = {},
 ): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     executablePath: ELECTRON,
@@ -31,6 +31,7 @@ export async function launch(
       SPECFORGE_TEST: '1',
       SPECFORGE_USER_DATA: userData,
       ...(options.mockAgent ? { SPECFORGE_MOCK_AGENT: '1' } : {}),
+      ...options.env,
     },
   });
   const page = await app.firstWindow();
@@ -160,19 +161,23 @@ export function storyFile(id: string, title: string): string {
   return `---\nkind: story\nid: ${id}\ntitle: ${title}\nstatus: backlog\napproval: approved\nsize: S\nrequirements: [FR-001]\n---\n## Description\nAs a user I want ${title.toLowerCase()}.\n## Acceptance criteria\n- [ ] ${title} works.\n`;
 }
 
-/** WCAG 2.1 AA colour-contrast violations of the current page (axe-core, NFR-020). */
-export async function contrastViolations(page: Page): Promise<string[]> {
+/** WCAG 2.1 AA colour-contrast violations of the current page (axe-core, NFR-020); `context` limits the check. */
+export async function contrastViolations(page: Page, context?: string): Promise<string[]> {
   // Evaluated through the DevTools protocol, so the renderer CSP does not apply.
   await page.evaluate(AXE);
-  return page.evaluate(async () => {
+  return page.evaluate(async (selector) => {
     const axe = (
       window as unknown as {
         axe: {
-          run(context: Document, options: object): Promise<{ violations: { nodes: { target: string[]; failureSummary?: string }[] }[] }>;
+          run(
+            context: Document | Element,
+            options: object,
+          ): Promise<{ violations: { nodes: { target: string[]; failureSummary?: string }[] }[] }>;
         };
       }
     ).axe;
-    const result = await axe.run(document, { runOnly: { type: 'rule', values: ['color-contrast'] }, resultTypes: ['violations'] });
+    const scope = selector ? (document.querySelector(selector) ?? document) : document;
+    const result = await axe.run(scope, { runOnly: { type: 'rule', values: ['color-contrast'] }, resultTypes: ['violations'] });
     return result.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary ?? ''}`));
-  });
+  }, context ?? null);
 }

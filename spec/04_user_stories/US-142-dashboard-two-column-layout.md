@@ -45,7 +45,7 @@ As a **product owner**, I want **the dashboard widgets arranged in a progress co
   - `.dashboard-widget .empty-state-compact` sets icon and title side by side.
 - Active features render once the feature list has loaded, so the empty state does not flash.
 - `packages/ui/src/styles/areas/dashboard.css`: `.dashboard-columns` (`minmax(0, 2fr) minmax(0, 1fr)`), `.dashboard-column` and `.dashboard-bottom` (two equal columns). Below 1280 px (`@media (max-width: 1279px)`) everything is one column in the order focus → progress → context → artifacts → activity. The old auto-fill `.dashboard-grid` is removed.
-- `packages/main/src/main.ts`: the window is created with `useContentSize: true`. The default 1280 × 800 is now the content size; before, the frame took about 16 px, so the default window would have fallen below the breakpoint.
+- `packages/main/src/main.ts`: the window is created hidden, its content size is set to 1280 × 800 (`setContentSize`) and then it is shown. Before, the frame took about 16 px, so the default window would have fallen below the breakpoint; the minimum size of US-072 (1024 × 640, outer) is unchanged.
 - NFR-003 cold start stays green: 8.3 s in total minus 4.8 s bare-Electron baseline = 3.5 s (< 5 s) on the development machine.
 
 ## Test Coverage

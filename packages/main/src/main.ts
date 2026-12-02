@@ -39,8 +39,8 @@ function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
-    // US-142: 1280 × 800 is the content size, so the default window shows the two-column dashboard.
-    useContentSize: true,
+    // Shown right after the content size is set (below).
+    show: false,
     // US-072 AC-5: below this the shell layout would not fit.
     minWidth: 1024,
     minHeight: 640,
@@ -49,7 +49,13 @@ function createWindow(): BrowserWindow {
     backgroundColor: themeBackground(nativeTheme.shouldUseDarkColors),
     webPreferences: secureWebPreferences(paths.preload),
   });
-  const appUrl = pathToFileURL(paths.page).href + (TEST_MODE ? '?test=1' : '');
+  // US-142: 1280 × 800 is the content size, so the default window shows the two-column dashboard; the minimum size
+  // (US-072) stays the outer window size.
+  window.setContentSize(1280, 800);
+  window.show();
+  // US-143: tests can keep the splash on screen to inspect it (`splash=hold`, test mode only).
+  const query = TEST_MODE ? `?test=1${process.env.SPECFORGE_SPLASH_HOLD === '1' ? '&splash=hold' : ''}` : '';
+  const appUrl = pathToFileURL(paths.page).href + query;
   installNavigationGuards(window.webContents, appUrl);
   void window.loadURL(appUrl);
   return window;

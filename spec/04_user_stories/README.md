@@ -278,7 +278,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 
 | ID | Title | Size | Status |
 |----|-------|------|--------|
-| [US-137](US-137-direct-edit-feature-hint.md) | Suggest a feature intent for scope-adding direct edits | S | ready for development |
+| [US-137](US-137-direct-edit-feature-hint.md) | Suggest a feature intent for scope-adding direct edits | S | done |
 
 ## Dependency summary
 
@@ -469,9 +469,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 134 |
+| done | 135 |
 | in progress | 0 |
-| ready for development | 2 |
+| ready for development | 1 |
 
 ## Requirement coverage (Release 1)
 

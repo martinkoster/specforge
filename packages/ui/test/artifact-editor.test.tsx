@@ -132,3 +132,69 @@ describe('US-025 AC-2: artifacts by type with approval state', () => {
     expect(screen.getByText(/No specifications yet/)).toBeInTheDocument();
   });
 });
+
+describe('US-137: a direct edit of an approved artifact that adds new scope suggests a feature intent', () => {
+  const reqs = {
+    content: '---\nkind: requirements\napproval: approved\n---\n# Requirements\n### FR-001: Log in\nUsers log in.\n',
+    hash: 'h1',
+  };
+  const path = 'spec/02_requirements/functional_requirements.md';
+
+  it('AC-1/AC-2: a new requirement heading asks first; Create feature passes the added text without saving', async () => {
+    const onSave = vi.fn(async () => ({ ok: true as const, hash: 'h2' }));
+    const onCreateFeature = vi.fn();
+    render(<ArtifactEditor path={path} initial={reqs} approval="approved" onSave={onSave} onCreateFeature={onCreateFeature} />);
+    typeInEditor('### FR-002: Export\nUsers export their data.\n');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const dialog = screen.getByRole('alertdialog', { name: 'This adds new scope — create a feature intent?' });
+    expect(within(dialog).getByText(/FR-002: Export/)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create feature' }));
+    expect(onCreateFeature).toHaveBeenCalledWith('### FR-002: Export\nUsers export their data.');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('AC-2: Save anyway saves normally (also with Ctrl+S)', async () => {
+    const onSave = vi.fn(async () => ({ ok: true as const, hash: 'h2' }));
+    render(<ArtifactEditor path={path} initial={reqs} approval="approved" onSave={onSave} onCreateFeature={vi.fn()} />);
+    typeInEditor('## Billing\nInvoices.\n');
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Save anyway' }));
+    expect(onSave).toHaveBeenCalledWith(`${reqs.content}## Billing\nInvoices.\n`, 'h1');
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+  });
+
+  it('AC-3: corrections, Draft artifacts and editors without the feature workflow save at once', async () => {
+    const onSave = vi.fn(async () => ({ ok: true as const, hash: 'h2' }));
+    const { unmount } = render(<ArtifactEditor path={path} initial={reqs} approval="approved" onSave={onSave} onCreateFeature={vi.fn()} />);
+    typeInEditor('With a password.\n');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    unmount();
+
+    for (const props of [{ approval: 'draft' as const, onCreateFeature: vi.fn() }, { approval: 'approved' as const }]) {
+      const save = vi.fn(async () => ({ ok: true as const, hash: 'h2' }));
+      const view = render(<ArtifactEditor path={path} initial={reqs} onSave={save} {...props} />);
+      typeInEditor('### FR-002: Export\n');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(save).toHaveBeenCalledOnce();
+      view.unmount();
+    }
+  });
+
+  it('FR-114: rewriting more than 30 % of the main intent asks too', async () => {
+    const intent = { content: '---\nkind: intent\napproval: approved\n---\n# Intent\nA\nB\nC\n', hash: 'h1' };
+    const onSave = vi.fn(async () => ({ ok: true as const, hash: 'h2' }));
+    render(
+      <ArtifactEditor path="spec/01_intent/intent.md" initial={intent} approval="approved" onSave={onSave} onCreateFeature={vi.fn()} />,
+    );
+    typeInEditor('D\nE\n');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});

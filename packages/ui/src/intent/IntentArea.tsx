@@ -20,6 +20,8 @@ export interface IntentAreaProps {
   aiDisabledReason?: string | null;
   /** US-082 AC-1: opens the feature wizard once the main intent is approved. */
   onAddFeature?(): void;
+  /** US-137: *Create feature* for a direct edit of the approved intent that adds new scope (pre-filled wizard). */
+  onCreateFeature?(addedText: string): void;
   /** US-128 AC-4: *Back to dashboard* from the workshop summary. */
   onDashboard?(): void;
   /** US-129: open the current workshop session right away (Resume from the dashboard). */
@@ -32,6 +34,7 @@ export function IntentArea({
   projectId,
   aiDisabledReason = null,
   onAddFeature,
+  onCreateFeature,
   onDashboard,
   resumeWorkshop = false,
   onResumed,
@@ -169,6 +172,7 @@ export function IntentArea({
               compare: (before, after) => session.client().query('artifact.compare', { projectId, path: INTENT_PATH, before, after }),
             }}
             approval={approval}
+            {...(onCreateFeature ? { onCreateFeature } : {})}
             focusLine={focus}
             openFindings={openFindings}
             onContentChange={setContent}

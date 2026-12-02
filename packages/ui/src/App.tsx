@@ -646,6 +646,7 @@ export function App({
         projectId={state.currentProjectId}
         aiDisabledReason={aiDisabledReason}
         onAddFeature={() => setWizard({ resumeId: null })}
+        onCreateFeature={(text) => setWizard({ resumeId: null, text })}
         onDashboard={() => navigate('dashboard')}
         resumeWorkshop={resumeWorkshop}
         onResumed={() => setResumeWorkshop(false)}
@@ -675,6 +676,7 @@ export function App({
         aiDisabledReason={aiDisabledReason}
         phase={specPhase}
         initialPath={openArtifact}
+        onCreateFeature={(text) => setWizard({ resumeId: null, text })}
       />
     );
   } else {

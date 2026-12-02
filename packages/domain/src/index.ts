@@ -19,6 +19,7 @@ export * from './settings/agent-settings.js';
 export * from './settings/project-settings.js';
 export * from './feature/feature-status.js';
 export * from './feature/feature-phases.js';
+export * from './feature/added-scope.js';
 export * from './planning/plan.js';
 export * from './execution/usage.js';
 export * from './project/decision-items.js';

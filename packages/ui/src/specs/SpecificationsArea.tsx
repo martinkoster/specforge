@@ -22,6 +22,8 @@ export interface SpecificationsAreaProps {
   phase?: 'requirements' | 'design' | 'stories' | null;
   /** Artifact to open (from the dashboard, US-061). */
   initialPath?: string | null;
+  /** US-137: *Create feature* for a direct edit of an approved specification that adds new scope (pre-filled wizard). */
+  onCreateFeature?(addedText: string): void;
 }
 
 export function SpecificationsArea({
@@ -30,6 +32,7 @@ export function SpecificationsArea({
   aiDisabledReason = null,
   phase = null,
   initialPath = null,
+  onCreateFeature,
 }: SpecificationsAreaProps) {
   const layout = useSpecLayout();
   const [groups, setGroups] = useState<ArtifactGroups | undefined>();
@@ -149,6 +152,7 @@ export function SpecificationsArea({
             focusLine={focus}
             openFindings={openFindings}
             onContentChange={setContent}
+            {...(onCreateFeature ? { onCreateFeature } : {})}
             approval={groups?.flatMap((g) => g.artifacts).find((a) => a.path === doc.path)?.approval ?? 'draft'}
             onApprove={async () => {
               await session.client().command('artifact.approve', { projectId, path: doc.path });

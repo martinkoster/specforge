@@ -6,10 +6,10 @@ _Last updated: 2026-11-30_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 2 |
+| ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 134 |
+| done | 135 |
 | **Total** | **137** |
 
 ## Stories
@@ -152,4 +152,4 @@ _Last updated: 2026-11-30_
 | US-134 | Guided cloud provider setup | Guided setup (Release 3) | M | done |
 | US-135 | Spike S4: Claude Console OAuth for third-party apps | Guided setup (Release 3) | S | done |
 | US-136 | Release 3 end-to-end scenarios and workshop effort check | Quality & release readiness (Release 3) | M | done |
-| US-137 | Suggest a feature intent for scope-adding direct edits | Feature workflow (Release 3) | S | ready for development |
+| US-137 | Suggest a feature intent for scope-adding direct edits | Feature workflow (Release 3) | S | done |

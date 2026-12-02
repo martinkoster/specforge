@@ -368,4 +368,18 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
+
+  /* US-137: the text a direct edit adds as new scope. */
+  .new-scope-text {
+    max-height: 16rem;
+    overflow: auto;
+    margin: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    white-space: pre-wrap;
+  }
 }

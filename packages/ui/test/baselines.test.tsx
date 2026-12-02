@@ -123,7 +123,7 @@ describe('US-096 AC-3: Compare with baseline in the artifact editor', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Compare with baseline…' }), 'spec-v1.0');
     expect(compare).toHaveBeenCalledWith('spec-v1.0');
     const diff = await screen.findByRole('region', { name: 'Compared with spec-v1.0' });
-    expect(diff).toHaveTextContent('Changed by FI-001.');
+    await waitFor(() => expect(diff).toHaveTextContent('Changed by FI-001.'), { timeout: 5000 });
     await userEvent.click(within(diff).getByRole('button', { name: 'Close comparison' }));
     expect(screen.queryByRole('region', { name: 'Compared with spec-v1.0' })).not.toBeInTheDocument();
   });

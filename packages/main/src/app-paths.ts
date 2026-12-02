@@ -16,7 +16,8 @@ export function appPaths(here: string, packaged: boolean): AppPaths {
   if (packaged) return { preload: join(here, 'preload.cjs'), core: join(here, 'core.js'), page: join(here, 'ui', 'index.html') };
   return {
     preload: join(here, 'preload.cjs'),
-    core: join(here, '..', '..', 'core', 'dist', 'main.js'),
+    // US-147: the esbuild bundle of the core (`pnpm build`), like core.js in the installers.
+    core: join(here, '..', '..', 'core', 'dist', 'core.bundle.js'),
     page: join(here, '..', '..', 'ui', 'dist', 'app', 'index.html'),
   };
 }

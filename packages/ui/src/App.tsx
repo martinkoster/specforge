@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Renderer root: connects the shell and its areas to the core session (US-017, US-018, US-019, US-022).
-import { DecisionReview } from './decisions/DecisionReview.js';
 import { ReviewDecisionsButton } from './decisions/ReviewDecisionsButton.js';
 import { Callout, PageHeader, Skeleton } from './components/index.js';
 import { specLayout } from '@specforge/domain';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
-import { KanbanArea } from './board/KanbanArea.js';
-import { ExecutionsArea } from './executions/ExecutionsArea.js';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession, CoreStatus } from './core/core-session.js';
 import { type ImpactFlags, PendingDecisionsPanel, type PendingGroups } from './pending/PendingDecisionsPanel.js';
@@ -15,26 +12,32 @@ import { Toasts, type Toast } from './pending/Toasts.js';
 import { CloseGuard, type CloseBridge } from './shell/CloseGuard.js';
 import { DashboardArea } from './dashboard/DashboardArea.js';
 import { markFirstScreen } from './splash.js';
-import { ChatArea, type ChatSelection } from './chat/ChatArea.js';
-import { IntentArea } from './intent/IntentArea.js';
-import { CommitSpecDialog } from './shell/CommitSpecDialog.js';
+import type { ChatSelection } from './chat/ChatArea.js';
 import { PhaseStepper, type PhaseStatus } from './shell/PhaseStepper.js';
-import { ComponentGallery } from './components/ComponentGallery.js';
-import { FeaturePage } from './features/FeaturePage.js';
-import { BaselineDialog } from './features/BaselineDialog.js';
 import { CaptureIdeaDialog, type IdeaSource } from './features/CaptureIdeaDialog.js';
-import { FeatureWizard } from './features/FeatureWizard.js';
 import { AdoptProjectDialog, type AdoptFolder } from './projects/AdoptProjectDialog.js';
-import { ProjectsArea } from './projects/ProjectsArea.js';
 import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.js';
 import { StartWizard, type RecentProject } from './projects/StartWizard.js';
 import type { ThemeBridge } from './settings/AppearanceSettings.js';
-import { SettingsArea } from './settings/SettingsArea.js';
 import { SetupWizard, type OpenConsole } from './setup/SetupWizard.js';
 import { AppShell, AREAS, type Area, type ShellState } from './shell/AppShell.js';
-import { SpecificationsArea } from './specs/SpecificationsArea.js';
 import { SetupChecklist, type SetupTarget } from './dashboard/SetupChecklist.js';
 import { SpecLayoutContext } from './specs/spec-layout-context.js';
+
+// US-147 (NFR-036): areas and dialogs other than the first screens load on demand (own chunks).
+const DecisionReview = lazy(() => import('./decisions/DecisionReview.js').then((m) => ({ default: m.DecisionReview })));
+const KanbanArea = lazy(() => import('./board/KanbanArea.js').then((m) => ({ default: m.KanbanArea })));
+const ExecutionsArea = lazy(() => import('./executions/ExecutionsArea.js').then((m) => ({ default: m.ExecutionsArea })));
+const IntentArea = lazy(() => import('./intent/IntentArea.js').then((m) => ({ default: m.IntentArea })));
+const CommitSpecDialog = lazy(() => import('./shell/CommitSpecDialog.js').then((m) => ({ default: m.CommitSpecDialog })));
+const ComponentGallery = lazy(() => import('./components/ComponentGallery.js').then((m) => ({ default: m.ComponentGallery })));
+const FeaturePage = lazy(() => import('./features/FeaturePage.js').then((m) => ({ default: m.FeaturePage })));
+const BaselineDialog = lazy(() => import('./features/BaselineDialog.js').then((m) => ({ default: m.BaselineDialog })));
+const FeatureWizard = lazy(() => import('./features/FeatureWizard.js').then((m) => ({ default: m.FeatureWizard })));
+const ProjectsArea = lazy(() => import('./projects/ProjectsArea.js').then((m) => ({ default: m.ProjectsArea })));
+const SettingsArea = lazy(() => import('./settings/SettingsArea.js').then((m) => ({ default: m.SettingsArea })));
+const SpecificationsArea = lazy(() => import('./specs/SpecificationsArea.js').then((m) => ({ default: m.SpecificationsArea })));
+const ChatArea = lazy(() => import('./chat/ChatArea.js').then((m) => ({ default: m.ChatArea })));
 
 const EMPTY_STATE: ShellState = {
   projects: [],
@@ -499,7 +502,12 @@ export function App({
   }, [gallery, status, setupChecked, showSetup, stateLoaded, state.currentProjectId, active, featureView]);
   const label = AREAS.find((a) => a.id === active)?.label;
 
-  if (gallery) return <ComponentGallery />;
+  if (gallery)
+    return (
+      <Suspense fallback={<Skeleton label="Loading the gallery" lines={4} />}>
+        <ComponentGallery />
+      </Suspense>
+    );
 
   if (showSetup && status === 'connected') {
     return (
@@ -841,154 +849,157 @@ export function App({
             }}
           />
         )}
-        {content}
-        {createFolder !== null && pickFolder && (
-          <CreateProjectDialog
-            key={createFolder}
-            folder={createFolder}
-            gitAvailable={gitAvailable}
-            onChangeFolder={pickCreateFolder}
-            onCreate={(input) => opened(() => session.client().command('projects.create', input), 'intent')}
-            onCancel={() => setCreateFolder(null)}
-          />
-        )}
-        {adoptFolder !== null && pickFolder && (
-          <AdoptProjectDialog
-            key={adoptFolder.path}
-            folder={adoptFolder}
-            gitAvailable={gitAvailable}
-            aiDisabledReason={aiDisabledReason}
-            checkSpecRoot={checkSpecRoot}
-            onChangeFolder={pickAdoptFolder}
-            onAdopt={async (input, { analyze }) => {
-              const project = await session.client().command('projects.adopt', input);
-              // US-080: the analysis starts right away; the Intent screen shows its progress and review.
-              if (analyze) {
-                const started = await session.client().command('specs.analyze', { projectId: project.id });
-                if (!started.ok) setError(started.reason);
-              }
-              await opened(async () => project, 'intent');
-            }}
-            onCancel={() => setAdoptFolder(null)}
-          />
-        )}
-        {baselineOpen && state.currentProjectId !== null && (
-          <BaselineDialog
-            session={session}
-            projectId={state.currentProjectId}
-            onClose={() => setBaselineOpen(false)}
-            onCreated={() => {
-              setBaselineOpen(false);
-              void refresh();
-            }}
-            onCommitSpecChanges={() => {
-              setBaselineOpen(false);
-              setCommitting(true);
-            }}
-          />
-        )}
-        {capture && state.currentProjectId !== null && (
-          <CaptureIdeaDialog
-            session={session}
-            projectId={state.currentProjectId}
-            source={capture.source}
-            {...(capture.text ? { initialText: capture.text } : {})}
-            onClose={() => {
-              setCapture(null);
-              void refresh();
-            }}
-          />
-        )}
-        {wizard && state.currentProjectId !== null && (
-          <FeatureWizard
-            key={wizard.resumeId ?? wizard.idea?.id ?? 'new'}
-            session={session}
-            projectId={state.currentProjectId}
-            resumeId={wizard.resumeId}
-            {...(wizard.idea ? { idea: wizard.idea } : {})}
-            {...(wizard.text ? { initialText: wizard.text } : {})}
-            aiDisabledReason={aiDisabledReason}
-            onView={(ref) => {
-              const projectId = state.currentProjectId!;
-              void session
-                .client()
-                .query('trace.get', { projectId, target: { kind: 'element', id: ref } })
-                .then((t) => t.node.path && openArtifactPath(t.node.path))
-                .catch(() => undefined);
-            }}
-            onMerged={(path) => {
-              setWizard(null);
-              openArtifactPath(path);
-            }}
-            onSaved={() => void refresh().catch(() => undefined)}
-            onClose={() => {
-              setWizard(null);
-              void refresh().catch(() => undefined);
-            }}
-            onContinue={(featureId) => {
-              // US-084: the feature page (its Impact tab follows with US-085).
-              setWizard(null);
-              setFeatureView(featureId);
-            }}
-          />
-        )}
-        {committing && state.currentProjectId !== null && (
-          <CommitSpecDialog
-            session={session}
-            projectId={state.currentProjectId}
-            onDone={() => {
-              setCommitting(false);
-              void refresh().catch(() => undefined);
-            }}
-            onCancel={() => setCommitting(false)}
-          />
-        )}
-        {pendingOpen && (
-          <PendingDecisionsPanel
-            groups={pending}
-            impacts={impacts}
-            onClearImpact={async (elementId) => {
-              await session.client().command('impact.clear', { projectId: state.currentProjectId!, elementId });
-              await loadPending();
-              await refresh();
-            }}
-            onDecide={async (id, decision) => {
-              const result = await session.client().command('permission.decide', { id, ...decision });
-              await loadPending();
-              await refresh();
-              return result;
-            }}
-            onOpenBoard={() => {
-              setPendingOpen(false);
-              setActive('kanban');
-            }}
-            {...(state.currentProjectId
-              ? {
-                  decisions: (
-                    <ReviewDecisionsButton
-                      session={session}
-                      projectId={state.currentProjectId}
-                      onApplied={() => void refresh().catch(() => undefined)}
-                    />
-                  ),
+        {/* US-147 AC-2: an area whose chunk is still loading shows a skeleton. */}
+        <Suspense fallback={<Skeleton label={`Loading ${label ?? 'the page'}`} lines={4} />}>{content}</Suspense>
+        <Suspense fallback={null}>
+          {createFolder !== null && pickFolder && (
+            <CreateProjectDialog
+              key={createFolder}
+              folder={createFolder}
+              gitAvailable={gitAvailable}
+              onChangeFolder={pickCreateFolder}
+              onCreate={(input) => opened(() => session.client().command('projects.create', input), 'intent')}
+              onCancel={() => setCreateFolder(null)}
+            />
+          )}
+          {adoptFolder !== null && pickFolder && (
+            <AdoptProjectDialog
+              key={adoptFolder.path}
+              folder={adoptFolder}
+              gitAvailable={gitAvailable}
+              aiDisabledReason={aiDisabledReason}
+              checkSpecRoot={checkSpecRoot}
+              onChangeFolder={pickAdoptFolder}
+              onAdopt={async (input, { analyze }) => {
+                const project = await session.client().command('projects.adopt', input);
+                // US-080: the analysis starts right away; the Intent screen shows its progress and review.
+                if (analyze) {
+                  const started = await session.client().command('specs.analyze', { projectId: project.id });
+                  if (!started.ok) setError(started.reason);
                 }
-              : {})}
-            onReviewEpic={(epicId) => {
-              setPendingOpen(false);
-              setReviewEpic(epicId);
-              setActive('kanban');
-            }}
-            onClose={() => setPendingOpen(false)}
-          />
-        )}
-        {decisionReview && state.currentProjectId && (
-          <DecisionReview
-            session={session}
-            projectId={state.currentProjectId}
-            onClose={() => setDecisionReview(false)}
-            onApplied={() => void refresh().catch(() => undefined)}
-          />
-        )}
+                await opened(async () => project, 'intent');
+              }}
+              onCancel={() => setAdoptFolder(null)}
+            />
+          )}
+          {baselineOpen && state.currentProjectId !== null && (
+            <BaselineDialog
+              session={session}
+              projectId={state.currentProjectId}
+              onClose={() => setBaselineOpen(false)}
+              onCreated={() => {
+                setBaselineOpen(false);
+                void refresh();
+              }}
+              onCommitSpecChanges={() => {
+                setBaselineOpen(false);
+                setCommitting(true);
+              }}
+            />
+          )}
+          {capture && state.currentProjectId !== null && (
+            <CaptureIdeaDialog
+              session={session}
+              projectId={state.currentProjectId}
+              source={capture.source}
+              {...(capture.text ? { initialText: capture.text } : {})}
+              onClose={() => {
+                setCapture(null);
+                void refresh();
+              }}
+            />
+          )}
+          {wizard && state.currentProjectId !== null && (
+            <FeatureWizard
+              key={wizard.resumeId ?? wizard.idea?.id ?? 'new'}
+              session={session}
+              projectId={state.currentProjectId}
+              resumeId={wizard.resumeId}
+              {...(wizard.idea ? { idea: wizard.idea } : {})}
+              {...(wizard.text ? { initialText: wizard.text } : {})}
+              aiDisabledReason={aiDisabledReason}
+              onView={(ref) => {
+                const projectId = state.currentProjectId!;
+                void session
+                  .client()
+                  .query('trace.get', { projectId, target: { kind: 'element', id: ref } })
+                  .then((t) => t.node.path && openArtifactPath(t.node.path))
+                  .catch(() => undefined);
+              }}
+              onMerged={(path) => {
+                setWizard(null);
+                openArtifactPath(path);
+              }}
+              onSaved={() => void refresh().catch(() => undefined)}
+              onClose={() => {
+                setWizard(null);
+                void refresh().catch(() => undefined);
+              }}
+              onContinue={(featureId) => {
+                // US-084: the feature page (its Impact tab follows with US-085).
+                setWizard(null);
+                setFeatureView(featureId);
+              }}
+            />
+          )}
+          {committing && state.currentProjectId !== null && (
+            <CommitSpecDialog
+              session={session}
+              projectId={state.currentProjectId}
+              onDone={() => {
+                setCommitting(false);
+                void refresh().catch(() => undefined);
+              }}
+              onCancel={() => setCommitting(false)}
+            />
+          )}
+          {pendingOpen && (
+            <PendingDecisionsPanel
+              groups={pending}
+              impacts={impacts}
+              onClearImpact={async (elementId) => {
+                await session.client().command('impact.clear', { projectId: state.currentProjectId!, elementId });
+                await loadPending();
+                await refresh();
+              }}
+              onDecide={async (id, decision) => {
+                const result = await session.client().command('permission.decide', { id, ...decision });
+                await loadPending();
+                await refresh();
+                return result;
+              }}
+              onOpenBoard={() => {
+                setPendingOpen(false);
+                setActive('kanban');
+              }}
+              {...(state.currentProjectId
+                ? {
+                    decisions: (
+                      <ReviewDecisionsButton
+                        session={session}
+                        projectId={state.currentProjectId}
+                        onApplied={() => void refresh().catch(() => undefined)}
+                      />
+                    ),
+                  }
+                : {})}
+              onReviewEpic={(epicId) => {
+                setPendingOpen(false);
+                setReviewEpic(epicId);
+                setActive('kanban');
+              }}
+              onClose={() => setPendingOpen(false)}
+            />
+          )}
+          {decisionReview && state.currentProjectId && (
+            <DecisionReview
+              session={session}
+              projectId={state.currentProjectId}
+              onClose={() => setDecisionReview(false)}
+              onApplied={() => void refresh().catch(() => undefined)}
+            />
+          )}
+        </Suspense>
         {closeBridge && <CloseGuard session={session} bridge={closeBridge} />}
         <Toasts toasts={toasts} onDismiss={dismissToast} />
         {status === 'failed' && session.lastError && <p role="alert">{session.lastError}</p>}

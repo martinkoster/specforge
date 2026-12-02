@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -b && vite build packages/ui && tsx tooling/src/cli/check-layering.ts",
+    "build": "tsc -b && tsx tooling/src/cli/bundle-core.ts && vite build packages/ui && tsx tooling/src/cli/check-layering.ts",
     "clean": "tsc -b --clean",
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint . && prettier --check \"packages/**/*.{ts,tsx,json}\" \"tooling/**/*.{ts,json}\" \"*.{js,ts,json}\" && tsx tooling/src/cli/check-tokens.ts",

@@ -106,7 +106,8 @@ describe('US-017/US-022: renderer root', () => {
 
     expect(await screen.findByText('No recent projects')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    // US-147: areas load on demand.
+    expect(await screen.findByRole('heading', { name: 'Settings' }, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('offers test-mode diagnostics (ping) and reports a failed core', async () => {
@@ -181,7 +182,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Project name' })).toHaveValue('task-manager');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Intent' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Git · main')).toBeInTheDocument();
     expect(created).toEqual([{ name: 'task-manager', path: 'C:\\work\\task-manager', initGit: true }]);
@@ -245,7 +246,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Project name' })).toHaveValue('notes');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Empty folder' })).toBeNull();
     expect(opens).toBe(0);
   });
@@ -299,7 +300,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Adopt' })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Adopt' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 5000 })).toBeInTheDocument();
     expect(adopted).toEqual([{ name: 'plain', path: 'C:\\plain', specRoot: 'spec', initGit: false }]);
     expect(analyses).toEqual([{ projectId: 'p9' }]);
     expect(screen.queryByRole('region', { name: 'Folder with existing code' })).toBeNull();
@@ -500,7 +501,7 @@ describe('US-038: Kanban area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Kanban' }));
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Move US-001 to' }), 'in_progress');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Move US-001 to' }, { timeout: 5000 }), 'in_progress');
 
     expect(await screen.findByRole('region', { name: 'In Progress (1)' })).toBeInTheDocument();
     expect(moves).toEqual([{ projectId: 'p9', storyId: 'US-001', to: 'in_progress', beforeStoryId: null }]);

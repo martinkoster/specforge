@@ -84,6 +84,8 @@ function startCore(
     fork: () => {
       const child = utilityProcess.fork(paths.core, [], {
         serviceName: 'SpecForge Core',
+        // US-147: the development core is an esbuild bundle; source maps keep stack traces on the sources.
+        ...(app.isPackaged ? {} : { execArgv: ['--enable-source-maps'] }),
         env: { ...process.env, SPECFORGE_APP_DATA: app.getPath('userData') },
       });
       // Secret requests from the core are answered from the vault (ADR-012).

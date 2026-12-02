@@ -33,7 +33,7 @@ As a **product owner**, I want **the dashboard widgets arranged in a progress co
 
 ## Implementation Details
 - `packages/ui/src/dashboard/DashboardArea.tsx`: below the focus zone, the `dashboard-columns` grid holds two groups:
-  - *Progress*: Stories with *Open Kanban*, Active features, Epics and Runs.
+  - *Progress*: Stories with *Open Kanban* and *View plan* (new: opens the board on its plan view via `KanbanArea.initialView`, only while stories exist), Active features, Epics and Runs.
   - *Context*: Project chat card, Idea inbox, Usage and Spec history (baselines).
 
   The group *Artifacts and activity* (`dashboard-bottom`) follows below with Artifacts and Recent activity side by side.
@@ -50,8 +50,9 @@ As a **product owner**, I want **the dashboard widgets arranged in a progress co
 
 ## Test Coverage
 - Tests:
-  - `packages/ui/test/dashboard-layout.test.tsx` (new, 3: widgets per column in order and the group below; stylesheet with two columns and one column below 1280 px; cards with a title, at most one header action and one-line empty states).
+  - `packages/ui/test/dashboard-layout.test.tsx` (new, 4: *View plan* opens the plan; widgets per column in order and the group below; stylesheet with two columns and one column below 1280 px; cards with a title, at most one header action and one-line empty states).
   - E2E `packages/main/test/dashboard-layout.e2e.test.ts` (+1: at 1280 × 800 the focus zone and *Stories* are above the fold, progress ≈ 2/3 left of context; at 1100 px one column without horizontal scrolling). Contrast in both themes is covered by the US-141 test in the same file.
   - The NFR-003 cold-start test is green.
-  - 4 new tests in total.
+  - `packages/ui/test/plan-view.test.tsx` (+1: the board starts on the plan view).
+  - 6 new tests in total.
 - Coverage (lines): `DashboardArea.tsx` 87.0 %. Full unit suite 1748 passed; the only failure was the lint check on a formatting issue in the E2E file, now fixed.

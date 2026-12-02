@@ -50,6 +50,8 @@ export interface DashboardAreaProps {
   onAddFeature?(resumeId: string | null): void;
   /** *Capture idea* from the Add feature menu (US-095 AC-1). */
   onCaptureIdea?(): void;
+  /** US-142: *View plan* in the stories widget opens the implementation plan. */
+  onOpenPlan?(): void;
   /** US-140: the chat card opens the Chat area (latest thread or a new question). */
   onOpenChat?(target: ChatTarget): void;
   /** *Create baseline* from the spec history (US-096 AC-1/AC-3). */
@@ -161,6 +163,7 @@ export function DashboardArea({
   onResumeWorkshop,
   onSetupItem,
   onOpenChat,
+  onOpenPlan,
 }: DashboardAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<Dashboard | null>(null);
@@ -292,6 +295,11 @@ export function DashboardArea({
                 >
                   Open Kanban
                 </button>
+                {onOpenPlan && data.kanbanEnabled && (
+                  <button className="btn btn-ghost" type="button" onClick={onOpenPlan}>
+                    View plan
+                  </button>
+                )}
                 {!data.kanbanEnabled && (
                   <button className="btn btn-secondary" type="button" onClick={() => onOpenPhase('stories')}>
                     Go to User stories

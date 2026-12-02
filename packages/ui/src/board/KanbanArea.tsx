@@ -23,6 +23,8 @@ export interface KanbanAreaProps {
   aiDisabledReason?: string | null;
   /** Board filtered to this epic (from the dashboard, US-061). */
   initialEpicFilter?: string | null;
+  /** US-142: *View plan* on the dashboard opens the board on the implementation plan. */
+  initialView?: 'board' | 'graph' | 'plan';
   /** Epic review opened from the pending decisions (US-104). */
   initialReviewEpic?: string | null;
   onReviewEpicClosed?(): void;
@@ -38,13 +40,14 @@ export function KanbanArea({
   onChanged,
   aiDisabledReason = null,
   initialEpicFilter = null,
+  initialView = 'board',
   initialReviewEpic = null,
   onReviewEpicClosed,
   onOpenArtifact,
   refreshKey,
 }: KanbanAreaProps) {
   const [board, setBoard] = useState<BoardData | undefined>();
-  const [view, setView] = useState<'board' | 'graph' | 'plan'>('board');
+  const [view, setView] = useState<'board' | 'graph' | 'plan'>(initialView);
   /** US-102: the *Start epic* confirmation. */
   const [starting, setStarting] = useState<{ epicId: string; preview: StartPreview } | null>(null);
   const [startNotice, setStartNotice] = useState<string | null>(null);

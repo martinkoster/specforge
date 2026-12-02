@@ -29,6 +29,8 @@ const dashboard: QueryOutput<'dashboard.get'> = {
   kanbanEnabled: true,
 };
 
+const onOpenPlan = vi.fn();
+
 async function renderLayout() {
   const session = await fakeCore({
     'dashboard.get': async () => dashboard,
@@ -54,6 +56,7 @@ async function renderLayout() {
       onTurnIdeaIntoFeature={vi.fn()}
       onCreateBaseline={vi.fn()}
       onOpenChat={vi.fn()}
+      onOpenPlan={onOpenPlan}
     />,
   );
   await screen.findByRole('region', { name: 'Stories' });
@@ -104,5 +107,15 @@ describe('US-142 AC-4: cards with a title; empty widgets shrink to one line', ()
     expect(within(screen.getByRole('region', { name: 'Active features' })).getByText('No active features yet.')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Epics' })).getByText('No epics yet.')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Idea inbox' })).getByText('No ideas yet.')).toBeInTheDocument();
+  });
+});
+
+describe('US-142 AC-1: Stories with Open Kanban and View plan', () => {
+  it('View plan opens the implementation plan', async () => {
+    await renderLayout();
+    const stories = screen.getByRole('region', { name: 'Stories' });
+    expect(within(stories).getByRole('button', { name: 'Open Kanban' })).toBeInTheDocument();
+    within(stories).getByRole('button', { name: 'View plan' }).click();
+    expect(onOpenPlan).toHaveBeenCalled();
   });
 });

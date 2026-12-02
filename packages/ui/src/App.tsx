@@ -139,6 +139,12 @@ export function App({
   /** US-061: navigation targets from the dashboard. */
   const [openArtifact, setOpenArtifact] = useState<string | null>(null);
   const [boardEpic, setBoardEpic] = useState<string | null>(null);
+  // US-142: *View plan* opens the board on the plan view (consumed by the next board render).
+  const [boardView, setBoardView] = useState<'board' | 'plan'>('board');
+  useEffect(() => {
+    // The board reads it as its initial view only; later openings start on the board again.
+    if (active === 'kanban' && boardView === 'plan') setBoardView('board');
+  }, [active, boardView]);
   // US-139 AC-4: the chat's thread and unsent message survive switching areas (per project, this session).
   const [chat, setChat] = useState<{ projectId: string; selection: ChatSelection } | null>(null);
   // US-140 AC-2: *New question* on the dashboard starts a new thread in the Chat area.
@@ -636,6 +642,12 @@ export function App({
         }}
         onOpenKanban={() => {
           setBoardEpic(null);
+          setBoardView('board');
+          setActive('kanban');
+        }}
+        onOpenPlan={() => {
+          setBoardEpic(null);
+          setBoardView('plan');
           setActive('kanban');
         }}
         onOpenPending={() => {
@@ -671,6 +683,7 @@ export function App({
         projectId={state.currentProjectId}
         aiDisabledReason={aiDisabledReason}
         initialEpicFilter={boardEpic}
+        initialView={boardView}
         initialReviewEpic={reviewEpic}
         onReviewEpicClosed={() => setReviewEpic(null)}
         refreshKey={state}

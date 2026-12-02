@@ -53,6 +53,7 @@ As a **user**, I want to **see the start steps on the splash screen and progress
   - an error block with a scrollable, wrapping details box.
 
   The indeterminate bar of US-143 is replaced by the segments. Markup and stylesheet together are still under 20 KB.
+- Deviation (AC-2): main relays the steps on a separate channel `core-startup` next to `core-status`. The status channel carries one string that the session already interprets, so a structured message there would have changed its meaning.
 - Deviation: the story says texts come from the renderer. They are static in `index.html` rather than in the bundle, so the steps show before the bundle runs.
 
 ## Test Coverage

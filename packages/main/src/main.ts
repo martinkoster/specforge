@@ -39,6 +39,8 @@ function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
+    // US-142: 1280 × 800 is the content size, so the default window shows the two-column dashboard.
+    useContentSize: true,
     // US-072 AC-5: below this the shell layout would not fit.
     minWidth: 1024,
     minHeight: 640,

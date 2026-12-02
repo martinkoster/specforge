@@ -59,15 +59,34 @@
     margin: 0;
   }
 
-  .dashboard-grid {
+  /* US-142 (FR-135): progress and context columns, artifacts and activity below; one column below 1280 px. */
+  .dashboard-columns {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
 
-  .dashboard-grid > .skeleton {
-    grid-column: 1 / -1;
+  .dashboard-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .dashboard-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+    margin-top: var(--space-4);
+  }
+
+  @media (max-width: 1279px) {
+    .dashboard-columns,
+    .dashboard-bottom {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .dashboard-widget {
@@ -149,6 +168,18 @@
 }
 
 @layer areas {
+  /* US-142 AC-4: an empty widget shrinks to one line (icon and title side by side). */
+  .dashboard-widget .empty-state-compact {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: var(--space-1) 0;
+    text-align: left;
+  }
+
+  .dashboard-widget .empty-state-compact .empty-state-icon {
+    flex: none;
+  }
+
   /* Chat card (US-140): the latest thread and the first line of its last answer. */
   .chat-card-title {
     margin: 0;

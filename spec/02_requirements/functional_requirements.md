@@ -437,7 +437,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 ## 8. User experience
 
 ### FR-054: Primary navigation
-**Description**: The main navigation exposes Dashboard (project home, FR-085), Projects, Intents, Specifications, Kanban, Agent executions, and Settings. The Kanban entry is disabled until at least one user story exists (FR-088).
+**Description**: The main navigation exposes Dashboard (project home, FR-085), Projects, Intents, Specifications, Kanban, Agent executions, and Settings. The Kanban entry is disabled until at least one user story exists (FR-088). From R3 the navigation also contains *Chat* (project chat, FR-089, FR-135) between Agent executions and Settings.
 **Source**: §6 "The primary navigation shall expose a project dashboard, projects, intents, specifications, Kanban, agent execution, and settings."; D16.
 **Priority**: Must Have
 **Release**: R1
@@ -641,7 +641,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: For stories A→B→C and independent D, E, the plan shows wave 1 {A, D, E}, wave 2 {B}, wave 3 {C} and critical path A→B→C.
 
 ### FR-085: Project dashboard
-**Description**: Opening a project shows its dashboard (project home) with: current phase and phase stepper (FR-080); recommended next step with a one-click action (FR-086); story statistics (total; per state Backlog / Ready / In Progress incl. queued / Review / Done; merged); implementation progress (Done vs. total, by wave if available); active and queued runs; pending decisions (FR-033); usage & cost summary (from Release 2, FR-090); recent activity (last generations, approvals, runs, reviews).
+**Description**: Opening a project shows its dashboard (project home) with: current phase and phase stepper (FR-080); recommended next step with a one-click action (FR-086); story statistics (total; per state Backlog / Ready / In Progress incl. queued / Review / Done; merged); implementation progress (Done vs. total, by wave if available); active and queued runs; pending decisions (FR-033); usage & cost summary (from Release 2, FR-090); recent activity (last generations, approvals, runs, reviews). From R3 the dashboard is arranged as a focus zone, a progress column and a context column (FR-135).
 **Source**: D16; user request "a Dashboard … overview on the current project status".
 **Priority**: Must Have
 **Release**: R1
@@ -669,7 +669,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: In a new project the Kanban link is disabled with the hint; after the first story file is indexed it becomes enabled.
 
 ### FR-089: Project chat with the AI agent
-**Description**: The dashboard contains a chat panel (also openable full-screen) to converse with the configured agent about the project: ask questions, get explanations, request analyses or suggestions. The chat agent works in the project's main workspace and receives project context (intent summary, artifact index, board state, project instructions). Conversations are organised in multiple threads per project (title, created/last used); each thread is a resumable agent session and can be continued after restarts. Chat runs are specification-type runs (not counted toward the concurrency limit, ADR-009). **In Release 1 the chat is read-only**: all write requests are denied by policy with an explanation; write capability (FR-091) follows in Release 2.
+**Description**: The dashboard contains a chat panel (also openable full-screen) to converse with the configured agent about the project: ask questions, get explanations, request analyses or suggestions. The chat agent works in the project's main workspace and receives project context (intent summary, artifact index, board state, project instructions). Conversations are organised in multiple threads per project (title, created/last used); each thread is a resumable agent session and can be continued after restarts. Chat runs are specification-type runs (not counted toward the concurrency limit, ADR-009). **In Release 1 the chat is read-only**: all write requests are denied by policy with an explanation; write capability (FR-091) follows in Release 2. From R3 the chat has its own navigation area *Chat* instead of the dashboard panel; the dashboard links to it (FR-135).
 **Source**: D17; user request "the Dashboard also allows the user to chat with the underlying AI CLI".
 **Priority**: Must Have
 **Release**: R1
@@ -1005,6 +1005,20 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Priority**: Should Have
 **Release**: R3
 **Acceptance**: On a machine with a configured AWS profile, the Bedrock guide shows the profile as detected; entering the region and running the test reports success or the missing model access.
+
+### FR-135: Focused dashboard and chat area
+**Description**: The dashboard (FR-085) is arranged for overview: below the header and phase stepper a **focus zone** shows the recommended next step (FR-086) and compact chips for items waiting on the user — pending decisions (FR-033), an open intent workshop (FR-120), draft features (FR-110) and open setup checklist items (FR-123); below it a **progress column** (stories with Kanban link, active features, epics, runs) and a **context column** (project chat card, idea inbox, usage, spec baselines); artifacts and recent activity follow at the bottom. Below 1280 px window width the columns stack in this order. The project chat (FR-089) is a navigation area *Chat* of its own with the thread list and the conversation at full width; the dashboard shows a chat card with the latest thread (title, last used, start of the last answer) and *Open chat* / *New question*.
+**Source**: D34 "rearranged for overview … the project chat moves out of the dashboard into its own navigation area".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: In a 1280 × 800 window, for a project with a pending decision and a paused workshop, the next step and both chips are visible above the stories widget without scrolling; the sidebar shows *Chat*, and *Open chat* on the dashboard opens the Chat area with the latest thread selected.
+
+### FR-136: Startup splash screen
+**Description**: From the window's first frame until the first screen (setup wizard, start screen or the reopened project) is interactive, the window shows a splash screen instead of an empty page: the animated SpecForge mark (*Forge sparks*: the mark draws itself, sparks per hammer blow, accent glow, shimmering lettering), the version, the start steps with their state — *Starting SpecForge*, *Checking environment*, *Opening “<project>”* — and a progress line. It then fades into the app within 300 ms. The splash never delays the app (no minimum display time). If the core fails to start, the splash shows the error with *Show details* and *Retry*. With reduced motion (OS setting) the mark is static and no sparks are shown; the colours follow the theme preference (light/dark). While starting, the taskbar (Windows) / dock (macOS) shows indeterminate progress.
+**Source**: D35 "a splash screen in the main window from its first frame until the first screen is interactive".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: On a start with a last-opened project, the first rendered frame of the window shows the splash; *Opening “Task Manager”* is shown while the project opens; with reduced motion no animation runs; the splash is gone within 300 ms after the project screen is interactive.
 
 ---
 

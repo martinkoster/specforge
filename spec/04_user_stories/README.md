@@ -2,7 +2,7 @@
 
 _Last updated: 2026-11-30_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-138, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -281,6 +281,26 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 |----|-------|------|--------|
 | [US-137](US-137-direct-edit-feature-hint.md) | Suggest a feature intent for scope-adding direct edits | S | done |
 
+### Dashboard and chat (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-139](US-139-chat-area.md) | Project chat as its own navigation area | M | ready for development |
+| [US-140](US-140-dashboard-chat-card.md) | Chat card on the dashboard | S | ready for development |
+| [US-141](US-141-dashboard-focus-zone.md) | Focus zone for what needs the user | S | ready for development |
+| [US-142](US-142-dashboard-two-column-layout.md) | Two-column dashboard layout | M | ready for development |
+
+### Startup (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-143](US-143-splash-screen.md) | Animated splash screen from the first frame | M | ready for development |
+| [US-144](US-144-startup-steps.md) | Start steps and taskbar progress on the splash screen | S | ready for development |
+| [US-145](US-145-staged-core-start.md) | Core ready after the database; reopen and environment check in the background | M | ready for development |
+| [US-146](US-146-fast-project-reopen.md) | Faster project reopen | M | ready for development |
+| [US-147](US-147-lazy-loading.md) | Load code on demand in the core and the renderer | M | ready for development |
+| [US-148](US-148-startup-budget-test.md) | Startup time budget test | S | ready for development |
+
 ## Dependency summary
 
 | Story | Depends on |
@@ -410,6 +430,13 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | US-136 Release 3 end-to-end scenarios and workshop effort check | US-118, US-125, US-129, US-133 |
 | US-137 Suggest a feature intent for scope-adding direct edits | US-082 |
 | US-138 Open project skills in their editor | US-119 |
+| US-139 Project chat as its own navigation area | US-062, US-097 |
+| US-140 Chat card on the dashboard | US-139 |
+| US-142 Two-column dashboard layout | US-140, US-141 |
+| US-144 Start steps and taskbar progress on the splash screen | US-143 |
+| US-145 Core ready after the database; reopen and environment check in the background | US-144 |
+| US-146 Faster project reopen | US-145 |
+| US-148 Startup time budget test | US-143, US-146, US-147 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
@@ -453,7 +480,7 @@ US-086 (*Potentially impacted* flags, FR-017/FR-071) is a Should-have of wave 4 
 | R3-2 | Definition of done and check commands | US-122, US-123 → US-124 → US-125, US-126 |
 | R3-3 | Intent workshop and project setup checklist | US-127 → US-128, US-129, US-130 → US-131; US-132 |
 | R3-4 | Guided provider setup and OAuth spike | US-133 → US-134; US-135 (independent, can start any time) |
-| R3-5 | Release 3 end-to-end checks and refinement | US-136; US-137 (Could Have, last); US-138 (refinement of US-119 after review) |
+| R3-5 | Release 3 end-to-end checks and refinement | US-136; US-137 (Could Have, last); US-138 (refinement of US-119 after review); dashboard and chat (D34): US-139 → US-140, US-141 → US-142; startup (D35): US-143 → US-144 → US-145 → US-146, US-147 → US-148 |
 
 Skills come first because the workshop takes its key points from the intent skill (D32). US-135 has no dependencies and can run in parallel with R3-1.
 
@@ -462,18 +489,18 @@ Skills come first because the workshop takes its key points from the intent skil
 | Size | Count |
 |---|---|
 | XS | 1 |
-| S | 46 |
-| M | 86 |
+| S | 50 |
+| M | 92 |
 | L | 5 |
 | XL | 0 |
-| **Total** | **138** |
+| **Total** | **148** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
 | done | 136 |
 | in progress | 0 |
-| ready for development | 1 |
+| ready for development | 11 |
 
 ## Requirement coverage (Release 1)
 
@@ -517,7 +544,7 @@ All 27 Release 2 functional requirements and both Release 2 NFRs are referenced 
 
 ## Requirement coverage (Release 3)
 
-All 18 Release 3 functional requirements (FR-114, FR-118 – FR-134) and both Release 3 NFRs are referenced by at least one story; CON-016 is addressed by the spike US-135.
+All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all three Release 3 NFRs are referenced by at least one story; CON-016 is addressed by the spike US-135.
 
 | Requirement | Stories |
 |---|---|
@@ -539,6 +566,9 @@ All 18 Release 3 functional requirements (FR-114, FR-118 – FR-134) and both Re
 | FR-132 | US-125, US-136 |
 | FR-133 | US-133, US-136 |
 | FR-134 | US-134 |
+| FR-135 | US-139, US-140, US-141, US-142 |
+| FR-136 | US-143, US-144, US-145 |
 | CON-016 | US-135 |
 | NFR-034 | US-117, US-123, US-126 |
 | NFR-035 | US-128, US-136 |
+| NFR-036 | US-145, US-146, US-147, US-148 |

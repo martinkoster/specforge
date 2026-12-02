@@ -31,7 +31,7 @@
 
 ## UC-002: Open / reopen project
 **Actor(s)**: User
-**Trigger**: User selects a project from the list, or SpecForge starts with a last-opened project.
+**Trigger**: User selects a project from the list, or SpecForge starts with a last-opened project (from Release 3 behind the startup splash screen, which shows *Opening “<project>”*; FR-136, UF-25).
 **Preconditions**: Project is registered.
 **Main Success Flow**:
 1. System verifies the workspace path exists.
@@ -488,16 +488,17 @@
 **Trigger**: User opens a project or clicks *Dashboard*.
 **Main Success Flow**:
 1. System shows: phase stepper, recommended next step with action button, story statistics per state, progress, approved-but-unmerged branches (UC-049), active/queued runs, pending decisions, epics widget (status, progress, *Review epic*; FR-101), active features widget with mini steppers and next steps (Release 2, FR-113), idea inbox counter (Release 2, FR-113), usage & cost (Release 2), recent activity, artifact list per phase with states (incl. epics), Kanban link, chat panel.
+1b. (Release 3, FR-135) Layout: focus zone (next step + chips for pending decisions, open workshop, draft features, open setup items), progress column, context column with the chat card, then artifacts and recent activity.
 2. User clicks the next-step button → system navigates to the corresponding screen/action.
 3. User clicks an artifact → artifact viewer; Kanban link → board; an epic → board filtered to its lane; a feature card → its current phase (Release 2).
 **Alternative Flows**:
 - 1a. No stories: Kanban link disabled with hint and shortcut to the User stories phase.
 - 1b. Limited mode: banner "Complete setup to enable AI" with action.
-**Related Requirements**: FR-033, FR-054, FR-085, FR-086, FR-087, FR-088, FR-090, FR-101, FR-113
+**Related Requirements**: FR-033, FR-054, FR-085, FR-086, FR-087, FR-088, FR-090, FR-101, FR-113, FR-135
 
 ## UC-035: Chat with the project agent
 **Actor(s)**: User, Agent
-**Trigger**: User types in the dashboard chat panel or opens a chat thread.
+**Trigger**: User types in the dashboard chat panel (from Release 3: the *Chat* area, reached from the sidebar or the dashboard chat card, FR-135) or opens a chat thread.
 **Preconditions**: Setup complete (not limited mode).
 **Main Success Flow**:
 1. User selects an existing thread or creates a new one.
@@ -512,7 +513,7 @@
 - 4a. (Release 2) Write to a file touched by an active run's branch: prompt shows *Overlap with US-x*.
 - 5a. (Release 2) User clicks *Revert*: system restores the file(s) (git: previous content; non-git: pre-message snapshot) and records the revert.
 **Postconditions**: Thread persisted; changes tracked.
-**Related Requirements**: FR-089, FR-091, FR-092, FR-023, FR-032, FR-116, NFR-031
+**Related Requirements**: FR-089, FR-091, FR-092, FR-023, FR-032, FR-116, FR-135, NFR-031
 
 ## UC-036: Plan implementation waves (Release 2)
 **Actor(s)**: User
@@ -833,3 +834,5 @@ Generated from each use case's *Related Requirements*.
 | FR-132 | UC-052 | | | | |
 | FR-133 | UC-053 | | | | |
 | FR-134 | UC-053 | | | | |
+| FR-135 | UC-034, UC-035 | | | | |
+| FR-136 | UC-002, user_flows UF-25 | | | | |

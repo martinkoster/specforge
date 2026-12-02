@@ -8,7 +8,7 @@ Last updated: 2026-11-29
 |---|---|---|---|---|---|
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
-| R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint) | 10 | 7 | 1 | 0 |
+| R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint, focused dashboard and chat area, faster start with splash screen) | 10 | 9 | 1 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -151,6 +151,8 @@ Priorities are MoSCoW within the release they belong to.
 | FR-132 | Definition-of-done results in the review | Must Have | R3 | Active |
 | FR-133 | Guided API key setup | Must Have | R3 | Active |
 | FR-134 | Guided cloud provider setup | Should Have | R3 | Active |
+| FR-135 | Focused dashboard and chat area | Should Have | R3 | Active |
+| FR-136 | Startup splash screen | Should Have | R3 | Active |
 
 ## Non-Functional Requirements
 
@@ -191,6 +193,7 @@ Priorities are MoSCoW within the release they belong to.
 | NFR-033 | Consistent modern visual design | Usability | Should Have | R1 | Active |
 | NFR-034 | Skills and check commands cannot weaken permissions | Security | Must Have | R3 | Active |
 | NFR-035 | Intent workshop effort | Usability | Should Have | R3 | Active |
+| NFR-036 | Startup time budget | Performance | Should Have | R3 | Active |
 
 ## Constraints
 
@@ -216,7 +219,7 @@ Priorities are MoSCoW within the release they belong to.
 ## Open questions / assumptions to confirm
 | # | Item | Assumption made |
 |---|------|-----------------|
-| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-035); confirm or adjust |
+| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-036); confirm or adjust |
 | A2 | Artifact lifecycle states | Draft → Approved (FR-013); any edit by AI resets to Draft |
 | A3 | Board transitions beyond §5.4 | Transition matrix in FR-021 (incl. In Progress → Ready on cancel) |
 | A4 | Approval policies vs. interactive relay | Rule-based auto-allow/deny is permitted on top of D3 (FR-051, Must Have); default relays everything |
@@ -252,3 +255,5 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-11-29 | Intent D28–D32 (Release 3: intent workshop, artifact skills, definition of done, guided provider setup, R3 scope and order): added FR-118–FR-134 (new §14 "Guided project start and artifact skills"; deferred capabilities moved to §15), NFR-034 (skills and check commands cannot weaken permissions, Must, R3), NFR-035 (intent workshop effort, Should, R3) and CON-016 (API keys cannot be created programmatically); FR-036 and FR-073 reference the R3 extensions; open questions A12 (Console OAuth spike) and A13 (check command pass conditions). R3: 10 Must, 7 Should, 1 Could. |
 | 2026-11-29 | R3 design (ADR-027 artifact skills, ADR-028 definition of done with confirmed check commands, ADR-029 intent workshop runs, ADR-030 guided provider setup; spike S4 Console OAuth; UC-050–UC-054, BP-08/BP-09, UF-20–UF-24): FR-120 — workshop sessions are stored by SpecForge like feature wizard drafts (workflow state, ADR-025), not in the workspace; A13 resolved — pass condition = regex with one numeric group compared with `min`/`max` (data model §1.7). |
 | 2026-12-02 | Intent D33 (spike S4: Console OAuth login not adopted): CON-016 impact updated; no requirement added. |
+| 2026-12-02 | Intent D34 (focused dashboard and chat area, R3 refinement): added FR-135 (Should, R3); FR-054 (navigation entry *Chat*), FR-085 (dashboard layout) and FR-089 (chat area instead of dashboard panel) refer to it. R3: 10 Must, 8 Should, 1 Could. |
+| 2026-12-02 | Intent D35 (faster start and splash screen, R3 refinement): added FR-136 (startup splash screen, Should, R3) and NFR-036 (startup time budget, Should, R3); NFR-003 unchanged. R3: 10 Must, 9 Should, 1 Could. |

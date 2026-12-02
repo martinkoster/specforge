@@ -251,6 +251,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Priority**: Should Have
 **Release**: R3
 
+### NFR-036: Startup time budget
+**Category**: Performance
+**Description**: SpecForge's own part of the start — after the operating system has started its processes — stays small, so that the splash screen (FR-136) is shown only briefly. Complements NFR-003, whose total target is unchanged.
+**Source**: D35 (measured 2026-12-02: core process spawned → ready 3.3–4.1 s, → project screen interactive 4.3–5.4 s on a Windows development machine, development build).
+**Measure**: For the NFR-003 project (200 stories, 50 runs) in the packaged app on the CI runners: core process spawned → core ready ≤ 1.0 s; core process spawned → project screen interactive ≤ 2.5 s; the renderer's first contentful paint shows the splash. Measured with in-app marks (core and renderer), so the OS process start is excluded.
+**Priority**: Should Have
+**Release**: R3
+
 ---
 
 ## Maintainability

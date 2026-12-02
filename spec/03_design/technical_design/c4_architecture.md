@@ -176,6 +176,7 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-028 | Definition of done: DoD item reports in the structured result + confirmed check commands run by SpecForge in the execution space | Accepted (from intent D30, 2026-11-29) |
 | ADR-029 | Intent workshop as resumable `workshop` runs with a per-turn baseline of the intent file and a structured turn result | Accepted (from intent D28, 2026-11-29) |
 | ADR-030 | Guided provider setup: Console deep link, verification by connection-test run, credential detection by presence only | Accepted (from intent D31, 2026-11-29) |
+| ADR-031 | Staged startup with an in-page splash screen: core ready after the database, background reopen and environment check, start steps relayed to the splash | Accepted (from intent D35, 2026-12-02) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -426,3 +427,14 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 **Context**: Anthropic's Admin API cannot create API keys (CON-016); SpecForge never calls model APIs itself (CON-004).
 **Decision**: The provider step opens fixed, allow-listed Console URLs through main (`shell.openExternal`, https only, constant list). Verification uses the existing `connection_test` run through the agent; the adapter maps the runtime's error output to `invalid_key` / `no_credit` / `rate_limited` / `network` / `runtime_error` with explanations. Cloud credential detection checks presence only — environment variables (names, not values), `~/.aws/config` profile names, the gcloud application-default credentials file, an `az` executable — and never reads or stores secret values. Spike S4 (`docs/spikes/S4-console-oauth.md`) found that a Console OAuth login is only permitted through the user's own Claude Code and that its token would live outside the OS credential store; it is not adopted (D33), so there is no OAuth code.
 **Consequences**: (+) No new network code in SpecForge (NFR-009 unchanged). (−) Error classification depends on the runtime's messages — unknown errors fall back to the raw (redacted) message.
+
+### ADR-031: Staged startup with an in-page splash screen
+**Status**: Accepted (2026-12-02, implements intent D35)
+**Context**: Measurements (D35) show about 5 s of process start outside SpecForge's control on some Windows machines. Within SpecForge, the core reports ready only after loading all modules, checking the environment and reopening the last project (3.3–4.1 s). Meanwhile the window is empty. A separate splash window does not help: its renderer process starts as late as the main window's.
+**Decision**:
+1. **Splash in the page**: static markup in `index.html` and its own stylesheet `splash.css` (CSP `style-src 'self'` — no inline styles), rendered before the renderer bundle runs. Pure CSS/SVG animation, theme and `prefers-reduced-motion` aware. The React app mounts into `#root`, and the splash fades out once the first screen marks itself interactive.
+2. **Start steps**: the core posts `{ type: 'startup', step, state }` on its parent port; main relays it on the existing core-status channel of the preload; the renderer updates the step list. Main sets indeterminate taskbar/dock progress (`BrowserWindow.setProgressBar`) until the renderer reports interactive.
+3. **Core ready early**: `ready` = database open and IPC served. The environment check and reopening the last project run afterwards and publish `capabilities.changed` / `project.changed` and the start steps. The shell state tells the renderer that a reopen is in progress, so the splash stays until it completes.
+4. **Fast reopen**: index reconciliation skips files whose size and modification time match the index; the file watcher, merge detection and other Git work start after the first screen is interactive. Capabilities from the last start are shown at once (marked as unverified) and re-checked in the background.
+5. **Less to load**: the core imports adapters and rarely used services on demand. The renderer bundle is split by area (`React.lazy`): CodeMirror, React Flow/dagre and dnd-kit are not in the start chunk.
+**Consequences**: (+) feedback from the first frame; SpecForge's own start share is bounded by NFR-036. (−) More start states (reopen in progress, cached capabilities) for the UI and the tests: end-to-end tests wait for the reopened project explicitly instead of relying on `ready`.

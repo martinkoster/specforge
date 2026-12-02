@@ -99,6 +99,7 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 │ ☰ Specs    │                                                          │
 │ ▦ Kanban   │  content: max-width 1200 px for documents and forms;     │
 │ ▶ Runs     │  full width for board, graph, logs, diffs                 │
+│ ✉ Chat     │  (Chat from R3, FR-135)                                   │
 │            │                                                          │
 │ ⚙ Settings │                                                          │
 └────────────┴─────────────────────────────────────────────────────────┘
@@ -115,6 +116,7 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 ### 4.2 Content patterns
 
 - **Cards** for dashboard widgets, start-wizard choices and run tiles: `--surface`, `--border`, `--radius-lg`, `--shadow-sm`, padding `--space-4`; header row (title + action), body, optional footer.
+- **Dashboard** (R3, FR-135, UF-12): focus zone card (next step + chips as pills with count), then a two-column grid (progress ≈ 2/3, context ≈ 1/3, gap `--space-4`), then artifacts and recent activity side by side; one column below 1280 px. Widgets never span both columns.
 - **Tables / lists** (recent projects, rules, runs): no vertical lines, `--border` row dividers, header row `--bg-subtle` + `--text-muted` `--text-xs` uppercase-free medium labels, hover `--surface-hover`, row actions appear on hover/focus (and are always reachable by keyboard).
 - **Empty states**: icon (24 px, muted), one-line title, one-line explanation, primary action (e.g. "No stories yet — Generate stories").
 - **Forms**: label above control, hint below in `--text-subtle`, errors in `--danger` with icon; one column, max 560 px wide; primary action bottom-right, secondary left of it.
@@ -144,7 +146,7 @@ Implemented as plain CSS classes in `@layer components` plus small React compone
 
 ### 5.1 Icons
 
-**Lucide** (`lucide-react`, ISC licence): 16 px in controls and lists, 20 px in navigation, 24 px in empty states; stroke width 1.75; colour inherits `currentColor`. Decorative icons are `aria-hidden`; icon-only buttons have an accessible name. Fixed mapping, e.g. Dashboard `LayoutDashboard`, Intent `Lightbulb`, Specifications `FileText`, Kanban `KanbanSquare`, Executions `Play`, Settings `Settings`, pending decisions `Bell`, Git `GitBranch`, done `CircleCheck`, failed `CircleX`, running `LoaderCircle` (spinning), queued `Clock`, warning `TriangleAlert`, info `Info`, approve `Check`, reject `X`.
+**Lucide** (`lucide-react`, ISC licence): 16 px in controls and lists, 20 px in navigation, 24 px in empty states; stroke width 1.75; colour inherits `currentColor`. Decorative icons are `aria-hidden`; icon-only buttons have an accessible name. Fixed mapping, e.g. Dashboard `LayoutDashboard`, Intent `Lightbulb`, Specifications `FileText`, Kanban `KanbanSquare`, Executions `Play`, Chat `MessagesSquare`, Settings `Settings`, pending decisions `Bell`, Git `GitBranch`, done `CircleCheck`, failed `CircleX`, running `LoaderCircle` (spinning), queued `Clock`, warning `TriangleAlert`, info `Info`, approve `Check`, reject `X`.
 
 ## 6. CSS architecture (ADR-023)
 
@@ -155,7 +157,7 @@ packages/ui/src/styles/
   tokens.css       :root tokens (light) + @media (prefers-color-scheme: dark) overrides
   base.css         html/body, typography, links, focus-visible, scrollbars, selection
   components/*.css button, field, badge, callout, card, dialog, menu, toast, table, tabs, stepper, skeleton
-  areas/*.css      shell, start, setup, dashboard, intent, specs, kanban, graph, executions, review, settings
+  areas/*.css      shell, start, setup, dashboard, chat, intent, specs, kanban, graph, executions, review, settings
   utilities.css    few helpers: visually-hidden, stack/cluster/row gap helpers, truncate, mono
 ```
 

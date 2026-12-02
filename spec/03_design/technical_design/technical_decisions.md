@@ -117,7 +117,7 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 |---|---|
 | NFR-001 UI responsiveness | ADR-002 (core in utilityProcess), stream batching, virtualised lists |
 | NFR-002 Streaming latency | SDK message iteration → 50 ms batches |
-| NFR-003 Startup | Core forked together with the window (port held until the page has loaded); last project reopened in parallel with the capability check; incremental index with content hashes; lazy loading of runs; measured against a bare-Electron baseline (US-065) |
+| NFR-003 Startup | Core forked together with the window (port held until the page has loaded); last project reopened in parallel with the capability check; incremental index with content hashes; lazy loading of runs; measured against a bare-Electron baseline (US-065); from R3 staged startup with a splash screen (ADR-031, NFR-036) |
 | NFR-004 Run start latency | Worktree creation (git) / snapshot (ADR-011), scheduler latency (ADR-009) |
 | NFR-005 Large logs | Sidecar log files, FTS5, virtualised rendering |
 | NFR-006 Secrets | ADR-012 |
@@ -150,6 +150,7 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 | NFR-033 Consistent modern visual design | Design tokens + component layer (ADR-023, `ui_design_concept.md`), token-literal lint check, contrast check in both themes |
 | NFR-034 Skills and check commands cannot weaken permissions (Release 3) | ADR-027 (no agent setting sources), ADR-028 (confirmed fingerprint, no shell, execution space only), security tests per NFR-034 measure |
 | NFR-035 Intent workshop effort (Release 3) | One question per turn with suggestions, coverage indicator, highlighted draft updates, pause/resume (ADR-029, UF-20) |
+| NFR-036 Startup time budget (Release 3) | Staged startup (ADR-031): core ready after the database, background reopen with an mtime/size fast path, deferred Git/watcher work, cached capabilities, lazy core imports, renderer code splitting; in-app start marks in core and renderer measured by a performance test |
 
 ## 9. Technical spikes (to run first)
 

@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-02_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-11-30_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 135 |
-| **Total** | **137** |
+| done | 136 |
+| **Total** | **138** |
 
 ## Stories
 
@@ -153,3 +153,4 @@ _Last updated: 2026-11-30_
 | US-135 | Spike S4: Claude Console OAuth for third-party apps | Guided setup (Release 3) | S | done |
 | US-136 | Release 3 end-to-end scenarios and workshop effort check | Quality & release readiness (Release 3) | M | done |
 | US-137 | Suggest a feature intent for scope-adding direct edits | Feature workflow (Release 3) | S | done |
+| US-138 | Open project skills in their editor | Artifact skills (Release 3) | XS | done |

@@ -214,6 +214,7 @@ describe('US-119 AC-3: Effective and Diff to base tabs', () => {
   it('shows the resolved text read-only and a merge view against the base', async () => {
     await renderSkills(backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } }));
     await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Effective' }));
     expect(await screen.findByText(/## Project rules/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Diff to base' }));
     expect(await screen.findByTestId('diff-view')).toBeInTheDocument();
@@ -286,5 +287,36 @@ describe('US-120: import Claude skills', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Replace and import' }));
     expect(calls.import).toHaveBeenLastCalledWith(expect.objectContaining({ replace: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('US-138: project skills open in their editor', () => {
+  it('AC-1: Customize switches to the Project skill tab with the form', async () => {
+    await renderSkills();
+    await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Customize' }));
+    expect(await screen.findByRole('tab', { name: 'Project skill', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Skill text' })).toBeInTheDocument();
+  });
+
+  it('AC-2: a customized skill opens on the Project skill tab; Effective stays available', async () => {
+    await renderSkills(backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } }));
+    await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    expect(await screen.findByRole('tab', { name: 'Project skill', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Skill text' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Effective' }));
+    expect(await screen.findByText(/## Project rules/)).toBeInTheDocument();
+  });
+
+  it('AC-3: a base skill explains how to edit it; the hint is gone once customized', async () => {
+    await renderSkills();
+    await userEvent.click(within(rowOf('Intent')).getByRole('button', { name: 'Intent' }));
+    expect(
+      await screen.findByText(/Base skills are read-only\. Choose Customize to edit this skill for the project\./),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    await screen.findByRole('tab', { name: 'Project skill', selected: true });
+    await userEvent.click(screen.getByRole('tab', { name: 'Effective' }));
+    expect(screen.queryByText(/Base skills are read-only/)).not.toBeInTheDocument();
   });
 });

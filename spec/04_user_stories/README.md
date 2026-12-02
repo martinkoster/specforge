@@ -2,7 +2,7 @@
 
 _Last updated: 2026-11-30_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-137, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-138, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -238,6 +238,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | [US-119](US-119-skills-settings.md) | Manage skills in the settings | M | done |
 | [US-120](US-120-import-claude-skills.md) | Import Claude skills | S | done |
 | [US-121](US-121-skill-versions-in-run-panel.md) | Show used skills per run | S | done |
+| [US-138](US-138-skill-editor-discoverability.md) | Open project skills in their editor | XS | done |
 
 ### Definition of done (Release 3)
 
@@ -408,6 +409,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | US-134 Guided cloud provider setup | US-133 |
 | US-136 Release 3 end-to-end scenarios and workshop effort check | US-118, US-125, US-129, US-133 |
 | US-137 Suggest a feature intent for scope-adding direct edits | US-082 |
+| US-138 Open project skills in their editor | US-119 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
@@ -451,7 +453,7 @@ US-086 (*Potentially impacted* flags, FR-017/FR-071) is a Should-have of wave 4 
 | R3-2 | Definition of done and check commands | US-122, US-123 → US-124 → US-125, US-126 |
 | R3-3 | Intent workshop and project setup checklist | US-127 → US-128, US-129, US-130 → US-131; US-132 |
 | R3-4 | Guided provider setup and OAuth spike | US-133 → US-134; US-135 (independent, can start any time) |
-| R3-5 | Release 3 end-to-end checks and refinement | US-136; US-137 (Could Have, last) |
+| R3-5 | Release 3 end-to-end checks and refinement | US-136; US-137 (Could Have, last); US-138 (refinement of US-119 after review) |
 
 Skills come first because the workshop takes its key points from the intent skill (D32). US-135 has no dependencies and can run in parallel with R3-1.
 
@@ -459,17 +461,17 @@ Skills come first because the workshop takes its key points from the intent skil
 
 | Size | Count |
 |---|---|
-| XS | 0 |
+| XS | 1 |
 | S | 46 |
 | M | 86 |
 | L | 5 |
 | XL | 0 |
-| **Total** | **137** |
+| **Total** | **138** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 135 |
+| done | 136 |
 | in progress | 0 |
 | ready for development | 1 |
 
@@ -528,7 +530,7 @@ All 18 Release 3 functional requirements (FR-114, FR-118 – FR-134) and both Re
 | FR-123 | US-116, US-117 |
 | FR-124 | US-116, US-117 |
 | FR-125 | US-118, US-136 |
-| FR-126 | US-119 |
+| FR-126 | US-119, US-138 |
 | FR-127 | US-120 |
 | FR-128 | US-117, US-121 |
 | FR-129 | US-122 |

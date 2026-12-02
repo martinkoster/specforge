@@ -49,13 +49,17 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<SkillDetail | undefined> => {
     try {
       setList(await session.client().query('skills.list', { projectId }));
       const artifact = selectedRef.current;
-      if (artifact) setDetail(await session.client().query('skills.get', { projectId, artifact }));
+      if (!artifact) return undefined;
+      const next = await session.client().query('skills.get', { projectId, artifact });
+      setDetail(next);
+      return next;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return undefined;
     }
   }, [session, projectId]);
 
@@ -73,7 +77,9 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
     setTab('effective');
     setDetail(undefined);
     setError(undefined);
-    await load();
+    // US-138 AC-2: a project skill opens in its editor.
+    const next = await load();
+    if (next?.artifact === artifact && next.project) setTab('project');
   };
 
   const run = async (action: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
@@ -162,7 +168,12 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
               <button
                 className="btn btn-secondary"
                 type="button"
-                onClick={() => void run(() => session.client().command('skills.customize', { projectId, artifact: selected }))}
+                onClick={() =>
+                  void run(() => session.client().command('skills.customize', { projectId, artifact: selected })).then((ok) => {
+                    // US-138 AC-1: Customize continues in the editor of the new project skill.
+                    if (ok) setTab('project');
+                  })
+                }
               >
                 Customize
               </button>
@@ -182,6 +193,9 @@ export function SkillsSettings({ session, projectId }: SkillsSettingsProps) {
               </button>
             ))}
           </div>
+          {tab === 'effective' && !detail.project && (
+            <p className="field-hint">Base skills are read-only. Choose Customize to edit this skill for the project.</p>
+          )}
           {tab === 'effective' && <pre className="skill-text">{detail.effective}</pre>}
           {tab === 'diff' && <DiffView before={detail.base} after={detail.effective} mode="side-by-side" label="Diff to base" />}
           {tab === 'project' && detail.project && (

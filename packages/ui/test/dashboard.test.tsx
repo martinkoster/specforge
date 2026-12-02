@@ -45,15 +45,17 @@ const phases = {
   maintenance: false,
 };
 
+const handlers = () => ({
+  onNextStep: vi.fn(),
+  onOpenArtifact: vi.fn(),
+  onOpenEpic: vi.fn(),
+  onOpenKanban: vi.fn(),
+  onOpenPending: vi.fn(),
+  onOpenPhase: vi.fn(),
+});
+
 async function renderDashboard(data = dashboard) {
-  const props = {
-    onNextStep: vi.fn(),
-    onOpenArtifact: vi.fn(),
-    onOpenEpic: vi.fn(),
-    onOpenKanban: vi.fn(),
-    onOpenPending: vi.fn(),
-    onOpenPhase: vi.fn(),
-  };
+  const props = handlers();
   const session = await fakeCore({ 'dashboard.get': async () => data });
   render(<DashboardArea session={session} projectId="p1" nextStep={nextStep} phases={phases} {...props} />);
   await screen.findByRole('heading', { name: 'Dashboard' });
@@ -78,6 +80,25 @@ describe('US-061 AC-1: overview', () => {
     await userEvent.click(screen.getByRole('button', { name: '4 pending decisions' }));
     expect(props.onOpenPending).toHaveBeenCalled();
     expect(screen.getByRole('region', { name: 'Recent activity' })).toHaveTextContent('US-003: implementation completed');
+  });
+});
+
+describe('US-139 AC-3: the chat is no longer on the dashboard', () => {
+  it('has no chat panel, thread list or message input', async () => {
+    await renderDashboard();
+    expect(screen.queryByRole('navigation', { name: 'Chat threads' })).not.toBeInTheDocument();
+    expect(document.querySelector('.chat-panel')).toBeNull();
+  });
+});
+
+describe('US-140: chat card on the dashboard', () => {
+  it('shows the card when the chat can be opened and passes the target on', async () => {
+    const onOpenChat = vi.fn();
+    const session = await fakeCore({ 'dashboard.get': async () => dashboard, 'chat.threads': async () => [] });
+    render(<DashboardArea session={session} projectId="p1" nextStep={nextStep} phases={phases} {...handlers()} onOpenChat={onOpenChat} />);
+    const card = await screen.findByRole('region', { name: 'Project chat' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Open chat' }));
+    expect(onOpenChat).toHaveBeenCalledWith({ threadId: null });
   });
 });
 

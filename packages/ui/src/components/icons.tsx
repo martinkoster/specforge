@@ -12,6 +12,7 @@ import {
   Info,
   LayoutDashboard,
   Lightbulb,
+  MessagesSquare,
   Play,
   Settings,
   SquareKanban,
@@ -28,6 +29,7 @@ export const AREA_ICONS = {
   specifications: FileText,
   kanban: SquareKanban,
   executions: Play,
+  chat: MessagesSquare,
   settings: Settings,
 } satisfies Record<string, LucideIcon>;
 

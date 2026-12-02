@@ -15,8 +15,8 @@ import type { CoreSession } from '../core/core-session.js';
 import { COLUMN_LABELS } from '../board/types.js';
 import { PhaseStepper, type GuidedPhase, type PhaseStatus } from '../shell/PhaseStepper.js';
 import { useSpecLayout } from '../specs/spec-layout-context.js';
-import { ChatPanel } from './ChatPanel.js';
 import { SetupChecklist, type SetupTarget } from './SetupChecklist.js';
+import { ChatCard, type ChatTarget } from './ChatCard.js';
 
 type Dashboard = QueryOutput<'dashboard.get'>;
 type NextStep = NonNullable<QueryOutput<'shell.state'>['nextStep']>;
@@ -52,11 +52,10 @@ export interface DashboardAreaProps {
   onAddFeature?(resumeId: string | null): void;
   /** *Capture idea* from the Add feature menu (US-095 AC-1). */
   onCaptureIdea?(): void;
+  /** US-140: the chat card opens the Chat area (latest thread or a new question). */
+  onOpenChat?(target: ChatTarget): void;
   /** *Create baseline* from the spec history (US-096 AC-1/AC-3). */
   onCreateBaseline?(): void;
-  /** US-100: a feature or an idea from a chat conversation. */
-  onCreateFeatureFromChat?(text: string): void;
-  onSaveChatAsIdea?(text: string): void;
   /** *Turn into feature* from the idea inbox (US-095 AC-3). */
   onTurnIdeaIntoFeature?(idea: QueryOutput<'ideas.list'>['ideas'][number]): void;
   /** *Edit specs directly* (Specifications area). */
@@ -158,10 +157,9 @@ export function DashboardArea({
   onCaptureIdea,
   onTurnIdeaIntoFeature,
   onCreateBaseline,
-  onCreateFeatureFromChat,
-  onSaveChatAsIdea,
   onResumeWorkshop,
   onSetupItem,
+  onOpenChat,
 }: DashboardAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<Dashboard | null>(null);
@@ -281,13 +279,6 @@ export function DashboardArea({
           </button>
         </section>
       )}
-      <ChatPanel
-        session={session}
-        projectId={projectId}
-        aiDisabledReason={aiDisabledReason}
-        {...(onCreateFeatureFromChat && intentApproved ? { onCreateFeature: onCreateFeatureFromChat } : {})}
-        {...(onSaveChatAsIdea && intentApproved ? { onSaveAsIdea: onSaveChatAsIdea } : {})}
-      />
       {nextStep && (
         <section aria-label="Next step" className="callout callout-info next-step">
           <Icon icon={ArrowRightCircle} className="callout-icon" />
@@ -362,6 +353,7 @@ export function DashboardArea({
                 {plural(data.pendingDecisions, 'pending decision')}
               </button>
             </section>
+            {onOpenChat && <ChatCard session={session} projectId={projectId} aiDisabledReason={aiDisabledReason} onOpenChat={onOpenChat} />}
             <UsageWidget session={session} projectId={projectId} refreshKey={data} />
             <section aria-label="Recent activity" className="dashboard-widget">
               <header className="widget-header">

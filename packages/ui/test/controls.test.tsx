@@ -138,6 +138,7 @@ describe('US-070 AC-3: callouts, pills and tags', () => {
 describe('US-070 AC-4: icons', () => {
   it('defines the concept icon mapping in one module; decorative icons are hidden from assistive technology', () => {
     expect(Object.keys(AREA_ICONS).sort()).toEqual([
+      'chat',
       'dashboard',
       'executions',
       'intent',

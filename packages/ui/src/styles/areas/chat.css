@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+@layer areas {
+  /* Chat area (US-139, UF-13): thread list on the left, the conversation at full width; messages as cards. */
+  .chat-layout {
+    display: grid;
+    grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .chat-threads {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .chat-threads ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chat-threads li {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .chat-thread {
+    justify-content: flex-start;
+    width: 100%;
+    text-align: left;
+  }
+
+  .chat-thread[aria-current='true'] {
+    background: var(--surface-selected);
+    color: var(--accent-text);
+  }
+
+  .chat-thread-view,
+  .chat-empty {
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .chat-empty {
+    margin: 0;
+  }
+
+  .chat-input {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-end;
+  }
+
+  .chat-input .textarea {
+    flex: 1;
+  }
+
+  .chat-thread-view ul[role='log'] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: var(--space-3) 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chat-message {
+    max-width: 48rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-subtle);
+  }
+
+  .chat-user {
+    align-self: flex-end;
+    border-color: var(--accent-subtle);
+    background: var(--accent-subtle);
+  }
+
+  .chat-error {
+    border-color: var(--danger);
+  }
+
+  .chat-author {
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .chat-message p {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  .recommendation {
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-left: 3px solid var(--info);
+    border-radius: var(--radius-sm);
+    background: var(--info-subtle);
+  }
+}

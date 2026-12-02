@@ -51,7 +51,7 @@ function renderShell(overrides: Partial<ShellState> = {}, active: Parameters<typ
 }
 
 describe('US-022 AC-1: primary navigation', () => {
-  it('shows the seven areas in order and marks the active one', () => {
+  it('shows the eight areas in order and marks the active one', () => {
     renderShell({}, 'intent');
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     const items = within(nav).getAllByRole('button');
@@ -63,6 +63,7 @@ describe('US-022 AC-1: primary navigation', () => {
       'Specifications',
       'Kanban',
       'Executions',
+      'Chat',
       'Settings',
     ]);
     expect(within(nav).getByRole('button', { name: 'Intent' })).toHaveAttribute('aria-current', 'page');
@@ -140,19 +141,32 @@ describe('US-022 AC-3: keyboard access', () => {
     expect(onNavigate).toHaveBeenCalledWith('projects');
   });
 
-  it('navigates with Ctrl+1…7 shortcuts and ignores the shortcut of a disabled area', async () => {
+  it('navigates with Ctrl+1…8 shortcuts and ignores the shortcut of a disabled area', async () => {
     const { onNavigate } = renderShell({ storyCount: 0 });
     const user = userEvent.setup();
 
     await user.keyboard('{Control>}3{/Control}');
     await user.keyboard('{Control>}5{/Control}');
     await user.keyboard('{Control>}7{/Control}');
+    await user.keyboard('{Control>}8{/Control}');
 
-    expect(onNavigate.mock.calls).toEqual([['intent'], ['settings']]);
+    expect(onNavigate.mock.calls).toEqual([['intent'], ['chat'], ['settings']]);
   });
 
   it('labels shortcuts for assistive technology', () => {
     renderShell();
-    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-keyshortcuts', 'Control+7');
+    expect(screen.getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-keyshortcuts', 'Control+7');
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-keyshortcuts', 'Control+8');
+  });
+
+  it('US-139 AC-1: Chat sits between Executions and Settings', async () => {
+    const { onNavigate } = renderShell();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    const labels = within(nav)
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(labels.slice(labels.indexOf('Executions'), labels.indexOf('Executions') + 3)).toEqual(['Executions', 'Chat', 'Settings']);
+    await userEvent.click(within(nav).getByRole('button', { name: 'Chat' }));
+    expect(onNavigate).toHaveBeenLastCalledWith('chat');
   });
 });

@@ -14,6 +14,7 @@ import { type ImpactFlags, PendingDecisionsPanel, type PendingGroups } from './p
 import { Toasts, type Toast } from './pending/Toasts.js';
 import { CloseGuard, type CloseBridge } from './shell/CloseGuard.js';
 import { DashboardArea } from './dashboard/DashboardArea.js';
+import { ChatArea, type ChatSelection } from './chat/ChatArea.js';
 import { IntentArea } from './intent/IntentArea.js';
 import { CommitSpecDialog } from './shell/CommitSpecDialog.js';
 import { PhaseStepper, type PhaseStatus } from './shell/PhaseStepper.js';
@@ -138,6 +139,10 @@ export function App({
   /** US-061: navigation targets from the dashboard. */
   const [openArtifact, setOpenArtifact] = useState<string | null>(null);
   const [boardEpic, setBoardEpic] = useState<string | null>(null);
+  // US-139 AC-4: the chat's thread and unsent message survive switching areas (per project, this session).
+  const [chat, setChat] = useState<{ projectId: string; selection: ChatSelection } | null>(null);
+  // US-140 AC-2: *New question* on the dashboard starts a new thread in the Chat area.
+  const [chatStartNew, setChatStartNew] = useState(false);
   /** US-112: the decision review opened from the next step. */
   const [decisionReview, setDecisionReview] = useState(false);
   /** Epic review opened from the pending decisions (US-104). */
@@ -591,8 +596,6 @@ export function App({
         intentApproved={intentApproved}
         onAddFeature={(resumeId) => setWizard({ resumeId })}
         onCaptureIdea={() => setCapture({ source: 'menu' })}
-        onCreateFeatureFromChat={(text) => setWizard({ resumeId: null, text })}
-        onSaveChatAsIdea={(text) => setCapture({ source: 'chat', text })}
         onCreateBaseline={() => setBaselineOpen(true)}
         onTurnIdeaIntoFeature={(idea) => setWizard({ resumeId: null, idea: { id: idea.id, text: idea.text, note: idea.note } })}
         onOpenFeature={setFeatureView}
@@ -601,6 +604,15 @@ export function App({
           navigate('intent');
         }}
         onSetupItem={openSetupItem}
+        onOpenChat={(target) => {
+          const projectId = state.currentProjectId!;
+          if (target === 'new') setChatStartNew(true);
+          else if (target.threadId) {
+            const draft = chat?.projectId === projectId && chat.selection.threadId === target.threadId ? chat.selection.draft : '';
+            setChat({ projectId, selection: { threadId: target.threadId, draft } });
+          }
+          navigate('chat');
+        }}
         onEditSpecs={() => {
           setSpecPhase(null);
           setActive('specifications');
@@ -664,6 +676,26 @@ export function App({
         refreshKey={state}
         onChanged={() => void refresh().catch(() => undefined)}
         onOpenArtifact={openArtifactPath}
+      />
+    );
+  } else if (active === 'chat' && state.currentProjectId !== null) {
+    const projectId = state.currentProjectId;
+    content = (
+      <ChatArea
+        key={projectId}
+        session={session}
+        projectId={projectId}
+        aiDisabledReason={aiDisabledReason}
+        selection={chat?.projectId === projectId ? chat.selection : { threadId: null, draft: '' }}
+        onSelectionChange={(selection) => setChat({ projectId, selection })}
+        startNewThread={chatStartNew}
+        onStarted={() => setChatStartNew(false)}
+        {...(intentApproved
+          ? {
+              onCreateFeature: (text: string) => setWizard({ resumeId: null, text }),
+              onSaveAsIdea: (text: string) => setCapture({ source: 'chat', text }),
+            }
+          : {})}
       />
     );
   } else if (active === 'executions' && state.currentProjectId !== null) {

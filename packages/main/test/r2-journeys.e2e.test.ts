@@ -8,7 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { allowPending, closePendingPanel, dismissToasts, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import {
+  allowPending,
+  closePendingPanel,
+  contrastViolations,
+  dismissToasts,
+  launch,
+  stubFolderPicker,
+  tempProfile,
+} from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterEach(async () => {
@@ -127,11 +135,21 @@ describe('US-114: Release 2 journeys end to end', () => {
   it('AC-3: the chat edits a file after a permission prompt, the thread shows the diff and Revert restores it', async () => {
     const ws = project('e2e-chat');
     const page = await open(ws);
-    await page.getByText('Project chat').click();
-    await page.getByRole('button', { name: 'New thread' }).click();
-    const chat = page.locator('details.chat-panel');
-    await chat.getByRole('textbox', { name: 'Message' }).fill('Please fix the typo in the README.');
-    await chat.getByRole('button', { name: 'Send' }).click();
+    // US-139 AC-1/AC-6: the chat is its own area, reached and used with the keyboard (Ctrl+7, Enter, Tab).
+    await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+    await page.keyboard.press('Control+7');
+    const chat = page.locator('.chat-area');
+    await chat.getByRole('heading', { name: 'Chat' }).waitFor();
+    await chat.getByRole('button', { name: 'New thread' }).focus();
+    await page.keyboard.press('Enter');
+    await chat.getByRole('textbox', { name: 'Message' }).focus();
+    await page.keyboard.type('Please fix the typo in the README.');
+    const send = chat.getByRole('button', { name: 'Send' });
+    await expect.poll(() => send.isEnabled()).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => send.evaluate((b) => b === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    await chat.getByText('Please fix the typo in the README.').first().waitFor();
     await allowPending(page);
     await expect.poll(() => readFileSync(join(ws, 'README.md'), 'utf8'), { timeout: 60_000 }).toBe('Fix the typo.\n');
 
@@ -144,6 +162,27 @@ describe('US-114: Release 2 journeys end to end', () => {
     const confirm = page.getByRole('button', { name: 'Revert anyway' });
     if (await confirm.isVisible().catch(() => false)) await confirm.click();
     await expect.poll(() => readFileSync(join(ws, 'README.md'), 'utf8'), { timeout: 30_000 }).toBe('Fix teh typo.\n');
+
+    // US-139 AC-6: the chat area passes the colour-contrast check in both themes.
+    const violations: string[] = [];
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(300);
+      violations.push(...(await contrastViolations(page)).map((v) => `${colorScheme}: ${v}`));
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    expect(violations).toEqual([]);
+
+    // US-140: the dashboard card shows the thread; Open chat selects it, New question starts a new thread.
+    await page.keyboard.press('Control+1');
+    const card = page.getByRole('region', { name: 'Project chat' });
+    await card.getByText('New thread').waitFor();
+    await card.getByRole('button', { name: 'Open chat' }).click();
+    await expect.poll(() => chat.getByRole('button', { name: 'New thread' }).nth(1).getAttribute('aria-current')).toBe('true');
+    await page.keyboard.press('Control+1');
+    await card.getByRole('button', { name: 'New question' }).click();
+    await expect.poll(() => chat.locator('.chat-threads li').count()).toBe(2);
+    await expect.poll(() => chat.getByRole('textbox', { name: 'Message' }).evaluate((t) => t === document.activeElement)).toBe(true);
   }, 300_000);
 
   it('AC-4 (NFR-032): an idea is captured in two interactions from any screen; the trace impact shows in < 2 s', async () => {

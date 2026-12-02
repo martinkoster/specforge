@@ -14,7 +14,7 @@ import { type ImpactFlags, PendingDecisionsPanel, type PendingGroups } from './p
 import { Toasts, type Toast } from './pending/Toasts.js';
 import { CloseGuard, type CloseBridge } from './shell/CloseGuard.js';
 import { DashboardArea } from './dashboard/DashboardArea.js';
-import { dismissSplash, markFirstScreen } from './splash.js';
+import { markFirstScreen } from './splash.js';
 import { ChatArea, type ChatSelection } from './chat/ChatArea.js';
 import { IntentArea } from './intent/IntentArea.js';
 import { CommitSpecDialog } from './shell/CommitSpecDialog.js';
@@ -491,7 +491,7 @@ export function App({
   // (the dashboard marks itself once its data is shown; other areas and the gallery count at once).
   useEffect(() => {
     if (gallery) return markFirstScreen();
-    if (status === 'failed') return dismissSplash();
+    // US-144 AC-3: a failed start keeps the splash, which shows the error with *Retry*.
     if (status !== 'connected' || !setupChecked) return;
     if (showSetup) return markFirstScreen();
     if (!stateLoaded) return;

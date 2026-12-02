@@ -41,6 +41,13 @@ export class CoreSupervisor<Port = unknown> {
     this.launch();
   }
 
+  /** US-144 AC-3 (*Retry* on the splash): after a failed start, launch the core again with a fresh restart budget. */
+  retry(): void {
+    if (this.current || this.stopping) return;
+    this.restarts = 0;
+    this.launch();
+  }
+
   stop(): void {
     this.stopping = true;
     clearTimeout(this.readyTimer);

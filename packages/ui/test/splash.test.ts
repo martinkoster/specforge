@@ -4,7 +4,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIRST_SCREEN_MARK, SPLASH_REMOVED_MARK, SPLASH_SHOWN_MARK, dismissSplash, markFirstScreen, noteSplash } from '../src/splash.js';
+import {
+  FIRST_SCREEN_MARK,
+  SPLASH_REMOVED_MARK,
+  SPLASH_SHOWN_MARK,
+  applyStartup,
+  dismissSplash,
+  markFirstScreen,
+  noteSplash,
+} from '../src/splash.js';
 
 const UI = join(__dirname, '..');
 const html = readFileSync(join(UI, 'index.html'), 'utf8');
@@ -120,5 +128,76 @@ describe('US-143 AC-6: CSS and SVG only, within budget', () => {
     expect(splashMarkup).not.toMatch(/\sstyle=/i);
     expect(css).not.toMatch(/url\(/);
     expect(Buffer.byteLength(splashMarkup) + Buffer.byteLength(css)).toBeLessThanOrEqual(20 * 1024);
+  });
+});
+
+describe('US-144 AC-1: start steps on the splash', () => {
+  const steps = (core: string, environment: string, project: string) => [
+    { step: 'core' as const, state: core as 'done' },
+    { step: 'environment' as const, state: environment as 'done' },
+    { step: 'project' as const, state: project as 'done' },
+  ];
+
+  it('shows each step as pending / running / done with one progress segment per step', () => {
+    mountSplash();
+    applyStartup({ steps: steps('done', 'running', 'pending'), project: 'Task Manager', error: null });
+    const list = document.querySelector('.splash-steps')!;
+    const item = (step: string) => list.querySelector<HTMLElement>(`[data-step="${step}"]`)!;
+    expect(item('core').textContent).toContain('Starting SpecForge');
+    expect(item('core').dataset.state).toBe('done');
+    expect(item('environment').textContent).toContain('Checking environment');
+    expect(item('environment').dataset.state).toBe('running');
+    expect(item('project').textContent).toContain('Opening “Task Manager”');
+    expect(item('project').hidden).toBe(false);
+    const segments = [...document.querySelectorAll<HTMLElement>('.splash-progress [data-step]')].filter((s) => !s.hidden);
+    expect(segments.map((s) => s.dataset.state)).toEqual(['done', 'running', 'pending']);
+  });
+
+  it('omits the project step without a last-opened project', () => {
+    mountSplash();
+    applyStartup({ steps: steps('done', 'done', 'skipped'), project: null, error: null });
+    expect(document.querySelector<HTMLElement>('.splash-steps [data-step="project"]')!.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('.splash-progress [data-step="project"]')!.hidden).toBe(true);
+  });
+
+  it('project names are text, never markup', () => {
+    mountSplash();
+    applyStartup({ steps: steps('done', 'done', 'running'), project: '<img src=x onerror=alert(1)>', error: null });
+    expect(document.querySelector('.splash-steps img')).toBeNull();
+  });
+});
+
+describe('US-144 AC-3: a failed start on the splash', () => {
+  it('shows the error with Show details and Retry', () => {
+    mountSplash();
+    const retry = vi.fn();
+    applyStartup(
+      {
+        steps: [
+          { step: 'core', state: 'failed' },
+          { step: 'environment', state: 'pending' },
+          { step: 'project', state: 'pending' },
+        ],
+        project: null,
+        error: { message: 'SpecForge could not start its core.', details: 'Error: database is locked' },
+      },
+      { retry },
+    );
+    const error = document.querySelector<HTMLElement>('.splash-error')!;
+    expect(error.hidden).toBe(false);
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toContain('SpecForge could not start its core.');
+    const details = error.querySelector<HTMLElement>('.splash-error-details')!;
+    expect(details.hidden).toBe(true);
+    const show = [...error.querySelectorAll('button')].find((b) => b.textContent === 'Show details')!;
+    show.click();
+    expect(details.hidden).toBe(false);
+    expect(details.textContent).toBe('Error: database is locked');
+    expect(show.textContent).toBe('Hide details');
+    [...error.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!.click();
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    applyStartup({ steps: [{ step: 'core', state: 'running' }], project: null, error: null }, { retry });
+    expect(error.hidden).toBe(true);
   });
 });

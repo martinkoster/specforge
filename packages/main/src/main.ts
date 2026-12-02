@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Electron main process entry: window, IPC broker, core supervision (ADR-002). Verified end-to-end in test/shell.e2e.test.ts.
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -27,6 +28,7 @@ import { handleSecretRequest } from './secret-bridge.js';
 import { SecretVault } from './secret-vault.js';
 import { contentSecurityPolicy, createStyleNonce, installNavigationGuards, secureWebPreferences } from './security.js';
 import { applyThemeRequest, readThemePreference, themeBackground } from './ui-preferences.js';
+import { StartupTracker, TaskbarProgress, parseStartupMessage } from './startup-steps.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEST_MODE = process.env.SPECFORGE_TEST === '1';
@@ -61,7 +63,23 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-function startCore(link: RendererLink<MessagePortMain>, vault: SecretVault): CoreSupervisor<MessagePortMain> {
+/** The last crash recorded in the core log, message first (US-144 *Show details*). */
+function coreLogTail(lines = 20): string {
+  try {
+    const log = readFileSync(join(app.getPath('userData'), 'logs', 'core.log'), 'utf8').trimEnd();
+    const last = log.lastIndexOf(' core crashed: ');
+    const entry = last < 0 ? log : log.slice(log.lastIndexOf('\n', last) + 1);
+    return entry.split('\n').slice(0, lines).join('\n');
+  } catch {
+    return 'No core log was written.';
+  }
+}
+
+function startCore(
+  link: RendererLink<MessagePortMain>,
+  vault: SecretVault,
+  startup: { tracker: StartupTracker; progress: TaskbarProgress },
+): CoreSupervisor<MessagePortMain> {
   const supervisor = new CoreSupervisor<MessagePortMain>({
     fork: () => {
       const child = utilityProcess.fork(paths.core, [], {
@@ -74,6 +92,9 @@ function startCore(link: RendererLink<MessagePortMain>, vault: SecretVault): Cor
         if (response) child.postMessage(response);
         // US-057: files the core resolved for "Open in editor".
         void handleOpenPath(message, (path) => shell.openPath(path)).catch(() => undefined);
+        // US-144: start steps for the splash screen.
+        const step = parseStartupMessage(message);
+        if (step) startup.tracker.report(step);
       });
       return {
         postMessage: (message, transfer) => child.postMessage(message, transfer as MessagePortMain[]),
@@ -87,7 +108,14 @@ function startCore(link: RendererLink<MessagePortMain>, vault: SecretVault): Cor
       return { forCore: port1, forRenderer: port2 };
     },
     connectRenderer: (port) => link.port(port),
-    onStatus: (status) => link.status(status),
+    onStatus: (status) => {
+      link.status(status);
+      // US-144 AC-3: a failed start shows the error on the splash with the end of the core log as details.
+      if (status === 'failed') {
+        startup.tracker.fail('SpecForge could not start its core.', coreLogTail());
+        startup.progress.failed();
+      }
+    },
   });
   supervisor.start();
   return supervisor;
@@ -167,10 +195,25 @@ void app.whenReady().then(() => {
     },
   });
   window.webContents.once('did-finish-load', () => link.loaded());
+  // US-144: start steps on the splash and taskbar/dock progress until the first screen is interactive.
+  const tracker = new StartupTracker((state) => {
+    if (!window.isDestroyed()) window.webContents.send('core-startup', state);
+  });
+  const progress = new TaskbarProgress(window);
+  progress.start();
+  window.webContents.once('did-finish-load', () => tracker.loaded());
   const supervisor = startCore(
     link,
     new SecretVault({ file: join(app.getPath('userData'), 'secrets.json'), safeStorage, platform: process.platform }),
+    { tracker, progress },
   );
+  ipcMain.on('specforge:first-screen', (event) => fromApp(event) && progress.done());
+  ipcMain.on('specforge:retry-core', (event) => {
+    if (!fromApp(event)) return;
+    tracker.reset();
+    progress.start();
+    supervisor.retry();
+  });
   window.on('closed', () => supervisor.stop());
 });
 

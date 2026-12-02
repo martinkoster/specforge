@@ -142,23 +142,133 @@
   font-size: var(--text-sm);
 }
 
+/* US-144: start steps with their state and a progress line of one segment per step. */
+.splash-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 16rem;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.splash-steps li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.splash-steps li[hidden] {
+  display: none;
+}
+
+.splash-steps li::before {
+  display: inline-block;
+  width: 1rem;
+  color: var(--text-subtle);
+  text-align: center;
+  content: '◌';
+}
+
+.splash-steps li[data-state='running'] {
+  color: var(--text);
+}
+
+.splash-steps li[data-state='running']::before {
+  color: var(--accent-text);
+  content: '◐';
+  animation: splash-spin 1s linear infinite;
+}
+
+.splash-steps li[data-state='done']::before {
+  color: var(--success);
+  content: '✔';
+}
+
+.splash-steps li[data-state='failed'] {
+  color: var(--danger);
+}
+
+.splash-steps li[data-state='failed']::before {
+  color: var(--danger);
+  content: '✖';
+}
+
 .splash-progress {
-  position: relative;
+  display: flex;
+  gap: var(--space-1);
   width: 16rem;
   height: 3px;
-  overflow: hidden;
+}
+
+.splash-progress span {
+  flex: 1;
   border-radius: var(--radius-full);
   background: var(--border);
 }
 
-.splash-progress::after {
-  position: absolute;
-  inset: 0;
-  width: 35%;
-  border-radius: var(--radius-full);
+.splash-progress span[hidden] {
+  display: none;
+}
+
+.splash-progress span[data-state='done'] {
   background: var(--accent);
-  content: '';
-  animation: splash-indeterminate 1.4s var(--ease-standard) infinite;
+}
+
+.splash-progress span[data-state='running'] {
+  background: var(--accent);
+  animation: splash-pulse 1.2s var(--ease-standard) infinite;
+}
+
+.splash-progress span[data-state='failed'] {
+  background: var(--danger);
+}
+
+/* AC-3: a failed start. */
+.splash-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 32rem;
+  margin-top: var(--space-3);
+  color: var(--text);
+  text-align: center;
+}
+
+.splash-error[hidden],
+.splash-error-details[hidden] {
+  display: none;
+}
+
+.splash-error-text {
+  margin: 0;
+}
+
+.splash-error-details {
+  max-width: 32rem;
+  max-height: 10rem;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.splash-error-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 
 @keyframes splash-draw {
@@ -225,13 +335,15 @@
   }
 }
 
-@keyframes splash-indeterminate {
-  from {
-    transform: translateX(-100%);
+@keyframes splash-pulse {
+  50% {
+    opacity: 0.4;
   }
+}
 
+@keyframes splash-spin {
   to {
-    transform: translateX(300%);
+    transform: rotate(360deg);
   }
 }
 
@@ -243,7 +355,8 @@
   .splash-hammer,
   .splash-spark,
   .splash-name,
-  .splash-progress::after {
+  .splash-steps li::before,
+  .splash-progress span {
     transition: none;
     animation: none;
   }
@@ -259,10 +372,5 @@
   .splash-name {
     background: none;
     color: var(--text);
-  }
-
-  .splash-progress::after {
-    width: 100%;
-    opacity: 0.4;
   }
 }

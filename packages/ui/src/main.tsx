@@ -7,10 +7,12 @@ import { App } from './App.js';
 import { CoreSession, type CoreStatus } from './core/core-session.js';
 import type { Theme, ThemeBridge } from './settings/AppearanceSettings.js';
 import './styles/index.css';
-import { noteSplash } from './splash.js';
+import { applyStartup, noteSplash, type StartupView } from './splash.js';
 
 // US-143 AC-1: the static splash is in the page when the bundle starts (it was rendered with the first frame).
 noteSplash();
+// US-144: start steps and a failed start on the splash; *Retry* restarts the core.
+window.specforgeShell?.onStartup?.((state) => applyStartup(state as StartupView, { retry: () => window.specforgeShell?.retryCore?.() }));
 
 declare global {
   interface Window {
@@ -26,6 +28,9 @@ declare global {
       cancelClose?(): void;
       getTheme?(): Promise<string>;
       setTheme?(theme: string): Promise<string | null>;
+      onStartup?(listener: (state: unknown) => void): void;
+      firstScreen?(): void;
+      retryCore?(): void;
     };
   }
 }

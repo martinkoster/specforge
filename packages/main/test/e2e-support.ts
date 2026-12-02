@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
 
 export const ROOT = join(__dirname, '..', '..', '..');
-const ELECTRON = createRequire(import.meta.url)('electron') as unknown as string;
+export const ELECTRON = createRequire(import.meta.url)('electron') as unknown as string;
 const AXE = (createRequire(import.meta.url)('axe-core') as { source: string }).source;
 
 /** A fresh, isolated SpecForge profile (database, secrets) per test file. */

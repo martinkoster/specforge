@@ -35,7 +35,27 @@
       </svg>
       <p class="splash-name">SpecForge</p>
       <p class="splash-version">Version %SPECFORGE_VERSION%</p>
-      <div class="splash-progress" aria-hidden="true"></div>
+      <!-- US-144: start steps (texts here; states and the project name come from main). -->
+      <ol class="splash-steps" aria-label="Start steps">
+        <li data-step="core" data-state="running"><span>Starting SpecForge</span></li>
+        <li data-step="environment" data-state="pending"><span>Checking environment</span></li>
+        <li data-step="project" data-state="pending" hidden>
+          <span>Opening “<span class="splash-project"></span>”</span>
+        </li>
+      </ol>
+      <div class="splash-progress" aria-hidden="true">
+        <span data-step="core" data-state="running"></span>
+        <span data-step="environment" data-state="pending"></span>
+        <span data-step="project" data-state="pending" hidden></span>
+      </div>
+      <div class="splash-error" role="alert" hidden>
+        <p class="splash-error-text"></p>
+        <pre class="splash-error-details" hidden></pre>
+        <div class="splash-error-actions">
+          <button type="button" class="btn btn-secondary" data-action="details">Show details</button>
+          <button type="button" class="btn btn-primary" data-action="retry">Retry</button>
+        </div>
+      </div>
     </div>
     <div id="root"></div>
     <script type="module" src="./src/main.tsx"></script>

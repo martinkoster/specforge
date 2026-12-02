@@ -44,8 +44,63 @@ export function dismissSplash(doc: Document = document): void {
   setTimeout(remove, FADE_MS + 30);
 }
 
-/** The first screen is interactive: mark it once and dismiss the splash. */
+/** The first screen is interactive: mark it once, end the taskbar progress (US-144) and dismiss the splash. */
 export function markFirstScreen(doc: Document = document): void {
-  if (performance.getEntriesByName(FIRST_SCREEN_MARK).length === 0) performance.mark(FIRST_SCREEN_MARK);
+  if (performance.getEntriesByName(FIRST_SCREEN_MARK).length === 0) {
+    performance.mark(FIRST_SCREEN_MARK);
+    window.specforgeShell?.firstScreen?.();
+  }
   dismissSplash(doc);
 }
+
+export type StartupStepState = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+
+/** US-144: the start steps as main reports them (texts are in the page; only the project name is data). */
+export interface StartupView {
+  steps: { step: 'core' | 'environment' | 'project'; state: StartupStepState }[];
+  project: string | null;
+  error: { message: string; details: string } | null;
+}
+
+/** Shows the start steps, the project name and a failed start on the splash (no-op without a splash). */
+export function applyStartup(view: StartupView, bridge: { retry(): void } = { retry: () => undefined }, doc: Document = document): void {
+  const splash = doc.getElementById('splash');
+  if (!splash) return;
+  for (const { step, state } of view.steps) {
+    const hidden = step === 'project' && (state === 'skipped' || view.project === null);
+    for (const el of splash.querySelectorAll<HTMLElement>(`[data-step="${step}"]`)) {
+      el.dataset.state = state;
+      el.hidden = hidden;
+    }
+  }
+  const name = splash.querySelector('.splash-project');
+  if (name) name.textContent = view.project ?? '';
+
+  const error = splash.querySelector<HTMLElement>('.splash-error');
+  if (!error) return;
+  error.hidden = view.error === null;
+  const text = error.querySelector('.splash-error-text');
+  const details = error.querySelector<HTMLElement>('.splash-error-details');
+  if (text) text.textContent = view.error?.message ?? '';
+  if (details) {
+    details.textContent = view.error?.details ?? '';
+    if (!view.error) {
+      details.hidden = true;
+      const toggle = error.querySelector('[data-action="details"]');
+      if (toggle) toggle.textContent = 'Show details';
+    }
+  }
+  // The buttons are wired once; *Retry* always uses the latest bridge.
+  retryBridge = bridge;
+  if (error.dataset.wired) return;
+  error.dataset.wired = 'true';
+  const toggle = error.querySelector('[data-action="details"]');
+  toggle?.addEventListener('click', () => {
+    if (!details) return;
+    details.hidden = !details.hidden;
+    toggle.textContent = details.hidden ? 'Show details' : 'Hide details';
+  });
+  error.querySelector('[data-action="retry"]')?.addEventListener('click', () => retryBridge.retry());
+}
+
+let retryBridge: { retry(): void } = { retry: () => undefined };

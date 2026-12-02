@@ -38,6 +38,10 @@ const crashed = (error: unknown): never => {
 process.on('uncaughtException', crashed);
 process.on('unhandledRejection', crashed);
 
+// US-144 (tests only): simulate a core that cannot start, to check the failed start on the splash.
+if (process.env.SPECFORGE_TEST === '1' && process.env.SPECFORGE_TEST_CORE_START_FAILS === '1')
+  crashed(new Error('Test: the core fails to start.'));
+
 const parentPort = (process as unknown as { parentPort: ParentPort }).parentPort;
 const secrets = new BridgeSecretStore({
   post: (message) => parentPort.postMessage(message),
@@ -56,6 +60,8 @@ const core = createCore({
   ...(process.env.SPECFORGE_TEST === '1' && process.env.SPECFORGE_MOCK_AGENT === '1' ? { agentAdapter: createTestAgent() } : {}),
   // US-057: main opens validated files with the OS default application.
   openPath: async (path) => parentPort.postMessage({ type: 'open-path', path }),
+  // US-144: start steps for the splash screen.
+  onStartup: (report) => parentPort.postMessage({ type: 'startup', ...report }),
 });
 
 // Main hands the renderer its port only after "ready" (US-005).

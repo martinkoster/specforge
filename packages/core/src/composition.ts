@@ -149,6 +149,16 @@ export interface CoreOptions {
   claudeCode?: boolean;
   /** Opens a (validated, absolute) file with the OS default application (main process, US-057). */
   openPath?(path: string): Promise<void>;
+  /** US-144: start steps for the splash screen (posted to main by the core process). */
+  onStartup?(report: StartupReport): void;
+}
+
+/** A start step of the core (US-144, FR-136): the page shows them on the splash screen. */
+export interface StartupReport {
+  step: 'core' | 'environment' | 'project';
+  state: 'running' | 'done' | 'failed' | 'skipped';
+  /** The name of the project being reopened. */
+  project?: string;
 }
 
 /** Common test/build/Git read commands offered as global rules during setup (no project is open yet). */
@@ -195,7 +205,15 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
 const RUNTIME_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', mock: 'the test agent' };
 
 export async function createCore(options: CoreOptions): Promise<Core> {
+  const startup = (report: StartupReport) => {
+    try {
+      options.onStartup?.(report);
+    } catch {
+      // Start steps are informational only.
+    }
+  };
   const database = openDatabase({ dir: options.appDataDir });
+  startup({ step: 'core', state: 'done' });
   const projects = new ProjectRepository(database.db);
   const index = new IndexRepository(database.sqlite);
   const folders = new ProjectFolderProbe();
@@ -665,9 +683,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // of the core starts and the capabilities are checked (NFR-003); the core is ready once both are done.
   const reopening = (async () => {
     const recent = (await projects.list()).filter((p) => p.lastOpenedAt).sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
-    for (const project of recent.slice(0, 1)) {
-      if (await folders.exists(project.workspacePath)) await opened(() => service.openById(project.id)).catch(() => undefined);
-    }
+    const project = recent[0];
+    // US-144: the splash names the project it is opening; a missing folder opens the start screen instead.
+    if (!project || !(await folders.exists(project.workspacePath))) return startup({ step: 'project', state: 'skipped' });
+    startup({ step: 'project', state: 'running', project: project.name });
+    await opened(() => service.openById(project.id)).catch(() => undefined);
+    startup({ step: 'project', state: 'done', project: project.name });
   })();
 
   const rules = new PermissionRuleRepository(database.sqlite);
@@ -979,7 +1000,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   setup.onCapabilities((capabilities) => {
     if (!closing) emit?.('capabilities.changed', capabilities);
   });
-  await Promise.all([setup.checkCapabilities(), reopening]);
+  startup({ step: 'environment', state: 'running' });
+  await Promise.all([setup.checkCapabilities().finally(() => startup({ step: 'environment', state: 'done' })), reopening]);
   const rechecked = async <T>(result: T): Promise<T> => {
     await setup.checkCapabilities();
     return result;

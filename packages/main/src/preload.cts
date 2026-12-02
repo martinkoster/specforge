@@ -15,6 +15,18 @@ contextBridge.exposeInMainWorld('specforgeShell', {
   onCoreStatus(listener: (status: string) => void): void {
     ipcRenderer.on('core-status', (_event, status: string) => listener(status));
   },
+  /** US-144: start steps for the splash screen. */
+  onStartup(listener: (state: unknown) => void): void {
+    ipcRenderer.on('core-startup', (_event, state: unknown) => listener(state));
+  },
+  /** US-144 AC-4: the first screen is interactive (ends the taskbar/dock progress). */
+  firstScreen(): void {
+    ipcRenderer.send('specforge:first-screen');
+  },
+  /** US-144 AC-3: *Retry* after a failed start. */
+  retryCore(): void {
+    ipcRenderer.send('specforge:retry-core');
+  },
   /** Window close requested (US-049): acknowledge, then confirm (close) or cancel. */
   onCloseRequested(listener: () => void): void {
     ipcRenderer.on('specforge:close-requested', () => listener());

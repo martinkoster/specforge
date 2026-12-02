@@ -135,4 +135,26 @@ describe('US-005 AC-2/AC-3: core supervision and MessagePort brokering', () => {
     expect(processes).toHaveLength(1);
     expect(statuses).toEqual(['connected', 'stopped']);
   });
+
+  it('US-144 AC-3: Retry after a failed start launches the core again with a fresh restart budget', async () => {
+    const { supervisor, processes, statuses } = setup(1);
+    supervisor.start();
+    processes.at(-1)!.crash();
+    await tick();
+    processes.at(-1)!.crash();
+    await tick();
+    expect(statuses.at(-1)).toBe('failed');
+    expect(processes).toHaveLength(2);
+
+    supervisor.retry();
+    expect(processes).toHaveLength(3);
+    processes.at(-1)!.crash();
+    await tick();
+    expect(processes).toHaveLength(4);
+    expect(statuses.at(-1)).toBe('reconnecting');
+    processes.at(-1)!.ready();
+    expect(statuses.at(-1)).toBe('connected');
+    supervisor.retry();
+    expect(processes).toHaveLength(4);
+  });
 });

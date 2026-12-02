@@ -295,7 +295,7 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | ID | Title | Size | Status |
 |----|-------|------|--------|
 | [US-143](US-143-splash-screen.md) | Animated splash screen from the first frame | M | done |
-| [US-144](US-144-startup-steps.md) | Start steps and taskbar progress on the splash screen | S | ready for development |
+| [US-144](US-144-startup-steps.md) | Start steps and taskbar progress on the splash screen | S | done |
 | [US-145](US-145-staged-core-start.md) | Core ready after the database; reopen and environment check in the background | M | ready for development |
 | [US-146](US-146-fast-project-reopen.md) | Faster project reopen | M | ready for development |
 | [US-147](US-147-lazy-loading.md) | Load code on demand in the core and the renderer | M | ready for development |
@@ -498,9 +498,9 @@ Skills come first because the workshop takes its key points from the intent skil
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 141 |
+| done | 142 |
 | in progress | 0 |
-| ready for development | 6 |
+| ready for development | 5 |
 
 ## Requirement coverage (Release 1)
 

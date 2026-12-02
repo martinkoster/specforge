@@ -567,20 +567,27 @@ export function App({
     content = <Skeleton label={`Opening ${state.reopening.name}`} lines={4} />;
   } else if (state.currentProjectId === null) {
     content = (
-      <StartWizard
-        recent={recent}
-        {...(pickFolder ? { onOpenExisting: openExisting, onAdoptExisting: startAdopt, onLocate: locate } : {})}
-        onCreateNew={startCreate}
-        onOpenRecent={openById}
-        onRename={async (projectId, name) => {
-          await session.client().command('projects.rename', { projectId, name });
-          await refresh();
-        }}
-        onRemove={async (projectId) => {
-          await session.client().command('projects.remove', { projectId });
-          await refresh();
-        }}
-      />
+      <>
+        {state.reopenFailed && (
+          <Callout tone="warning" role="status" className="banner-callout">
+            {state.reopenFailed.name} could not be opened: {state.reopenFailed.reason}
+          </Callout>
+        )}
+        <StartWizard
+          recent={recent}
+          {...(pickFolder ? { onOpenExisting: openExisting, onAdoptExisting: startAdopt, onLocate: locate } : {})}
+          onCreateNew={startCreate}
+          onOpenRecent={openById}
+          onRename={async (projectId, name) => {
+            await session.client().command('projects.rename', { projectId, name });
+            await refresh();
+          }}
+          onRemove={async (projectId) => {
+            await session.client().command('projects.remove', { projectId });
+            await refresh();
+          }}
+        />
+      </>
     );
   } else if (active === 'projects') {
     content = (

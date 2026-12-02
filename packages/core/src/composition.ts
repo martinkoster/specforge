@@ -686,13 +686,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const recent = (await projects.list()).filter((p) => p.lastOpenedAt).sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
   const last = recent[0] && (await folders.exists(recent[0].workspacePath)) ? recent[0] : undefined;
   let reopeningProject: { projectId: string; name: string } | null = last ? { projectId: last.id, name: last.name } : null;
+  let reopenFailed: { name: string; reason: string } | null = null;
   // US-144: the splash names the project it is opening; a missing folder opens the start screen instead.
   startup(last ? { step: 'project', state: 'running', project: last.name } : { step: 'project', state: 'skipped' });
   const reopening = (async () => {
     if (!last) return;
     try {
       await options.startupGate;
-      await opened(() => service.openById(last.id)).catch(() => undefined);
+      await opened(() => service.openById(last.id)).catch((e: unknown) => {
+        // US-145 AC-2: the start screen names why the last project could not be opened.
+        reopenFailed = { name: last.name, reason: e instanceof Error ? e.message : String(e) };
+      });
     } finally {
       reopeningProject = null;
       startup({ step: 'project', state: 'done', project: last.name });
@@ -2148,6 +2152,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         storyCount: current ? index.storyIds(current.id).length : 0,
         nextStep: current ? nextStepOf(current.id, current.vcsMode) : null,
         reopening: reopeningProject,
+        reopenFailed: current ? null : reopenFailed,
       };
     },
   };

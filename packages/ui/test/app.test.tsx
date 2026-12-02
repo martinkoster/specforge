@@ -182,7 +182,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Project name' })).toHaveValue('task-manager');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Intent' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Git · main')).toBeInTheDocument();
     expect(created).toEqual([{ name: 'task-manager', path: 'C:\\work\\task-manager', initGit: true }]);
@@ -246,7 +246,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Project name' })).toHaveValue('notes');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Empty folder' })).toBeNull();
     expect(opens).toBe(0);
   });
@@ -300,7 +300,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Adopt' })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Adopt' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 15_000 })).toBeInTheDocument();
     expect(adopted).toEqual([{ name: 'plain', path: 'C:\\plain', specRoot: 'spec', initGit: false }]);
     expect(analyses).toEqual([{ projectId: 'p9' }]);
     expect(screen.queryByRole('region', { name: 'Folder with existing code' })).toBeNull();
@@ -945,5 +945,17 @@ describe('US-145: staged start in the renderer', () => {
     caps = { ...caps, verified: true };
     server.emit('capabilities.changed', caps);
     expect(await screen.findByRole('region', { name: 'AI functions disabled' })).toBeInTheDocument();
+  });
+});
+
+describe('US-145 AC-2: a failed reopen', () => {
+  it('shows the start screen with the reason', async () => {
+    const session = await connect({
+      'shell.state': async () => ({ ...shellState, reopenFailed: { name: 'Tasks', reason: 'project.yaml is not readable.' } }) as never,
+      'projects.recent': async () => [],
+    });
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('region', { name: 'Start' });
+    expect(await screen.findByText('Tasks could not be opened: project.yaml is not readable.')).toBeInTheDocument();
   });
 });

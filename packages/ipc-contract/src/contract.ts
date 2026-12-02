@@ -1886,6 +1886,8 @@ export const CONTRACT = {
         storyCount: z.number().int().nonnegative(),
         /** US-145: the last project while it is being reopened in the background (the splash stays meanwhile). */
         reopening: z.object({ projectId: z.string(), name: z.string() }).nullable().optional(),
+        /** US-145: the last project could not be reopened at start (shown on the start screen). */
+        reopenFailed: z.object({ name: z.string(), reason: z.string() }).nullable().optional(),
         /** Recommended next action (US-060, ADR-017); null without an open project. */
         nextStep: z
           .object({

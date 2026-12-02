@@ -43,7 +43,7 @@ As a **user**, I want **SpecForge to become usable as soon as its database is op
   - `SettingsRepository.lastCapabilities` / `saveCapabilities` use the new column `app_setup.last_capabilities` (migration 40).
   - `Capabilities.verified` (optional) is in the IPC contract.
   - `App` enters limited mode (banner, disabled AI actions) only when `verified !== false`.
-- `packages/ui/src/App.tsx` (AC-2): with `reopening` and no open project it shows the skeleton *Opening <name>* instead of the start screen and does not mark the first screen, so the splash stays. `project.changed` refreshes the shell state, and the project then marks the first screen. If the reopen fails, the start screen follows.
+- `packages/ui/src/App.tsx` (AC-2): with `reopening` and no open project it shows the skeleton *Opening <name>* instead of the start screen and does not mark the first screen, so the splash stays. `project.changed` refreshes the shell state, and the project then marks the first screen. If the reopen fails, the start screen follows with *<name> could not be opened: <reason>* (`shell.state.reopenFailed`, set by the core when `openById` throws).
 - Measured (development build, NFR-003 project with 200 stories, 4 starts): core spawned → `ready` 554 / 485 / 483 / 573 ms (before: 3.3–4.1 s). Spawned → project interactive: 3.5–5.2 s (US-146). NFR-003 cold start: 7.47 s − 5.27 s baseline = 2.2 s (before 3.5–3.8 s).
 - The US-144 core test now waits for the background steps.
 - Found by the full E2E run: the skill names in Settings → Skills (`.skills-open`, US-119) used `--accent` as text colour and failed the dark-mode contrast check. They now use `--accent-text`.
@@ -59,6 +59,7 @@ As a **user**, I want **SpecForge to become usable as soon as its database is op
   - `packages/adapters/sqlite/test/settings.test.ts` (+1: stored capabilities across restarts).
   - `packages/ui/test/app.test.tsx` (+2: *Opening <name>* instead of the start screen while reopening; no limited mode from unverified capabilities, limited mode after the verified check).
   - Updated for AC-5 (they wait for the reopen or the verified check): `core/test/project-lifecycle.test.ts`, `core/test/capabilities-ipc.test.ts` and the US-144 core test.
-  - 6 new tests in total.
+  - Failed reopen (+2): the core reports `reopenFailed` for an unreadable `project.yaml`; the start screen shows the reason.
+  - 8 new tests in total.
 - Full unit suite: 1778 of 1781 passed in the first run; the three failures were tests that expected the old start order and are updated above (core and UI rerun: 697 passed). Full E2E suite: 37/38 passed; the accessibility test failed on the contrast bug above and passes after the fix.
 - Coverage (lines): `setup-service.ts` 89.8 %; `composition.ts` is covered by the core IPC tests.

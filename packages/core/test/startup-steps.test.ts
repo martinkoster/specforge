@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-144 AC-2 (FR-136, UF-25): the core reports its start steps — core, environment, project — as they happen.
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
@@ -116,5 +116,28 @@ describe('US-145: the core is ready before the environment check and the reopen'
     await vi.waitFor(async () => expect((await client.query('shell.state', {})).currentProjectId).toBe(project.id));
     expect((await client.query('shell.state', {})).reopening).toBeNull();
     await vi.waitFor(async () => expect(await client.query('capabilities.get', {})).toMatchObject({ verified: true }));
+  });
+});
+
+describe('US-145 AC-2: a failed reopen names the reason', () => {
+  it('reports the failure in the shell state', async () => {
+    const appDataDir = mkdtempSync(join(tmpdir(), 'sf-reopen-fail-'));
+    const first = await boot(appDataDir);
+    const project = await first.client.command('projects.create', {
+      name: 'Broken',
+      path: join(mkdtempSync(join(tmpdir(), 'sf-reopen-ws-')), 'b'),
+      initGit: false,
+    });
+    await first.core.close();
+    // The descriptor is unreadable, so opening the project fails.
+    writeFileSync(join(project.path, '.specforge', 'project.yaml'), ': not yaml : [');
+
+    const { core, client } = await boot(appDataDir);
+    open.push(core);
+    await vi.waitFor(async () => expect((await client.query('shell.state', {})).reopening).toBeNull(), { timeout: 30_000 });
+    const shell = await client.query('shell.state', {});
+    expect(shell.currentProjectId).toBeNull();
+    expect(shell.reopenFailed).toMatchObject({ name: 'Broken' });
+    expect(shell.reopenFailed?.reason).toBeTruthy();
   });
 });

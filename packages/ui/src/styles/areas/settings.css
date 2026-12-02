@@ -120,7 +120,8 @@
     padding: 0;
     border: none;
     background: transparent;
-    color: var(--accent);
+    /* Text colour token: --accent fails the contrast check on the dark surface. */
+    color: var(--accent-text);
     font: inherit;
     font-weight: var(--weight-medium);
     cursor: pointer;

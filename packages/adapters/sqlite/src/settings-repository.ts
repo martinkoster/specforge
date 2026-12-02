@@ -5,6 +5,15 @@ import { DEFAULT_EXEC_DEFAULTS, type AgentOverrides, type AgentSettings, type Ex
 import type { Database as Sqlite } from 'better-sqlite3';
 
 export type SetupState = 'not_started' | 'incomplete' | 'complete';
+
+/** The capabilities of a health check (US-145; structurally the application's `Capabilities`). */
+export interface StoredCapabilities {
+  agentAvailable: boolean;
+  providerConfigured: boolean;
+  gitAvailable: boolean;
+  aiAvailable: boolean;
+  missing: string | null;
+}
 export type StepOutcome = 'done' | 'skipped';
 
 export interface SetupRecord {
@@ -24,6 +33,7 @@ interface SetupRow {
   provider_ok: number | null;
   agent_defaults: string;
   exec_defaults: string | null;
+  last_capabilities: string | null;
 }
 
 export class SettingsRepository implements SettingsStore, ProjectSettingsStore {
@@ -141,5 +151,15 @@ export class SettingsRepository implements SettingsStore, ProjectSettingsStore {
 
   setSetupState(state: SetupState): void {
     this.update('setup_state', state);
+  }
+
+  /** US-145: the capabilities of the last health check (null before the first). */
+  lastCapabilities(): StoredCapabilities | null {
+    const raw = this.row().last_capabilities;
+    return raw ? (JSON.parse(raw) as StoredCapabilities) : null;
+  }
+
+  saveCapabilities(capabilities: StoredCapabilities): void {
+    this.update('last_capabilities', JSON.stringify(capabilities));
   }
 }

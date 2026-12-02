@@ -894,3 +894,56 @@ describe('US-095 AC-1/AC-3: capturing ideas and turning them into features', () 
     );
   });
 });
+
+describe('US-145: staged start in the renderer', () => {
+  it('AC-2: while the last project is reopened the start screen is not shown; the project follows', async () => {
+    let state: Record<string, unknown> = { ...shellState, reopening: { projectId: 'p1', name: 'Tasks' } };
+    const { server, session } = await (async () => {
+      const { port1, port2 } = new MessageChannel();
+      const server = serveContract(wrap(port2), {
+        'system.ping': async ({ nonce }) => ({ nonce, pid: 99 }),
+        'system.info': async () => ({ contractVersion: CONTRACT_VERSION, platform: 'test' }),
+        'shell.state': async () => state as never,
+        'projects.recent': async () => [],
+      });
+      const session = new CoreSession();
+      await session.attach(wrap(port1));
+      return { server, session };
+    })();
+    render(<App session={session} testMode={false} />);
+    expect(await screen.findByRole('status', { name: 'Opening Tasks' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Start' })).not.toBeInTheDocument();
+
+    state = { ...shellState };
+    server.emit('project.changed', { projectId: 'p1' });
+    expect(await screen.findByRole('region', { name: 'Start' })).toBeInTheDocument();
+  });
+
+  it('AC-3: unverified capabilities of the last start do not switch to limited mode', async () => {
+    let caps = {
+      agentAvailable: false,
+      providerConfigured: false,
+      gitAvailable: true,
+      aiAvailable: false,
+      missing: 'No agent runtime is available.',
+      verified: false,
+    };
+    const { port1, port2 } = new MessageChannel();
+    const server = serveContract(wrap(port2), {
+      'system.ping': async ({ nonce }) => ({ nonce, pid: 99 }),
+      'system.info': async () => ({ contractVersion: CONTRACT_VERSION, platform: 'test' }),
+      'shell.state': async () => shellState,
+      'projects.recent': async () => [],
+      'capabilities.get': async () => caps,
+    });
+    const session = new CoreSession();
+    await session.attach(wrap(port1));
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('region', { name: 'Start' });
+    expect(screen.queryByRole('region', { name: 'AI functions disabled' })).not.toBeInTheDocument();
+
+    caps = { ...caps, verified: true };
+    server.emit('capabilities.changed', caps);
+    expect(await screen.findByRole('region', { name: 'AI functions disabled' })).toBeInTheDocument();
+  });
+});

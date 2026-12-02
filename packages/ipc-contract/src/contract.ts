@@ -39,6 +39,8 @@ const Capabilities = z.object({
   gitAvailable: z.boolean(),
   aiAvailable: z.boolean(),
   missing: z.string().nullable(),
+  /** US-145: false while these are the stored capabilities of the last start (before this start's health check). */
+  verified: z.boolean().optional(),
 });
 const Clarification = z.object({
   id: z.string(),
@@ -1882,6 +1884,8 @@ export const CONTRACT = {
         runs: z.object({ running: z.number().int().nonnegative(), queued: z.number().int().nonnegative() }),
         pendingDecisions: z.number().int().nonnegative(),
         storyCount: z.number().int().nonnegative(),
+        /** US-145: the last project while it is being reopened in the background (the splash stays meanwhile). */
+        reopening: z.object({ projectId: z.string(), name: z.string() }).nullable().optional(),
         /** Recommended next action (US-060, ADR-017); null without an open project. */
         nextStep: z
           .object({

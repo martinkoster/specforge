@@ -828,6 +828,12 @@ export const MIGRATIONS: readonly Migration[] = [
     // Project setup checklist (US-132, FR-122): the dashboard card was dismissed; the project overview keeps the entry.
     sql: `alter table project_settings add column setup_checklist_dismissed integer not null default 0;`,
   },
+  {
+    version: 40,
+    name: 'last_capabilities',
+    // Staged startup (US-145, ADR-031): the capabilities of the last health check, shown at once on the next start.
+    sql: `alter table app_setup add column last_capabilities text check (last_capabilities is null or json_valid(last_capabilities));`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

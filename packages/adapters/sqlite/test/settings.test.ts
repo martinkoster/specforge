@@ -83,3 +83,22 @@ describe('US-132 AC-3: setup checklist dismissal (project_settings.setup_checkli
     expect(second.settings.setupChecklistDismissed('p1')).toBe(false);
   });
 });
+
+describe('US-145 AC-3: the capabilities of the last start', () => {
+  it('are stored and read back across restarts', async () => {
+    const first = await setup();
+    expect(first.settings.lastCapabilities()).toBeNull();
+    const caps = {
+      agentAvailable: true,
+      providerConfigured: false,
+      gitAvailable: true,
+      aiAvailable: false,
+      missing: 'No AI provider is configured.',
+    };
+    first.settings.saveCapabilities(caps);
+    first.db.close();
+    opened.splice(opened.indexOf(first.db), 1);
+    const second = await setup(first.dir);
+    expect(second.settings.lastCapabilities()).toEqual(caps);
+  });
+});

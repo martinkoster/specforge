@@ -202,10 +202,9 @@ export function App({
     client.query('capabilities.get', {}).then(setCapabilities, () => setCapabilities(null));
     return client.subscribe('capabilities.changed', setCapabilities);
   }, [session, status]);
-  const aiDisabledReason =
-    capabilities && !capabilities.aiAvailable
-      ? `AI functions are disabled: ${capabilities.missing} Complete the setup to enable them.`
-      : null;
+  // US-145 AC-3: limited mode only from this start's health check, not from the stored capabilities of the last one.
+  const limited = capabilities !== null && !capabilities.aiAvailable && capabilities.verified !== false;
+  const aiDisabledReason = limited ? `AI functions are disabled: ${capabilities!.missing} Complete the setup to enable them.` : null;
 
   const refresh = useCallback(async (): Promise<void> => {
     const next = await session.client().query('shell.state', {});
@@ -498,8 +497,9 @@ export function App({
     if (status !== 'connected' || !setupChecked) return;
     if (showSetup) return markFirstScreen();
     if (!stateLoaded) return;
+    if (state.currentProjectId === null && state.reopening) return;
     if (state.currentProjectId === null || active !== 'dashboard' || featureView !== null) markFirstScreen();
-  }, [gallery, status, setupChecked, showSetup, stateLoaded, state.currentProjectId, active, featureView]);
+  }, [gallery, status, setupChecked, showSetup, stateLoaded, state.currentProjectId, state.reopening, active, featureView]);
   const label = AREAS.find((a) => a.id === active)?.label;
 
   if (gallery)
@@ -562,6 +562,9 @@ export function App({
         {...(theme ? { theme } : {})}
       />
     );
+  } else if (state.currentProjectId === null && state.reopening) {
+    // US-145 AC-2: the last project is being reopened in the background (the splash stays meanwhile).
+    content = <Skeleton label={`Opening ${state.reopening.name}`} lines={4} />;
   } else if (state.currentProjectId === null) {
     content = (
       <StartWizard
@@ -769,14 +772,14 @@ export function App({
   }
 
   const banners =
-    (warning && state.currentProjectId !== null) || (capabilities && !capabilities.aiAvailable) ? (
+    (warning && state.currentProjectId !== null) || limited ? (
       <>
         {warning && state.currentProjectId !== null && (
           <Callout tone="warning" role="status" className="banner-callout">
             {warning}
           </Callout>
         )}
-        {capabilities && !capabilities.aiAvailable && (
+        {limited && (
           <Callout
             tone="warning"
             role="region"

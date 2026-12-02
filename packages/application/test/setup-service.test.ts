@@ -181,6 +181,7 @@ describe('US-013 AC-1: capabilities after each health check (ADR-018)', () => {
       gitAvailable: true,
       aiAvailable: false,
       missing: 'No AI provider is configured.',
+      verified: true,
     });
     await service.saveProvider({ kind: 'anthropic_api_key', apiKey: 'good' });
     expect(await service.checkCapabilities()).toMatchObject({ providerConfigured: true, aiAvailable: true, missing: null });
@@ -388,5 +389,40 @@ describe('US-134 AC-3: cloud errors are classified, including missing model acce
     ['DefaultAzureCredential failed to retrieve a token from the included credentials. Please run az login', 'cloud_credentials'],
   ])('%s → %s', (error, code) => {
     expect(classifyConnectionError(error)?.code).toBe(code);
+  });
+});
+
+describe('US-145 AC-3: the capabilities of the last start come first, unverified', () => {
+  const last = { agentAvailable: true, providerConfigured: true, gitAvailable: true, aiAvailable: true, missing: null };
+
+  it('publishes the stored capabilities as unverified; the health check replaces and stores them', async () => {
+    let stored: typeof last | null = last;
+    const { service } = setup({ gitVersion: async () => null });
+    const store = (service as unknown as { deps: SetupDeps }).deps.store;
+    store.lastCapabilities = () => stored;
+    store.saveCapabilities = (c) => void (stored = c);
+    const published: unknown[] = [];
+    service.onCapabilities((c) => published.push(c));
+
+    expect(service.restoreCapabilities()).toEqual({ ...last, verified: false });
+    expect(service.capabilities()).toEqual({ ...last, verified: false });
+    expect(published).toEqual([{ ...last, verified: false }]);
+
+    const checked = await service.checkCapabilities();
+    expect(checked).toMatchObject({ verified: true, gitAvailable: false });
+    expect(published.at(-1)).toEqual(checked);
+    expect(stored).toEqual({
+      agentAvailable: false,
+      providerConfigured: false,
+      gitAvailable: false,
+      aiAvailable: false,
+      missing: 'No agent runtime is available.',
+    });
+  });
+
+  it('without stored capabilities nothing is published before the check', () => {
+    const { service } = setup();
+    expect(service.restoreCapabilities()).toBeNull();
+    expect(service.capabilities()).toBeNull();
   });
 });

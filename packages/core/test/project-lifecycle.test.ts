@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { connectClient, serveContract, type ContractClient, type PortLike } from '@specforge/ipc-contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCore, type Core } from '../src/index.js';
 
 const open: Array<{ close(): void | Promise<void> }> = [];
@@ -110,6 +110,10 @@ describe('US-019: open an existing project end-to-end in the core', () => {
 
     const second = await boot(appData);
 
+    // US-145: the core is ready before the last project is reopened in the background.
+    await vi.waitFor(async () => expect((await second.client.query('shell.state', {})).currentProjectId).toBe('billing-1'), {
+      timeout: 30_000,
+    });
     expect(await second.client.query('shell.state', {})).toMatchObject({
       currentProjectId: 'billing-1',
       projects: [{ id: 'billing-1', name: 'Billing' }],

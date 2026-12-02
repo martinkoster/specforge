@@ -48,6 +48,8 @@ describe('US-144 AC-2: the core reports its start steps', () => {
 
     const { core, reports } = await boot(appDataDir);
     open.push(core);
+    // US-145: environment and project finish in the background after the core is ready.
+    await vi.waitFor(() => expect(reports.filter((r) => r.state === 'done')).toHaveLength(3), { timeout: 30_000 });
     expect(reports[0]).toEqual({ step: 'core', state: 'done' });
     expect(reports).toContainEqual({ step: 'environment', state: 'running' });
     expect(reports).toContainEqual({ step: 'environment', state: 'done' });
@@ -63,5 +65,56 @@ describe('US-144 AC-2: the core reports its start steps', () => {
     open.push(core);
     expect(reports).toContainEqual({ step: 'project', state: 'skipped' });
     expect(reports.some((r) => r.step === 'project' && r.state === 'running')).toBe(false);
+  });
+});
+
+describe('US-145: the core is ready before the environment check and the reopen', () => {
+  it('serves shell.state at once (reopening), waits project requests for the reopen and shows the last capabilities', async () => {
+    const appDataDir = mkdtempSync(join(tmpdir(), 'sf-staged-app-'));
+    const first = await boot(appDataDir);
+    const project = await first.client.command('projects.create', {
+      name: 'Task Manager',
+      path: join(mkdtempSync(join(tmpdir(), 'sf-staged-ws-')), 'tm'),
+      initGit: false,
+    });
+    await first.client.command('capabilities.refresh', {});
+    await first.core.close();
+
+    let release!: () => void;
+    const startupGate = new Promise<void>((resolve) => (release = resolve));
+    const reports: StartupReport[] = [];
+    const core = await createCore({
+      appDataDir,
+      platform: process.platform,
+      pid: process.pid,
+      testMode: false,
+      exit: () => undefined,
+      watch: false,
+      onStartup: (report) => reports.push(report),
+      startupGate,
+    });
+    open.push(core);
+    const { port1, port2 } = new MessageChannel();
+    serveContract(wrap(port2), core.handlers);
+    const client = await connectClient(wrap(port1));
+
+    // AC-1/AC-2: ready while the reopen has not run; the shell state says which project is being reopened.
+    expect(reports.some((r) => r.step === 'project' && r.state === 'done')).toBe(false);
+    const shell = await client.query('shell.state', {});
+    expect(shell.reopening).toEqual({ projectId: project.id, name: 'Task Manager' });
+    expect(shell.currentProjectId).toBeNull();
+    // AC-3: the capabilities of the last start, unverified.
+    expect(await client.query('capabilities.get', {})).toMatchObject({ verified: false });
+
+    // AC-4: a project request waits for the reopen instead of failing.
+    let answered = false;
+    const dashboard = client.query('dashboard.get', { projectId: project.id }).then((d) => ((answered = true), d));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(answered).toBe(false);
+    release();
+    expect((await dashboard).progress).toBeDefined();
+    await vi.waitFor(async () => expect((await client.query('shell.state', {})).currentProjectId).toBe(project.id));
+    expect((await client.query('shell.state', {})).reopening).toBeNull();
+    await vi.waitFor(async () => expect(await client.query('capabilities.get', {})).toMatchObject({ verified: true }));
   });
 });

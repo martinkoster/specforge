@@ -24,6 +24,9 @@ export interface SetupStore {
   setProvider(kind: string, config: Record<string, unknown>): void;
   setProviderOk(ok: boolean): void;
   setSetupState(state: SetupState): void;
+  /** US-145: the capabilities of the last health check (shown at once on the next start). */
+  lastCapabilities?(): Capabilities | null;
+  saveCapabilities?(capabilities: Capabilities): void;
 }
 
 export type ProviderInput =
@@ -47,6 +50,8 @@ export interface Capabilities {
   aiAvailable: boolean;
   /** Why AI actions are disabled, or null. */
   missing: string | null;
+  /** US-145: false while these are the stored capabilities of the last start, before this start's health check. */
+  verified?: boolean;
 }
 
 /** An AI action was requested while the needed capabilities are missing (US-013 AC-2). */
@@ -223,11 +228,28 @@ export class SetupService {
       : needsProvider && !providerConfigured
         ? 'No AI provider is configured.'
         : null;
-    const next: Capabilities = { agentAvailable, providerConfigured, gitAvailable: git !== null, aiAvailable: missing === null, missing };
+    const checked: Capabilities = {
+      agentAvailable,
+      providerConfigured,
+      gitAvailable: git !== null,
+      aiAvailable: missing === null,
+      missing,
+    };
+    this.deps.store.saveCapabilities?.(checked);
+    const next: Capabilities = { ...checked, verified: true };
     const changed = JSON.stringify(next) !== JSON.stringify(this.current);
     this.current = next;
     if (changed) for (const listener of this.listeners) listener(next);
     return next;
+  }
+
+  /** US-145 AC-3: publishes the capabilities of the last start (unverified) until the health check has run. */
+  restoreCapabilities(): Capabilities | null {
+    const last = this.deps.store.lastCapabilities?.() ?? null;
+    if (!last || this.current) return this.current;
+    this.current = { ...last, verified: false };
+    for (const listener of this.listeners) listener(this.current);
+    return this.current;
   }
 
   /** The last published capabilities (null before the first health check). */

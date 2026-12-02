@@ -151,6 +151,8 @@ export interface CoreOptions {
   openPath?(path: string): Promise<void>;
   /** US-144: start steps for the splash screen (posted to main by the core process). */
   onStartup?(report: StartupReport): void;
+  /** Tests only (US-145): the background start (environment check, reopen) waits for this promise. */
+  startupGate?: Promise<void>;
 }
 
 /** A start step of the core (US-144, FR-136): the page shows them on the splash screen. */
@@ -679,16 +681,23 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     return project;
   };
 
-  // UC-002: SpecForge starts with the last opened project if its folder still exists. It is reopened while the rest
-  // of the core starts and the capabilities are checked (NFR-003); the core is ready once both are done.
+  // UC-002: SpecForge starts with the last opened project if its folder still exists. US-145 (ADR-031): the core is
+  // ready before it is reopened; shell.state names it meanwhile and project requests wait for the reopen.
+  const recent = (await projects.list()).filter((p) => p.lastOpenedAt).sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
+  const last = recent[0] && (await folders.exists(recent[0].workspacePath)) ? recent[0] : undefined;
+  let reopeningProject: { projectId: string; name: string } | null = last ? { projectId: last.id, name: last.name } : null;
+  // US-144: the splash names the project it is opening; a missing folder opens the start screen instead.
+  startup(last ? { step: 'project', state: 'running', project: last.name } : { step: 'project', state: 'skipped' });
   const reopening = (async () => {
-    const recent = (await projects.list()).filter((p) => p.lastOpenedAt).sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
-    const project = recent[0];
-    // US-144: the splash names the project it is opening; a missing folder opens the start screen instead.
-    if (!project || !(await folders.exists(project.workspacePath))) return startup({ step: 'project', state: 'skipped' });
-    startup({ step: 'project', state: 'running', project: project.name });
-    await opened(() => service.openById(project.id)).catch(() => undefined);
-    startup({ step: 'project', state: 'done', project: project.name });
+    if (!last) return;
+    try {
+      await options.startupGate;
+      await opened(() => service.openById(last.id)).catch(() => undefined);
+    } finally {
+      reopeningProject = null;
+      startup({ step: 'project', state: 'done', project: last.name });
+      if (!closing) emit?.('project.changed', { projectId: last.id });
+    }
   })();
 
   const rules = new PermissionRuleRepository(database.sqlite);
@@ -1000,8 +1009,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   setup.onCapabilities((capabilities) => {
     if (!closing) emit?.('capabilities.changed', capabilities);
   });
+  // US-145 AC-3: the capabilities of the last start at once (unverified); the health check runs in the background.
+  setup.restoreCapabilities();
   startup({ step: 'environment', state: 'running' });
-  await Promise.all([setup.checkCapabilities().finally(() => startup({ step: 'environment', state: 'done' })), reopening]);
+  void (async () => {
+    await options.startupGate;
+    await setup.checkCapabilities().catch(() => undefined);
+    startup({ step: 'environment', state: 'done' });
+  })();
   const rechecked = async <T>(result: T): Promise<T> => {
     await setup.checkCapabilities();
     return result;
@@ -2132,9 +2147,22 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         pendingDecisions: current ? pendingCount(pendingOf(current.id)) : 0,
         storyCount: current ? index.storyIds(current.id).length : 0,
         nextStep: current ? nextStepOf(current.id, current.vcsMode) : null,
+        reopening: reopeningProject,
       };
     },
   };
+
+  // US-145 AC-4: while the last project is reopened in the background, requests wait for it instead of failing on a
+  // project that is not open yet. The shell state and the capabilities answer at once (they drive the splash).
+  const ANSWER_DURING_REOPEN = new Set(['shell.state', 'capabilities.get', 'system.ping']);
+  const gated = handlers as Record<string, (input: never) => Promise<unknown>>;
+  for (const [name, handler] of Object.entries(gated)) {
+    if (ANSWER_DURING_REOPEN.has(name)) continue;
+    gated[name] = async (input: never) => {
+      if (reopeningProject) await reopening;
+      return handler(input);
+    };
+  }
 
   return {
     handlers,

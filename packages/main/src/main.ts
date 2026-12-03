@@ -28,7 +28,7 @@ import { handleSecretRequest } from './secret-bridge.js';
 import { SecretVault } from './secret-vault.js';
 import { contentSecurityPolicy, createStyleNonce, installNavigationGuards, secureWebPreferences } from './security.js';
 import { applyThemeRequest, readThemePreference, themeBackground } from './ui-preferences.js';
-import { StartupTracker, TaskbarProgress, parseStartupMessage } from './startup-steps.js';
+import { StartupTracker, TaskbarProgress, parseStartupMark, parseStartupMessage } from './startup-steps.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEST_MODE = process.env.SPECFORGE_TEST === '1';
@@ -97,6 +97,9 @@ function startCore(
         // US-144: start steps for the splash screen.
         const step = parseStartupMessage(message);
         if (step) startup.tracker.report(step);
+        // US-148: start marks (kept by the tracker, recorded by the renderer as User Timing marks).
+        const mark = parseStartupMark(message);
+        if (mark) startup.tracker.mark(mark);
       });
       return {
         postMessage: (message, transfer) => child.postMessage(message, transfer as MessagePortMain[]),

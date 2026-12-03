@@ -46,8 +46,6 @@ jobs:
       - name: Electron end-to-end tests (Linux, virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm test:e2e
-      - name: Performance tests (sequential, NFR timing targets)
-        run: pnpm test:perf
       # US-009: unsigned installers (NSIS / dmg / AppImage + deb) and a launch of the packaged app.
       - name: Package installers
         run: pnpm package
@@ -57,6 +55,21 @@ jobs:
       - name: Packaged app smoke test (Linux, virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm test:packaged
+      # After packaging: the startup budget test (US-148) starts the packaged app.
+      - name: Performance tests (sequential, NFR timing targets; Windows/macOS)
+        if: runner.os != 'Linux'
+        run: pnpm test:perf
+      - name: Performance tests (sequential, NFR timing targets; Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm test:perf
+      - name: Keep the startup time breakdown (US-148)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-budget-${{ matrix.os }}
+          path: test-results/startup-budget-*.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Keep the installers
         uses: actions/upload-artifact@v4
         with:

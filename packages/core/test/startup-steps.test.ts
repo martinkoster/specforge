@@ -184,3 +184,35 @@ status: backlog
     await vi.waitFor(async () => expect(await title()).toBe('Changed later'), { timeout: 30_000 });
   });
 });
+
+describe('US-148 AC-1: the core sets start marks', () => {
+  it('database open and reopen done, in wall-clock time and in order', async () => {
+    const appDataDir = mkdtempSync(join(tmpdir(), 'sf-marks-app-'));
+    const first = await boot(appDataDir);
+    await first.client.command('projects.create', {
+      name: 'Marked',
+      path: join(mkdtempSync(join(tmpdir(), 'sf-marks-ws-')), 'm'),
+      initGit: false,
+    });
+    await first.core.close();
+
+    const before = Date.now();
+    const marks: { name: string; at: number }[] = [];
+    const core = await createCore({
+      appDataDir,
+      platform: process.platform,
+      pid: process.pid,
+      testMode: false,
+      exit: () => undefined,
+      watch: false,
+      onMark: (name, at) => marks.push({ name, at }),
+    });
+    open.push(core);
+    expect(marks.map((m) => m.name)).toContain('database-open');
+    await vi.waitFor(() => expect(marks.map((m) => m.name)).toContain('reopen-done'), { timeout: 30_000 });
+    const at = (name: string) => marks.find((m) => m.name === name)!.at;
+    expect(at('database-open')).toBeGreaterThanOrEqual(before);
+    expect(at('reopen-done')).toBeGreaterThanOrEqual(at('database-open'));
+    expect(at('reopen-done')).toBeLessThanOrEqual(Date.now());
+  });
+});

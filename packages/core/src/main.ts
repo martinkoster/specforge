@@ -18,6 +18,10 @@ interface ParentPort {
   postMessage(message: unknown): void;
 }
 
+// US-148 AC-1: start marks in wall-clock time. The body runs after every (bundled) module has been evaluated.
+const spawnedAt = Date.now() - process.uptime() * 1000;
+const modulesLoadedAt = Date.now();
+
 const appDataDir = process.env.SPECFORGE_APP_DATA;
 if (!appDataDir) throw new Error('SPECFORGE_APP_DATA is not set; the core must be started by the SpecForge main process.');
 
@@ -43,6 +47,9 @@ if (process.env.SPECFORGE_TEST === '1' && process.env.SPECFORGE_TEST_CORE_START_
   crashed(new Error('Test: the core fails to start.'));
 
 const parentPort = (process as unknown as { parentPort: ParentPort }).parentPort;
+const postMark = (name: string, at: number) => parentPort.postMessage({ type: 'startup-mark', name, at });
+postMark('core-spawned', spawnedAt);
+postMark('modules-loaded', modulesLoadedAt);
 const secrets = new BridgeSecretStore({
   post: (message) => parentPort.postMessage(message),
   onMessage: (listener) => parentPort.on('message', (event) => listener(event.data)),
@@ -62,10 +69,14 @@ const core = createCore({
   openPath: async (path) => parentPort.postMessage({ type: 'open-path', path }),
   // US-144: start steps for the splash screen.
   onStartup: (report) => parentPort.postMessage({ type: 'startup', ...report }),
+  onMark: postMark,
 });
 
 // Main hands the renderer its port only after "ready" (US-005).
-void core.then(() => parentPort.postMessage({ type: 'ready' }), crashed);
+void core.then(() => {
+  postMark('ready', Date.now());
+  parentPort.postMessage({ type: 'ready' });
+}, crashed);
 
 // The port may arrive while the database is still opening; serve it once the core is ready.
 parentPort.on('message', (event) => {

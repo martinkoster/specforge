@@ -4,25 +4,17 @@
 // SpecForge's share is measured (product-owner decision 2026-10-18): main-process start → interactive project screen,
 // minus the same span of a bare Electron page under the same test driver (Playwright holds new pages while it attaches;
 // on-access scanning slows process starts).
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ExecutionStore, ProjectRepository, openDatabase } from '@specforge/sqlite';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createProject, launch, storyFile, tempProfile } from './e2e-support.js';
+import { ELECTRON, launch, tempProfile } from './e2e-support.js';
+import { STORIES, seedNfr003Project } from './startup-fixture.js';
 
 let app: ElectronApplication | undefined;
 afterEach(async () => {
   await app?.close();
   app = undefined;
 });
-
-const ELECTRON = createRequire(import.meta.url)('electron') as unknown as string;
-const STORIES = 200;
-const RUNS = 50;
-const id = (n: number) => `US-${String(n).padStart(3, '0')}`;
 
 /** Main-process start → loaded page of a bare Electron app (best of three): the overhead outside SpecForge. */
 async function baseline(): Promise<number> {
@@ -44,44 +36,10 @@ async function baseline(): Promise<number> {
   return Math.min(...spans);
 }
 
-/** 50 finished runs with some log lines each, written to the profile's execution store. */
-async function seedRuns(profile: string): Promise<void> {
-  const db = openDatabase({ dir: profile });
-  try {
-    const [project] = await new ProjectRepository(db.db).list();
-    const store = new ExecutionStore(db.sqlite);
-    for (let n = 1; n <= RUNS; n++) {
-      const runId = store.createRun(project!.id, { storyId: id(n), kind: 'implement', startKind: 'implement', trigger: 'seed' });
-      store.markStarted(runId, new Date().toISOString());
-      store.appendEvents(
-        runId,
-        Array.from({ length: 50 }, (_, i) => ({
-          seq: i + 1,
-          ts: new Date().toISOString(),
-          type: 'output',
-          payload: { type: 'output', text: `line ${i}` },
-        })),
-      );
-      store.setRunStatus(runId, 'completed');
-    }
-  } finally {
-    db.close();
-  }
-}
-
 describe('US-065 AC-2: cold start', () => {
   it('opens the project screen with 200 stories and 50 runs in under 5 s', async () => {
     const profile = tempProfile();
-    const parent = mkdtempSync(join(tmpdir(), 'sf-e2e-cold-'));
-    ({ app } = await launch(profile));
-    const page = (await app.firstWindow()) as Page;
-    await createProject(app, page, parent, 'Cold');
-    const workspace = join(parent, 'cold');
-    for (let n = 1; n <= STORIES; n++)
-      writeFileSync(join(workspace, 'spec', '04_user_stories', `${id(n)}.md`), storyFile(id(n), `Story ${n}`));
-    await app.close();
-    app = undefined;
-    await seedRuns(profile);
+    await seedNfr003Project(profile, 'Cold');
 
     // Best of three restarts, like the baseline: process starts on this machine vary by seconds.
     const spans: number[] = [];

@@ -2,7 +2,7 @@
 // US-144 (FR-136, UF-25): main keeps the start steps reported by the core, delivers them to the page once it has
 // loaded, marks a failed start and drives the taskbar/dock progress.
 import { describe, expect, it, vi } from 'vitest';
-import { StartupTracker, TaskbarProgress, parseStartupMessage } from '../src/startup-steps.js';
+import { StartupTracker, TaskbarProgress, parseStartupMark, parseStartupMessage } from '../src/startup-steps.js';
 
 describe('US-144 AC-2: start step messages from the core', () => {
   it('accepts well-formed reports only', () => {
@@ -44,6 +44,7 @@ describe('US-144 AC-1/AC-2: the steps reach the page, also those reported before
       ],
       project: 'Task Manager',
       error: null,
+      marks: {},
     });
     tracker.report({ step: 'environment', state: 'running' });
     expect(send).toHaveBeenCalledTimes(2);
@@ -72,6 +73,7 @@ describe('US-144 AC-3: a failed start', () => {
       ],
       project: null,
       error: null,
+      marks: {},
     });
   });
 
@@ -103,5 +105,32 @@ describe('US-144 AC-4: taskbar / dock progress', () => {
     const setProgressBar = vi.fn();
     new TaskbarProgress({ setProgressBar, isDestroyed: () => true }).start();
     expect(setProgressBar).not.toHaveBeenCalled();
+  });
+});
+
+describe('US-148 AC-1: start marks from the core', () => {
+  it('accepts known marks with a time only', () => {
+    expect(parseStartupMark({ type: 'startup-mark', name: 'core-spawned', at: 1000 })).toEqual({ name: 'core-spawned', at: 1000 });
+    expect(parseStartupMark({ type: 'startup-mark', name: 'reopen-done', at: 1200.5 })).toEqual({ name: 'reopen-done', at: 1200.5 });
+    expect(parseStartupMark({ type: 'startup-mark', name: 'other', at: 1 })).toBeNull();
+    expect(parseStartupMark({ type: 'startup-mark', name: 'ready', at: '1' })).toBeNull();
+    expect(parseStartupMark({ type: 'startup-mark', name: 'ready', at: Number.NaN })).toBeNull();
+    expect(parseStartupMark({ type: 'startup', step: 'core', state: 'done' })).toBeNull();
+    expect(parseStartupMark(null)).toBeNull();
+  });
+
+  it('main keeps the marks (first time wins), sends them to the page and clears them on a retry', () => {
+    const send = vi.fn();
+    const tracker = new StartupTracker(send);
+    tracker.mark({ name: 'core-spawned', at: 100 });
+    tracker.mark({ name: 'ready', at: 600 });
+    tracker.mark({ name: 'ready', at: 900 });
+    expect(tracker.current().marks).toEqual({ 'core-spawned': 100, ready: 600 });
+    tracker.loaded();
+    expect(send.mock.calls.at(-1)![0].marks).toEqual({ 'core-spawned': 100, ready: 600 });
+    tracker.mark({ name: 'reopen-done', at: 700 });
+    expect(send.mock.calls.at(-1)![0].marks).toEqual({ 'core-spawned': 100, ready: 600, 'reopen-done': 700 });
+    tracker.reset();
+    expect(tracker.current().marks).toEqual({});
   });
 });

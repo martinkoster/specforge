@@ -8,6 +8,7 @@ import {
   FIRST_SCREEN_MARK,
   SPLASH_REMOVED_MARK,
   SPLASH_SHOWN_MARK,
+  STARTUP_MARK_PREFIX,
   applyStartup,
   dismissSplash,
   markFirstScreen,
@@ -199,5 +200,31 @@ describe('US-144 AC-3: a failed start on the splash', () => {
 
     applyStartup({ steps: [{ step: 'core', state: 'running' }], project: null, error: null }, { retry });
     expect(error.hidden).toBe(true);
+  });
+});
+
+describe('US-148 AC-1: start marks in the renderer', () => {
+  const steps = [
+    { step: 'core' as const, state: 'done' as const },
+    { step: 'environment' as const, state: 'done' as const },
+    { step: 'project' as const, state: 'running' as const },
+  ];
+
+  it('records the core marks once as User Timing marks with their wall-clock time', () => {
+    mountSplash();
+    applyStartup({ steps, project: 'P', error: null, marks: { 'core-spawned': 1000, ready: 1500 } });
+    applyStartup({ steps, project: 'P', error: null, marks: { 'core-spawned': 1000, ready: 1500, 'reopen-done': 1700 } });
+    const marks = performance.getEntriesByType('mark').filter((m) => m.name.startsWith(STARTUP_MARK_PREFIX));
+    expect(marks.map((m) => m.name)).toEqual([
+      `${STARTUP_MARK_PREFIX}core-spawned`,
+      `${STARTUP_MARK_PREFIX}ready`,
+      `${STARTUP_MARK_PREFIX}reopen-done`,
+    ]);
+    expect((marks[1] as PerformanceMark).detail).toEqual({ at: 1500 });
+  });
+
+  it('also without a splash (marks are not tied to the splash markup)', () => {
+    applyStartup({ steps, project: null, error: null, marks: { ready: 2 } });
+    expect(performance.getEntriesByName(`${STARTUP_MARK_PREFIX}ready`)).toHaveLength(1);
   });
 });

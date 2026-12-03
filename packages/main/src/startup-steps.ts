@@ -14,11 +14,22 @@ export interface StartupReport {
   project?: string;
 }
 
+/** US-148: start marks of the core, in wall-clock time (ms since the epoch). */
+export const MARKS = ['core-spawned', 'modules-loaded', 'database-open', 'ready', 'reopen-done'] as const;
+export type StartupMarkName = (typeof MARKS)[number];
+
+export interface StartupMark {
+  name: StartupMarkName;
+  at: number;
+}
+
 export interface StartupState {
   steps: { step: StartupStep; state: StepState }[];
   /** Name of the project being reopened (null without one). */
   project: string | null;
   error: { message: string; details: string } | null;
+  /** US-148: the core's start marks so far (the renderer records them as User Timing marks). */
+  marks: Partial<Record<StartupMarkName, number>>;
 }
 
 const PROJECT_NAME_LIMIT = 200;
@@ -35,6 +46,15 @@ export function parseStartupMessage(message: unknown): StartupReport | null {
   };
 }
 
+/** US-148: a start mark message from the core (`{ type: 'startup-mark', name, at }`), or null for anything else. */
+export function parseStartupMark(message: unknown): StartupMark | null {
+  if (typeof message !== 'object' || message === null) return null;
+  const m = message as { type?: unknown; name?: unknown; at?: unknown };
+  if (m.type !== 'startup-mark' || !MARKS.includes(m.name as StartupMarkName)) return null;
+  if (typeof m.at !== 'number' || !Number.isFinite(m.at)) return null;
+  return { name: m.name as StartupMarkName, at: m.at };
+}
+
 const initial = (): StartupState => ({
   steps: [
     { step: 'core', state: 'running' },
@@ -43,6 +63,7 @@ const initial = (): StartupState => ({
   ],
   project: null,
   error: null,
+  marks: {},
 });
 
 export class StartupTracker {
@@ -67,6 +88,12 @@ export class StartupTracker {
       steps: this.state.steps.map((s) => (s.step === report.step ? { step: s.step, state: report.state } : s)),
       project: report.project ?? this.state.project,
     });
+  }
+
+  /** US-148: a start mark of the core; the first time of each mark counts. */
+  mark(mark: StartupMark): void {
+    if (this.state.marks[mark.name] !== undefined) return;
+    this.update({ ...this.state, marks: { ...this.state.marks, [mark.name]: mark.at } });
   }
 
   /** The start failed: the running step (or the first one not done) is failed, with the error. */

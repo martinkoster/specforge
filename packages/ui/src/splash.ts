@@ -7,6 +7,8 @@ export const FIRST_SCREEN_MARK = 'specforge:first-screen';
 /** The splash was in the page when the bundle started, i.e. in the first frame. */
 export const SPLASH_SHOWN_MARK = 'specforge:splash-shown';
 export const SPLASH_REMOVED_MARK = 'specforge:splash-removed';
+/** US-148: prefix of the core's start marks (`specforge:core:<name>`, wall-clock time in `detail.at`). */
+export const STARTUP_MARK_PREFIX = 'specforge:core:';
 
 const FADE_MS = 250;
 
@@ -60,10 +62,24 @@ export interface StartupView {
   steps: { step: 'core' | 'environment' | 'project'; state: StartupStepState }[];
   project: string | null;
   error: { message: string; details: string } | null;
+  /** US-148: the core's start marks in wall-clock time (ms since the epoch). */
+  marks?: Record<string, number>;
+}
+
+/**
+ * US-148 AC-1: records each core start mark once as a User Timing mark. The core's clock differs from the page's
+ * time origin (the core can start before the page), so the wall-clock time is the mark's `detail.at`.
+ */
+function recordMarks(marks: Record<string, number> = {}): void {
+  for (const [name, at] of Object.entries(marks)) {
+    const mark = `${STARTUP_MARK_PREFIX}${name}`;
+    if (typeof at === 'number' && performance.getEntriesByName(mark).length === 0) performance.mark(mark, { detail: { at } });
+  }
 }
 
 /** Shows the start steps, the project name and a failed start on the splash (no-op without a splash). */
 export function applyStartup(view: StartupView, bridge: { retry(): void } = { retry: () => undefined }, doc: Document = document): void {
+  recordMarks(view.marks);
   const splash = doc.getElementById('splash');
   if (!splash) return;
   for (const { step, state } of view.steps) {

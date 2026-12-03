@@ -151,6 +151,8 @@ export interface CoreOptions {
   openPath?(path: string): Promise<void>;
   /** US-144: start steps for the splash screen (posted to main by the core process). */
   onStartup?(report: StartupReport): void;
+  /** US-148: start marks of the core in wall-clock time (the process entry adds spawned, modules loaded and ready). */
+  onMark?(name: 'database-open' | 'reopen-done', at: number): void;
   /** Tests only (US-145): the background start (environment check, reopen) waits for this promise. */
   startupGate?: Promise<void>;
 }
@@ -219,7 +221,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       // Start steps are informational only.
     }
   };
+  const mark = (name: 'database-open' | 'reopen-done') => {
+    try {
+      options.onMark?.(name, Date.now());
+    } catch {
+      // Start marks are informational only.
+    }
+  };
   const database = openDatabase({ dir: options.appDataDir });
+  mark('database-open');
   startup({ step: 'core', state: 'done' });
   const projects = new ProjectRepository(database.db);
   const index = new IndexRepository(database.sqlite);
@@ -710,6 +720,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       deferWatchFor = null;
       reopeningProject = null;
       startup({ step: 'project', state: 'done', project: last.name });
+      mark('reopen-done');
       if (!closing) emit?.('project.changed', { projectId: last.id });
     }
   })();

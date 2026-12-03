@@ -6,10 +6,10 @@ _Last updated: 2026-12-02_
 
 | Status | Count |
 |--------|-------|
-| ready for development | 2 |
+| ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 145 |
+| done | 146 |
 | **Total** | **148** |
 
 ## Stories
@@ -163,4 +163,4 @@ _Last updated: 2026-12-02_
 | US-145 | Core ready after the database; reopen and environment check in the background | Startup (Release 3) | M | done |
 | US-146 | Faster project reopen | Startup (Release 3) | M | done |
 | US-147 | Load code on demand in the core and the renderer | Startup (Release 3) | M | done |
-| US-148 | Startup time budget test | Startup (Release 3) | S | ready for development |
+| US-148 | Startup time budget test | Startup (Release 3) | S | done |

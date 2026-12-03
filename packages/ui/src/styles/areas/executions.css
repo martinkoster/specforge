@@ -208,4 +208,19 @@
     gap: var(--space-3);
     margin-bottom: var(--space-2);
   }
+
+  /* Skills a run used (US-121). */
+  .run-skills {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-3);
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-sm);
+  }
+
+  .run-skills .badge {
+    margin-left: var(--space-2);
+  }
 }

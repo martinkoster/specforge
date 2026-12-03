@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // @vitest-environment happy-dom
 import { act, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
 import type { ContractHandlers, QueryOutput } from '@specforge/ipc-contract';
-import { ChatPanel } from '../src/dashboard/ChatPanel.js';
+import { ChatArea, type ChatSelection } from '../src/chat/ChatArea.js';
 import { closeFakeCores, fakeCoreWithEvents } from './fake-core.js';
 
 afterEach(async () => {
@@ -42,8 +43,7 @@ async function renderChat(handlers: ContractHandlers = {}, aiDisabledReason: str
     ],
     ...handlers,
   });
-  render(<ChatPanel session={core.session} projectId="p1" aiDisabledReason={aiDisabledReason} />);
-  await userEvent.click(screen.getByText('Project chat'));
+  render(<ChatArea session={core.session} projectId="p1" aiDisabledReason={aiDisabledReason} />);
   return core;
 }
 
@@ -188,8 +188,7 @@ describe('US-100: features and ideas from the chat', () => {
       'chat.threads': async () => [{ id: 't1', title: 'Planning', updatedAt: 't', active: false }],
       ...handlers,
     });
-    render(<ChatPanel session={core.session} projectId="p1" onCreateFeature={onCreateFeature} onSaveAsIdea={vi.fn()} />);
-    await userEvent.click(screen.getByText('Project chat'));
+    render(<ChatArea session={core.session} projectId="p1" onCreateFeature={onCreateFeature} onSaveAsIdea={vi.fn()} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Planning' }));
     const card = await screen.findByRole('note', { name: 'Create a feature intent from this conversation?' });
     expect(card).toHaveTextContent('Users comment on tasks.');
@@ -204,12 +203,61 @@ describe('US-100: features and ideas from the chat', () => {
       'chat.threads': async () => [{ id: 't1', title: 'Planning', updatedAt: 't', active: false }],
       'chat.messages': async () => [msg({ id: 'm1', content: 'Export the board as PDF?' }), suggesting],
     });
-    render(<ChatPanel session={core.session} projectId="p1" onCreateFeature={vi.fn()} onSaveAsIdea={onSaveAsIdea} />);
-    await userEvent.click(screen.getByText('Project chat'));
+    render(<ChatArea session={core.session} projectId="p1" onCreateFeature={vi.fn()} onSaveAsIdea={onSaveAsIdea} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Planning' }));
     const buttons = await screen.findAllByRole('button', { name: 'Save as idea' });
     expect(buttons).toHaveLength(2);
     await userEvent.click(buttons[0]!);
     expect(onSaveAsIdea).toHaveBeenCalledWith('Export the board as PDF?');
+  });
+});
+
+describe('US-139: the chat as its own area', () => {
+  it('AC-2: thread list with title and last use next to the conversation', async () => {
+    await renderChat();
+    expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+    const list = screen.getByRole('navigation', { name: 'Chat threads' });
+    const item = await within(list).findByRole('listitem');
+    expect(within(item).getByRole('button', { name: 'Planning' })).toBeInTheDocument();
+    expect(item).toHaveTextContent(/Last used/);
+    expect(screen.getByText('Select a thread or start a new one.')).toBeInTheDocument();
+    await userEvent.click(within(list).getByRole('button', { name: 'Planning' }));
+    expect(await screen.findByRole('log', { name: 'Messages' })).toBeInTheDocument();
+    expect(screen.queryByText('Select a thread or start a new one.')).not.toBeInTheDocument();
+  });
+
+  it('AC-4: the selected thread and an unsent message survive leaving the area', async () => {
+    const core = await fakeCoreWithEvents({
+      'chat.threads': async () => [{ id: 't1', title: 'Planning', updatedAt: '2026-10-16T10:00:00.000Z', active: false }],
+      'chat.messages': async () => [msg({ id: 'm1', content: 'What next?' })],
+    });
+    function Host() {
+      const [shown, setShown] = useState(true);
+      const [selection, setSelection] = useState<ChatSelection>({ threadId: null, draft: '' });
+      return (
+        <>
+          <button className="btn btn-secondary" type="button" onClick={() => setShown((v) => !v)}>
+            Toggle
+          </button>
+          {shown && <ChatArea session={core.session} projectId="p1" selection={selection} onSelectionChange={setSelection} />}
+        </>
+      );
+    }
+    render(<Host />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Planning' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Half a question');
+    await userEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+    expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveValue('Half a question');
+    expect(await screen.findByText('What next?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Planning' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('AC-5: limited mode says how to enable the chat', async () => {
+    await renderChat({}, 'AI functions are disabled.');
+    expect(screen.getByText('Complete setup to chat with the agent')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Planning' }));
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toBeDisabled();
   });
 });

@@ -3,6 +3,8 @@
 // connection test, finish and skip.
 import type { AgentAdapter } from '../ports/agent-adapter.js';
 import type { SecretStore } from '../settings/settings-service.js';
+import { createRedactor } from '../secrets/redactor.js';
+import { classifyConnectionError, suggestedKeyName, type ConnectionErrorInfo } from './connection-errors.js';
 
 export type SetupState = 'not_started' | 'incomplete' | 'complete';
 export type StepId = 'runtime' | 'provider' | 'git' | 'rules' | 'defaults' | 'summary';
@@ -22,15 +24,22 @@ export interface SetupStore {
   setProvider(kind: string, config: Record<string, unknown>): void;
   setProviderOk(ok: boolean): void;
   setSetupState(state: SetupState): void;
+  /** US-145: the capabilities of the last health check (shown at once on the next start). */
+  lastCapabilities?(): Capabilities | null;
+  saveCapabilities?(capabilities: Capabilities): void;
 }
 
 export type ProviderInput =
   | { kind: 'anthropic_api_key'; apiKey: string }
-  | { kind: 'bedrock'; region: string; profile?: string }
-  | { kind: 'vertex'; region: string; projectId: string }
-  | { kind: 'foundry'; resource: string; apiKey: string };
+  /** US-134: `model` (optional) is passed to Claude Code as ANTHROPIC_MODEL. */
+  | { kind: 'bedrock'; region: string; profile?: string; model?: string }
+  | { kind: 'vertex'; region: string; projectId: string; model?: string }
+  | { kind: 'foundry'; resource: string; apiKey: string; model?: string };
 
-export type ConnectionResult = { ok: true } | { ok: false; error: string };
+export type ConnectionResult =
+  | { ok: true }
+  /** US-133 AC-4: `code` / `explanation` / `nextStep` / `link` for known causes; `error` is always redacted. */
+  | ({ ok: false; error: string } & Partial<ConnectionErrorInfo>);
 
 /** What the AI features need (ADR-018, FR-074). */
 export interface Capabilities {
@@ -41,6 +50,8 @@ export interface Capabilities {
   aiAvailable: boolean;
   /** Why AI actions are disabled, or null. */
   missing: string | null;
+  /** US-145: false while these are the stored capabilities of the last start, before this start's health check. */
+  verified?: boolean;
 }
 
 /** An AI action was requested while the needed capabilities are missing (US-013 AC-2). */
@@ -71,6 +82,8 @@ export interface SetupDeps {
   connectionTest(env: Record<string, string>): Promise<ConnectionResult>;
   /** The available agent adapter, if any. */
   agent?(): Promise<AgentProbe | undefined>;
+  /** Host name of this machine (suggested API key name, US-133). */
+  machineName?(): string;
 }
 
 /** Environment status in Settings (US-110, FR-075); never contains secret values. */
@@ -85,6 +98,8 @@ export interface EnvironmentStatus {
     settings: { name: string; value: string | null }[];
     /** Non-secret form fields (pre-filled when the setup wizard is re-opened). */
     fields: Record<string, string>;
+    /** US-133 AC-2: suggested name for a new Anthropic API key (`specforge-<machine>`). */
+    suggestedKeyName: string;
   };
   git: { status: StepStatus; version: string | null; detail: string };
   rules: { count: number };
@@ -104,6 +119,7 @@ const FIELD_OF: Record<string, string> = {
   CLOUD_ML_REGION: 'region',
   ANTHROPIC_VERTEX_PROJECT_ID: 'projectId',
   ANTHROPIC_FOUNDRY_RESOURCE: 'resource',
+  ANTHROPIC_MODEL: 'model',
 };
 
 function gitStatus(version: string | null): EnvironmentStatus['git'] {
@@ -139,6 +155,13 @@ const secretRef = (name: string): string => `provider/${name}`;
 
 /** Agent environment per provider (Claude Code configuration variables). */
 function providerEnv(input: ProviderInput): { env: ProviderEnv[]; secrets: Record<string, string>; errors: string[] } {
+  const result = baseProviderEnv(input);
+  const model = input.kind === 'anthropic_api_key' ? undefined : input.model?.trim();
+  if (model) result.env.push({ name: 'ANTHROPIC_MODEL', value: model });
+  return result;
+}
+
+function baseProviderEnv(input: ProviderInput): { env: ProviderEnv[]; secrets: Record<string, string>; errors: string[] } {
   const errors: string[] = [];
   const need = (value: string | undefined, label: string): string => {
     if (!value?.trim()) errors.push(`Enter the ${label}.`);
@@ -205,11 +228,28 @@ export class SetupService {
       : needsProvider && !providerConfigured
         ? 'No AI provider is configured.'
         : null;
-    const next: Capabilities = { agentAvailable, providerConfigured, gitAvailable: git !== null, aiAvailable: missing === null, missing };
+    const checked: Capabilities = {
+      agentAvailable,
+      providerConfigured,
+      gitAvailable: git !== null,
+      aiAvailable: missing === null,
+      missing,
+    };
+    this.deps.store.saveCapabilities?.(checked);
+    const next: Capabilities = { ...checked, verified: true };
     const changed = JSON.stringify(next) !== JSON.stringify(this.current);
     this.current = next;
     if (changed) for (const listener of this.listeners) listener(next);
     return next;
+  }
+
+  /** US-145 AC-3: publishes the capabilities of the last start (unverified) until the health check has run. */
+  restoreCapabilities(): Capabilities | null {
+    const last = this.deps.store.lastCapabilities?.() ?? null;
+    if (!last || this.current) return this.current;
+    this.current = { ...last, verified: false };
+    for (const listener of this.listeners) listener(this.current);
+    return this.current;
   }
 
   /** The last published capabilities (null before the first health check). */
@@ -341,6 +381,7 @@ export class SetupService {
         connection,
         settings: env.map((e) => ({ name: e.name, value: 'secretRef' in e ? null : e.value })),
         fields: Object.fromEntries(env.flatMap((e) => ('secretRef' in e || !FIELD_OF[e.name] ? [] : [[FIELD_OF[e.name]!, e.value]]))),
+        suggestedKeyName: suggestedKeyName(this.deps.machineName?.() ?? ''),
       },
       git: gitStatus(await this.deps.gitVersion()),
       rules: { count: this.deps.globalRuleCount() },
@@ -364,11 +405,17 @@ export class SetupService {
   async testConnection(): Promise<ConnectionResult> {
     const record = this.deps.store.setup();
     if (record.providerKind === null) return { ok: false, error: 'Configure an AI provider first.' };
-    const { env } = await this.providerEnv();
+    const { env, secrets } = await this.providerEnv();
     const result = await this.deps.connectionTest(env);
     this.deps.store.setProviderOk(result.ok);
-    if (result.ok) this.deps.store.recordStep('provider', 'done');
-    return result;
+    if (result.ok) {
+      this.deps.store.recordStep('provider', 'done');
+      return result;
+    }
+    // US-133 AC-4: never show a secret; known causes get an explanation and the next step.
+    const error = createRedactor(secrets).text(result.error);
+    const info = classifyConnectionError(error);
+    return info ? { ok: false, error, ...info } : { ok: false, error };
   }
 
   async skipStep(step: StepId): Promise<void> {

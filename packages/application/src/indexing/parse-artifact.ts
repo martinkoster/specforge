@@ -112,7 +112,8 @@ const slug = (text: string) =>
     .trim()
     .replace(/\s+/g, '-');
 
-function splitFrontMatter(path: string, content: string): { data: Record<string, unknown>; body: string } {
+/** Front-matter mapping and Markdown body of a workspace file. */
+export function splitFrontMatter(path: string, content: string): { data: Record<string, unknown>; body: string } {
   const text = content.replace(/\r\n/g, '\n');
   if (!text.startsWith('---\n')) return { data: {}, body: text };
   const end = text.indexOf('\n---', 4);

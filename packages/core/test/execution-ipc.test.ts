@@ -154,6 +154,11 @@ describe('US-051 over IPC', () => {
       result: expect.objectContaining({ outcome: 'success', summary: 'Feature added.', tests: { run: 2, passed: 2, failed: 0 } }),
       unavailableReason: null,
       computedFiles: [{ path: 'src/feature.ts', change: 'A', additions: 2, deletions: 0 }],
+      // US-122: the base implementation skill's DoD items; this agent reports none.
+      dodItems: [
+        { itemId: 'acceptance', text: expect.any(String), status: 'not_reported', note: null },
+        { itemId: 'tests', text: expect.any(String), status: 'not_reported', note: null },
+      ],
     });
     expect(await client.query('pending.list', { projectId: project.id })).toEqual([
       expect.objectContaining({
@@ -178,6 +183,7 @@ describe('US-051 over IPC', () => {
       result: null,
       unavailableReason: 'The agent did not report a structured result.',
       computedFiles: expect.arrayContaining([{ path: 'notes.txt', change: 'A', additions: 1, deletions: 0 }]),
+      dodItems: [expect.objectContaining({ status: 'not_reported' }), expect.objectContaining({ status: 'not_reported' })],
     });
   });
 });

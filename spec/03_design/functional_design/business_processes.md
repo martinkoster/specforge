@@ -171,3 +171,35 @@ Stories can be started individually or per epic (*Start epic*, Release 2, moves 
 10. [SpecForge] When all stories linked to the feature (`feature: FI-xxx`) are Done: feature intent → Done; offers *Create spec baseline*; [User] confirms or skips.
 
 **End state**: Feature delivered and traceable from FI-xxx to code; optional baseline tag. (If [User] withdraws the feature at any step: open change sets discarded, applied delta changes kept, linked not-started stories flagged for keep/delete; Withdrawn is terminal.)
+
+---
+
+## BP-08: Intent workshop (Release 3)
+
+**Purpose**: Develop a usable intent together with the AI when the user does not want to write it alone.  
+**Trigger**: User chooses *Develop with AI* (start wizard or intent phase).
+
+1. [SpecForge] Resolves the intent skill (key points, sections) and opens or resumes the workshop session.
+2. [Agent] Asks the next question for an open key point, with suggested answers.
+3. [User] Answers, picks a suggestion, skips, edits the draft directly, or pauses (→ end; resumable).
+4. [SpecForge] Records a baseline of the intent file; [Agent] updates the intent file (relay) and reports coverage.
+5. [User] Reviews the highlighted change; if unwanted then *Undo last update* → step 2.
+6. If key points are still open and the user continues then goto step 2.
+7. [User] Finishes. [SpecForge] Writes open points under open questions, sets Draft → BP-01 step 2 (quality check, clarification, approval).
+
+**End state**: Draft intent covering the skill's key points; dialogue kept for reference.
+
+---
+
+## BP-09: Definition of done for a story run (Release 3)
+
+**Purpose**: Give the human verifiable evidence that a run meets the project's definition of done before approval (extends BP-02 between "run completes" and "Review").  
+**Trigger**: Implementation or correction run completes.
+
+1. [Agent] Reports every DoD item in the structured result.
+2. [SpecForge] If check commands are declared and confirmed then runs them in the run's execution space (story: *Checking…*); else marks them *awaiting confirmation*.
+3. [SpecForge] Stores the results; moves the story to Review.
+4. [User] Reviews the DoD checklist; may confirm pending commands and *Run checks now*.
+5. [User] Approves (BP-02) or requests corrections with the failed items pre-filled (BP-02 correction loop).
+
+**End state**: Story in Review/Done or a correction run queued; DoD evidence stored with the run.

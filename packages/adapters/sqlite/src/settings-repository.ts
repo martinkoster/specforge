@@ -5,6 +5,15 @@ import { DEFAULT_EXEC_DEFAULTS, type AgentOverrides, type AgentSettings, type Ex
 import type { Database as Sqlite } from 'better-sqlite3';
 
 export type SetupState = 'not_started' | 'incomplete' | 'complete';
+
+/** The capabilities of a health check (US-145; structurally the application's `Capabilities`). */
+export interface StoredCapabilities {
+  agentAvailable: boolean;
+  providerConfigured: boolean;
+  gitAvailable: boolean;
+  aiAvailable: boolean;
+  missing: string | null;
+}
 export type StepOutcome = 'done' | 'skipped';
 
 export interface SetupRecord {
@@ -24,6 +33,7 @@ interface SetupRow {
   provider_ok: number | null;
   agent_defaults: string;
   exec_defaults: string | null;
+  last_capabilities: string | null;
 }
 
 export class SettingsRepository implements SettingsStore, ProjectSettingsStore {
@@ -49,6 +59,22 @@ export class SettingsRepository implements SettingsStore, ProjectSettingsStore {
     const row = this.sqlite.prepare('select agent_overrides from project_settings where project_id = ?').get(projectId) as
       { agent_overrides: string | null } | undefined;
     return row?.agent_overrides ? (JSON.parse(row.agent_overrides) as AgentOverrides) : undefined;
+  }
+
+  /** US-132 AC-3: the project setup checklist card is hidden on the dashboard. */
+  setupChecklistDismissed(projectId: string): boolean {
+    const row = this.sqlite.prepare('select setup_checklist_dismissed from project_settings where project_id = ?').get(projectId) as
+      { setup_checklist_dismissed: number } | undefined;
+    return row?.setup_checklist_dismissed === 1;
+  }
+
+  setSetupChecklistDismissed(projectId: string, dismissed: boolean): void {
+    this.sqlite
+      .prepare(
+        `insert into project_settings (project_id, setup_checklist_dismissed) values (?, ?)
+         on conflict (project_id) do update set setup_checklist_dismissed = excluded.setup_checklist_dismissed`,
+      )
+      .run(projectId, dismissed ? 1 : 0);
   }
 
   setProjectOverrides(projectId: string, overrides: AgentOverrides): void {
@@ -125,5 +151,15 @@ export class SettingsRepository implements SettingsStore, ProjectSettingsStore {
 
   setSetupState(state: SetupState): void {
     this.update('setup_state', state);
+  }
+
+  /** US-145: the capabilities of the last health check (null before the first). */
+  lastCapabilities(): StoredCapabilities | null {
+    const raw = this.row().last_capabilities;
+    return raw ? (JSON.parse(raw) as StoredCapabilities) : null;
+  }
+
+  saveCapabilities(capabilities: StoredCapabilities): void {
+    this.update('last_capabilities', JSON.stringify(capabilities));
   }
 }

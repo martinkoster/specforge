@@ -618,3 +618,91 @@ describe('US-055 AC-2: resume continues the agent session of the stopped run', (
     await b;
   });
 });
+
+describe('US-122 AC-2/AC-3: DoD reports are stored with the result', () => {
+  const dod = [
+    { id: 'tests', text: 'Tests pass.' },
+    { id: 'docs', text: 'README updated.' },
+  ];
+  const prompts = { build: async () => ({ prompt: 'Implement US-001.', systemAppend: 'DoD…', dod }) };
+
+  it('stores one report per item, not_reported for missing ones, and logs ignored unknown ids', async () => {
+    const s = setup({ prompts });
+    const done = s.service.launch(request);
+    await tick();
+    s.adapter.complete(
+      'Done.\n```specforge-result\n{"outcome":"success","summary":"Done.","dod":[{"id":"tests","status":"met","note":"12 passed"},{"id":"lint","status":"met"}]}\n```\n',
+    );
+    await done;
+    expect(s.results[0]).toMatchObject({
+      dodItems: [
+        { itemId: 'tests', status: 'met', note: '12 passed' },
+        { itemId: 'docs', status: 'not_reported', note: null },
+      ],
+    });
+    expect(s.events.some((e) => JSON.stringify(e.payload).includes('Ignored the definition-of-done report for unknown item lint'))).toBe(
+      true,
+    );
+  });
+
+  it('a run without a structured result reports every item as not reported', async () => {
+    const s = setup({ prompts });
+    const done = s.service.launch(request);
+    await tick();
+    s.adapter.complete('No block.');
+    await done;
+    expect(s.results[0]).toMatchObject({ dodItems: [{ status: 'not_reported' }, { status: 'not_reported' }] });
+  });
+});
+
+describe('US-123 AC-1/AC-2: check commands run after the agent, before Review, holding the run slot', () => {
+  const checks = [
+    { id: 'unit', argv: ['pnpm', 'test'] },
+    { id: 'lint', argv: ['pnpm', 'lint'] },
+  ];
+
+  it('shows Checking… (n/m), runs in the execution space without provider secrets, then moves to Review', async () => {
+    let release: () => void = () => undefined;
+    const inputs: unknown[] = [];
+    const s = setup({
+      prompts: { build: async () => ({ prompt: 'Implement US-001.', checks }) },
+      checks: {
+        run: async (input) => {
+          inputs.push({ cwd: input.cwd, env: input.env, checks: input.checks, runId: input.runId, projectId: input.projectId });
+          input.onProgress?.(0, 2);
+          input.onProgress?.(1, 2);
+          await new Promise<void>((r) => (release = r));
+          input.onProgress?.(2, 2);
+          expect(input.redact('key sk-secret-value-123')).toBe('key ***');
+          return [];
+        },
+      },
+    });
+    const done = s.service.launch(request);
+    await tick();
+    s.adapter.complete();
+    await vi.waitFor(() => expect(inputs).toHaveLength(1));
+
+    expect(s.subStates.at(-1)).toBe('checking');
+    expect(s.notices).toContain('Checking… (1/2)');
+    expect(s.completed).toEqual([]);
+    expect(s.finished).toEqual([]);
+    expect(inputs[0]).toEqual({ cwd: '/wt/US-001', env: { LANG: 'C' }, checks, runId: 'run-1', projectId: 'p1' });
+
+    release();
+    await done;
+    expect(s.notices.at(-1)).toBeNull();
+    expect(s.completed).toEqual(['US-001']);
+    expect(s.finished).toEqual(['US-001:completed']);
+    expect(s.statuses.at(-1)).toBe('completed');
+  });
+
+  it('runs without declared checks skip the checking state', async () => {
+    const s = setup({ prompts: { build: async () => ({ prompt: 'Implement US-001.', checks: [] }) }, checks: { run: async () => [] } });
+    const done = s.service.launch(request);
+    await tick();
+    s.adapter.complete();
+    await done;
+    expect(s.subStates).not.toContain('checking');
+  });
+});

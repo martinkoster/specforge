@@ -56,8 +56,27 @@ describe('US-009 AC-1: electron-builder produces per-OS installers in CI', () =>
     const runs = steps.map((s) => s.run ?? '').join('\n');
     expect(runs).toMatch(/pnpm package/);
     expect(runs).toMatch(/pnpm test:packaged/);
-    const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact'));
+    const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact') && s.with?.name?.startsWith('installers-'));
     expect(upload?.with?.path).toMatch(/release/);
+  });
+
+  it('US-148 AC-3: runs the performance tests after packaging and keeps the startup breakdown on every runner', () => {
+    const workflow = parse(readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')) as {
+      jobs: {
+        build: {
+          strategy: { matrix: { os: string[] } };
+          steps: Array<{ run?: string; uses?: string; if?: string; with?: Record<string, string> }>;
+        };
+      };
+    };
+    const { steps, strategy } = workflow.jobs.build;
+    expect(strategy.matrix.os).toEqual(['windows-latest', 'macos-latest', 'ubuntu-latest']);
+    const at = (pattern: RegExp) => steps.findIndex((s) => pattern.test(s.run ?? ''));
+    const perf = steps.flatMap((s, i) => (/pnpm test:perf/.test(s.run ?? '') ? [i] : []));
+    expect(perf.length).toBeGreaterThan(0);
+    for (const i of perf) expect(i).toBeGreaterThan(at(/^pnpm package/));
+    const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact') && s.with?.path?.includes('startup-budget'));
+    expect(upload?.if).toBe('always()');
   });
 });
 

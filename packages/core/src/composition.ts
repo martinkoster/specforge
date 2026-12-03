@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Core composition root: opens the database and wires adapters, application services and IPC handlers (ADR-002, ADR-003).
 import { randomUUID } from 'node:crypto';
+import { homedir, hostname } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -11,6 +12,8 @@ import {
   specCommitMessage,
   SpecRunService,
   ChatService,
+  WorkshopService,
+  baseSkill,
   buildDashboard,
   EpicService,
   EpicReviewService,
@@ -42,6 +45,11 @@ import {
   INTENT_TEMPLATE,
   type ClarificationRecord,
   QualityService,
+  PROJECT_SKILLS_FOLDER,
+  CheckRunner,
+  CheckService,
+  SkillService,
+  INSTRUCTIONS_PATH,
   MergeDetector,
   type GenerationTarget,
   ArtifactAccessError,
@@ -72,6 +80,7 @@ import {
   nextStep,
   orderQueue,
   phaseStepper,
+  setupChecklist,
   specLayout,
   usageTotals,
   unapprovedInputs,
@@ -85,6 +94,7 @@ import {
   FeatureEventRepository,
   BaselineRepository,
   ChatChangeRepository,
+  WorkshopRepository,
   EpicReviewRepository,
   ArtifactRevisionRepository,
   DecisionItemRepository,
@@ -100,9 +110,10 @@ import {
   SettingsRepository,
   openDatabase,
 } from '@specforge/sqlite';
-import { identify, killOrphan, killTree, listDescendants } from '@specforge/process';
+import { identify, killOrphan, killTree, listDescendants, runCommand } from '@specforge/process';
 import { DEFAULT_EXCLUSIONS, SnapshotBaselines, SnapshotStore } from '@specforge/snapshot';
 import { ProjectFolderProbe, WorkspaceFiles } from '@specforge/workspace-fs';
+import { detectCloudCredentials } from './cloud-credentials.js';
 import { createDependencyHandlers } from './handlers/dependency-handlers.js';
 import { createProjectHandlers } from './handlers/project-handlers.js';
 import { createRuleHandlers } from './handlers/rule-handlers.js';
@@ -110,7 +121,14 @@ import { createRuntimeHandlers } from './handlers/runtime-handlers.js';
 import { createSystemHandlers } from './handlers/system-handlers.js';
 import { ProjectContexts } from './project-context.js';
 import { ReviewFiles } from './review.js';
-import { ContextPromptBuilder, CoreExecutionSpaces, snapshotRoot, type ProjectWorkspace } from './execution.js';
+import {
+  ContextPromptBuilder,
+  CoreExecutionSpaces,
+  claudeSkillFiles,
+  projectSkillFiles,
+  snapshotRoot,
+  type ProjectWorkspace,
+} from './execution.js';
 import { pruneLogs } from './log-retention.js';
 import { createScheduler, notifyScheduler } from './scheduling.js';
 
@@ -131,6 +149,20 @@ export interface CoreOptions {
   claudeCode?: boolean;
   /** Opens a (validated, absolute) file with the OS default application (main process, US-057). */
   openPath?(path: string): Promise<void>;
+  /** US-144: start steps for the splash screen (posted to main by the core process). */
+  onStartup?(report: StartupReport): void;
+  /** US-148: start marks of the core in wall-clock time (the process entry adds spawned, modules loaded and ready). */
+  onMark?(name: 'database-open' | 'reopen-done', at: number): void;
+  /** Tests only (US-145): the background start (environment check, reopen) waits for this promise. */
+  startupGate?: Promise<void>;
+}
+
+/** A start step of the core (US-144, FR-136): the page shows them on the splash screen. */
+export interface StartupReport {
+  step: 'core' | 'environment' | 'project';
+  state: 'running' | 'done' | 'failed' | 'skipped';
+  /** The name of the project being reopened. */
+  project?: string;
 }
 
 /** Common test/build/Git read commands offered as global rules during setup (no project is open yet). */
@@ -148,6 +180,9 @@ const SETUP_COMMANDS = [
   'git log',
 ];
 
+/** US-146: background work of the reopen starts at the latest this long after the reopen without a first-screen report. */
+const FIRST_SCREEN_FALLBACK_MS = 5000;
+
 const NO_SECRET_STORAGE: SecretStore = {
   set: () => Promise.reject(new Error('Secret storage is not available in this process.')),
   get: async () => undefined,
@@ -158,6 +193,8 @@ export type CoreEventEmitter = <N extends EventName>(name: N, payload: EventPayl
 
 export interface Core {
   handlers: ContractHandlers;
+  /** US-146: the first screen is interactive (from main); deferred background work of the reopen starts now. */
+  firstScreen(): void;
   /** Connects the event stream of the current UI connection (one per core start). */
   setEmitter(emit: CoreEventEmitter): void;
   close(): Promise<void>;
@@ -177,16 +214,34 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
 const RUNTIME_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', mock: 'the test agent' };
 
 export async function createCore(options: CoreOptions): Promise<Core> {
+  const startup = (report: StartupReport) => {
+    try {
+      options.onStartup?.(report);
+    } catch {
+      // Start steps are informational only.
+    }
+  };
+  const mark = (name: 'database-open' | 'reopen-done') => {
+    try {
+      options.onMark?.(name, Date.now());
+    } catch {
+      // Start marks are informational only.
+    }
+  };
   const database = openDatabase({ dir: options.appDataDir });
+  mark('database-open');
+  startup({ step: 'core', state: 'done' });
   const projects = new ProjectRepository(database.db);
   const index = new IndexRepository(database.sqlite);
   const folders = new ProjectFolderProbe();
   const contexts = new ProjectContexts({
     index,
     watch: options.watch ?? true,
-    onIndexed: (projectId) => {
+    onIndexed: (projectId, paths) => {
       syncFeatures(projectId);
       projectChanged(projectId);
+      // US-119 AC-5: external edits of skill files refresh the skills settings.
+      if (paths.some((p) => p.startsWith(`${PROJECT_SKILLS_FOLDER}/`))) skillsChanged(projectId);
     },
     onReconcile: (projectId, event) => {
       if (event.type === 'story-added') void epics.storiesAdded(projectId, [event.storyId]).catch(() => undefined);
@@ -205,6 +260,32 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     if (!path) throw new IpcError('NOT_FOUND', `Unknown project ${projectId}.`);
     return new WorkspaceFiles(path, { artifactRoots: [specRootOf(projectId), '.specforge'] });
   };
+  // US-117: effective skills from the bundled base skills and `.specforge/skills/**/SKILL.md` (ADR-027); project instructions (FR-050).
+  const skills = new SkillService({
+    skillFiles: (projectId) => projectSkillFiles(workspaceFiles(projectId)),
+    files: (projectId) => workspaceFiles(projectId),
+    // US-120: `.claude/**` is read only for the explicit import (NFR-034).
+    claudeSkillFiles: (projectId) => claudeSkillFiles(workspaceRoot(projectId)),
+    layout: (projectId) => specLayout(specRootOf(projectId)),
+  });
+  function workspaceRoot(projectId: string): string {
+    const current = contexts.current;
+    if (current?.projectId === projectId) return current.root;
+    const path = paths.get(projectId);
+    if (!path) throw new IpcError('NOT_FOUND', `Unknown project ${projectId}.`);
+    return path;
+  }
+  const skillsChanged = (projectId: string) => {
+    if (!closing) emit?.('skills.changed', { projectId });
+  };
+  /** Skill changes made in the settings are announced at once (the watcher ignores SpecForge's own writes). */
+  const changedSkills = async <T extends { ok: boolean }>(projectId: string, result: Promise<T>): Promise<T> => {
+    const r = await result;
+    if (r.ok) skillsChanged(projectId);
+    return r;
+  };
+  const projectInstructions = async (projectId: string) =>
+    ((await workspaceFiles(projectId).read(INSTRUCTIONS_PATH))?.content ?? '').trim() || null;
   const reindexIn = async (projectId: string, path: string) => {
     const current = contexts.current;
     const result =
@@ -594,7 +675,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const project = await projects.get(id);
         if (!project) throw new IpcError('NOT_FOUND', `Unknown project ${id}.`);
         specRoots.set(id, project.specRoot);
-        await contexts.activate(id, project.workspacePath, project.specRoot);
+        // US-146: the reopen at start defers the watcher until the first screen is interactive.
+        await contexts.activate(id, project.workspacePath, project.specRoot, { deferWatch: deferWatchFor === id });
         syncFeatures(id);
       },
     },
@@ -604,23 +686,42 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // US-024: merge checks of the open project (open, interval, focus, after SpecForge Git operations).
   let watchMerges: (projectId: string) => void = () => undefined;
-  const opened = async <T extends { id: string }>(open: () => Promise<T>): Promise<T> => {
+  // US-146: the project reopened at start defers watcher, merge checks and the Git check (startBackground).
+  let deferWatchFor: string | null = null;
+  const opened = async <T extends { id: string }>(open: () => Promise<T>, options: { deferGit?: boolean } = {}): Promise<T> => {
     const project = await mapped(open);
     currentProjectId = project.id;
     const vcs = (project as { vcs?: { mode: 'git' | 'none' } }).vcs;
     if (vcs) vcsModes.set(project.id, vcs.mode);
     const path = (project as { path?: string }).path;
     if (path) paths.set(project.id, path);
-    watchMerges(project.id);
+    if (!options.deferGit) watchMerges(project.id);
     return project;
   };
 
-  // UC-002: SpecForge starts with the last opened project if its folder still exists. It is reopened while the rest
-  // of the core starts and the capabilities are checked (NFR-003); the core is ready once both are done.
+  // UC-002: SpecForge starts with the last opened project if its folder still exists. US-145 (ADR-031): the core is
+  // ready before it is reopened; shell.state names it meanwhile and project requests wait for the reopen.
+  const recent = (await projects.list()).filter((p) => p.lastOpenedAt).sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
+  const last = recent[0] && (await folders.exists(recent[0].workspacePath)) ? recent[0] : undefined;
+  let reopeningProject: { projectId: string; name: string } | null = last ? { projectId: last.id, name: last.name } : null;
+  let reopenFailed: { name: string; reason: string } | null = null;
+  // US-144: the splash names the project it is opening; a missing folder opens the start screen instead.
+  startup(last ? { step: 'project', state: 'running', project: last.name } : { step: 'project', state: 'skipped' });
   const reopening = (async () => {
-    const recent = (await projects.list()).filter((p) => p.lastOpenedAt).sort((a, b) => b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
-    for (const project of recent.slice(0, 1)) {
-      if (await folders.exists(project.workspacePath)) await opened(() => service.openById(project.id)).catch(() => undefined);
+    if (!last) return;
+    try {
+      await options.startupGate;
+      deferWatchFor = last.id;
+      await opened(() => service.openById(last.id, { cachedVcs: true }), { deferGit: true }).catch((e: unknown) => {
+        // US-145 AC-2: the start screen names why the last project could not be opened.
+        reopenFailed = { name: last.name, reason: e instanceof Error ? e.message : String(e) };
+      });
+    } finally {
+      deferWatchFor = null;
+      reopeningProject = null;
+      startup({ step: 'project', state: 'done', project: last.name });
+      mark('reopen-done');
+      if (!closing) emit?.('project.changed', { projectId: last.id });
     }
   })();
 
@@ -644,6 +745,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const spaceManager = new ExecutionSpaceManager(git);
   const setup = new SetupService({
     store: settingsStore,
+    machineName: () => hostname(),
     secrets: options.secrets ?? NO_SECRET_STORAGE,
     runtime: async () => {
       const runtime = runtimes.get('claude-code');
@@ -742,6 +844,27 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const snapshot = settings.snapshot(projectId);
     return { maxRunDurationS: snapshot.exec.maxRunDurationS, idleTimeoutS: snapshot.exec.idleTimeoutS, agent: snapshot.agent };
   };
+  const checkRunner = new CheckRunner({
+    processes: { run: (argv, opts) => runCommand(argv, opts) },
+    store: execution,
+    now: () => new Date().toISOString(),
+  });
+  // US-124: confirming check commands and *Confirm and run checks* in Review.
+  const checks = new CheckService({
+    skills,
+    store: execution,
+    runner: checkRunner,
+    space: async (runId) => {
+      const space = execution.executionSpace(runId);
+      const run = execution.run(runId);
+      if (!space || !run) return undefined;
+      const cwd = space.mode === 'worktree' ? space.worktreePath : workspaceRoot(run.projectId);
+      return cwd && existsSync(cwd) ? { cwd } : undefined;
+    },
+    storyStatus: (projectId, storyId) => index.stories(projectId).find((s) => s.storyId === storyId)?.status,
+    env: (projectId) => runEnv(projectId),
+    now: () => new Date().toISOString(),
+  });
   const runs = new ExecutionService({
     store: execution,
     spaces: new CoreExecutionSpaces({
@@ -752,7 +875,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       spaces: spaceManager,
       snapshots: (projectId) => new SnapshotStore(snapshotRoot(options.appDataDir, projectId)),
     }),
-    prompts: new ContextPromptBuilder(workspaceOf, index, execution),
+    prompts: new ContextPromptBuilder(workspaceOf, index, execution, skills),
     adapter: agentAdapter,
     env: runEnv,
     config: runConfig,
@@ -763,6 +886,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return request.parentRunId ? (execution.run(request.parentRunId)?.agentSessionId ?? undefined) : undefined;
     },
     processes: { identify, killTree: (pid) => killTree(pid) },
+    // US-123 (ADR-028): confirmed check commands, run by SpecForge in the execution space after the agent.
+    checks: checkRunner,
     implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
     transitions: {
       completed: async (projectId, storyId) => {
@@ -869,6 +994,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
     },
     now: () => new Date().toISOString(),
+    skills,
+    instructions: projectInstructions,
   });
 
   // US-083: AI review and clarification of wizard drafts (read-only feature_review runs).
@@ -907,7 +1034,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   setup.onCapabilities((capabilities) => {
     if (!closing) emit?.('capabilities.changed', capabilities);
   });
-  await Promise.all([setup.checkCapabilities(), reopening]);
+  // US-145 AC-3: the capabilities of the last start at once (unverified); the health check runs in the background.
+  setup.restoreCapabilities();
+  startup({ step: 'environment', state: 'running' });
+  void (async () => {
+    await options.startupGate;
+    await setup.checkCapabilities().catch(() => undefined);
+    startup({ step: 'environment', state: 'done' });
+  })();
   const rechecked = async <T>(result: T): Promise<T> => {
     await setup.checkCapabilities();
     return result;
@@ -915,6 +1049,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // US-029: AI quality checks (read-only runs) and their findings.
   const quality = new QualityService({
+    skills,
+    instructions: projectInstructions,
     store: execution,
     adapter: agentAdapter,
     workspace: (projectId) => ({
@@ -1209,6 +1345,81 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
   });
 
+  // US-127 (ADR-029): intent workshop — `workshop` runs resuming the agent session, writes only to the intent file
+  // through the relay, per-turn baselines of the intent file as git blobs / snapshot objects.
+  const workshopSessions = new WorkshopRepository(database.sqlite);
+  const workshop = new WorkshopService({
+    store: execution,
+    sessions: workshopSessions,
+    adapter: agentAdapter,
+    skills,
+    workspace: (projectId) => ({
+      root: specFolder(projectId, '.'),
+      nonGit: vcsModes.get(projectId) === 'none',
+      specRoot: specRootOf(projectId),
+    }),
+    files: (projectId) => workspaceFiles(projectId),
+    blobs: {
+      put: async (projectId, content) =>
+        vcsModes.get(projectId) === 'none'
+          ? new SnapshotStore(snapshotRoot(options.appDataDir, projectId)).putObject(Buffer.from(content, 'utf8'))
+          : workspaceTrees.get().writeBlob(specFolder(projectId, '.'), content),
+      get: async (projectId, ref) => {
+        if (vcsModes.get(projectId) !== 'none')
+          return (await workspaceTrees.get().content(specFolder(projectId, '.'), ref))?.toString('utf8');
+        try {
+          return new SnapshotStore(snapshotRoot(options.appDataDir, projectId)).readObject(ref).toString('utf8');
+        } catch {
+          return undefined;
+        }
+      },
+    },
+    onIntentChanged: async (projectId, path, runId) => {
+      if (runId) await approvals.markDraftAfterAiChange(projectId, [path], runId).catch(() => undefined);
+      await reindexIn(projectId, path).catch(() => undefined);
+      projectChanged(projectId);
+    },
+    onUpdated: (session) => {
+      if (!closing) emit?.('workshop.updated', { projectId: session.projectId, sessionId: session.id });
+    },
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    newId: randomUUID,
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    now: () => new Date().toISOString(),
+  });
+
+  // US-132 (FR-122, ADR-017): the project setup checklist from the current project state.
+  const setupChecklistOf = async (projectId: string) => {
+    const layout = specLayout(specRootOf(projectId));
+    const intent = index.artifacts(projectId).find((a) => a.path === layout.intentPath);
+    const [skillList, implementation, pendingChecks] = await Promise.all([
+      skills.list(projectId),
+      skills.resolve(projectId, 'implementation'),
+      checks.pending(projectId),
+    ]);
+    const baseDod = baseSkill('implementation').dod;
+    return setupChecklist({
+      specRootExists: existsSync(specFolder(projectId, layout.root)),
+      specRoot: layout.root,
+      intent: !intent ? 'missing' : intent.approval === 'approved' ? 'approved' : 'draft',
+      projectSkills: skillList.skills.filter((s) => s.source === 'project').length,
+      implementationDod: JSON.stringify(implementation.dod) === JSON.stringify(baseDod) ? 'base' : 'project',
+      checks: pendingChecks.state,
+      checkCount: pendingChecks.checks.length,
+      approvalRules: rules.effective(projectId).filter((r) => !r.disabled).length,
+      aiAvailable: setup.capabilities()?.aiAvailable ?? false,
+    });
+  };
+
+  // US-129: sessions of the previous start are paused; turns interrupted by closing SpecForge are failed.
+  workshop.recover();
+
   // US-060: the recommended next step over the indexed project state (ADR-017).
   const GENERATED_PHASE: Partial<Record<GenerationTarget, SpecPhase>> = {
     requirements: 'requirements',
@@ -1343,6 +1554,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       }),
     'setup.state': () => setup.state(),
     'setup.environment': () => setup.environment(),
+    'setup.cloudCredentials': async () => detectCloudCredentials({ platform: process.platform, home: homedir(), env: process.env }),
     'setup.saveProvider': async ({ provider }) => rechecked(await setup.saveProvider(provider)),
     'setup.testConnection': async () => rechecked(await setup.testConnection()),
     'capabilities.get': async () => setup.capabilities() ?? setup.checkCapabilities(),
@@ -1702,6 +1914,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return { id: thread.id, title: thread.title };
     },
     'chat.send': async ({ threadId, text }) => chat.send(threadId, text),
+    'workshop.start': async ({ projectId, intentPath }) => workshop.start(projectId, intentPath),
+    'workshop.answer': async ({ sessionId, answer }) => workshop.answer(sessionId, answer),
+    'workshop.undo': async ({ sessionId }) => workshop.undo(sessionId),
+    'workshop.finish': async ({ sessionId }) => workshop.finish(sessionId),
+    'workshop.pause': async ({ sessionId }) => workshop.pause(sessionId),
+    'setupChecklist.dismiss': async ({ projectId, dismissed }) => {
+      settingsStore.setSetupChecklistDismissed(projectId, dismissed);
+      projectChanged(projectId);
+      return { ok: true as const };
+    },
     'runs.cancel': async ({ runId }) => {
       const run = execution.run(runId);
       if (!run?.storyId) return { ok: false as const, reason: `Run ${runId} is not active.` };
@@ -1818,6 +2040,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         })),
       });
     },
+    'workshop.get': async ({ sessionId }) => workshop.get(sessionId) ?? null,
+    'workshop.current': async ({ projectId }) => workshop.current(projectId) ?? null,
+    'setupChecklist.get': async ({ projectId }) => ({
+      items: await setupChecklistOf(projectId),
+      dismissed: settingsStore.setupChecklistDismissed(projectId),
+    }),
     'chat.threads': async ({ projectId }) =>
       chat.threads(projectId).map((t) => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, active: chat.isAnswering(t.id) })),
     'chat.messages': async ({ threadId }) =>
@@ -1853,6 +2081,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return {};
     },
     'runs.context': async ({ runId }) => ({ context: execution.contextDigest(runId) }),
+    'runs.skills': async ({ runId }) => {
+      const used = execution.runSkills(runId);
+      const projectId = execution.run(runId)?.projectId;
+      if (used.length === 0 || !projectId) return used.map((u) => ({ ...u, changed: false }));
+      const current = await skills.all(projectId).catch(() => undefined);
+      return used.map((u) => ({ ...u, changed: !!current && current.skills[u.artifact].uses.contentHash !== u.contentHash }));
+    },
     'runs.result': async ({ runId }) => execution.runResult(runId) ?? null,
     'runs.events': async ({ runId, afterSeq, limit }) => execution.runEvents(runId, afterSeq ?? 0, limit ?? -1),
     'runs.search': async ({ runId, query }) => ({
@@ -1885,6 +2120,27 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       }));
     },
     'projectSettings.get': ({ projectId }) => projectSettings.get(projectId),
+    'skills.list': ({ projectId }) => skills.list(projectId),
+    'skills.get': ({ projectId, artifact }) => skills.detail(projectId, artifact),
+    'skills.customize': ({ projectId, artifact }) => changedSkills(projectId, skills.customize(projectId, artifact)),
+    'skills.save': ({ projectId, artifact, form, expectedHash }) =>
+      changedSkills(projectId, skills.save(projectId, artifact, form, expectedHash)),
+    'skills.reset': ({ projectId, artifact }) => changedSkills(projectId, skills.reset(projectId, artifact)),
+    'skills.importCandidates': ({ projectId }) => skills.importCandidates(projectId),
+    'checks.pending': ({ projectId }) => checks.pending(projectId),
+    'checks.confirm': async ({ projectId, fingerprint }) => {
+      const result = await checks.confirm(projectId, fingerprint);
+      if (result.ok) skillsChanged(projectId);
+      return result;
+    },
+    'checks.runNow': async ({ runId }) => {
+      const result = await checks.runNow(runId);
+      const projectId = execution.run(runId)?.projectId;
+      if (result.ok && projectId) projectChanged(projectId);
+      return result;
+    },
+    'runs.checks': async ({ runId }) => execution.checkResults(runId),
+    'skills.import': ({ projectId, items, replace }) => changedSkills(projectId, skills.import(projectId, items, replace)),
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),
@@ -1916,12 +2172,51 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         pendingDecisions: current ? pendingCount(pendingOf(current.id)) : 0,
         storyCount: current ? index.storyIds(current.id).length : 0,
         nextStep: current ? nextStepOf(current.id, current.vcsMode) : null,
+        reopening: reopeningProject,
+        setupState: settingsStore.setup().setupState,
+        reopenFailed: current ? null : reopenFailed,
       };
     },
   };
 
+  // US-146 AC-2: after the first screen is interactive (main reports it; at the latest after a fallback delay), the
+  // reopened project starts its watcher (with a fast reconcile), its merge checks and the Git check of its mode.
+  let background: 'waiting' | 'started' = 'waiting';
+  const startBackground = () => {
+    if (background === 'started') return;
+    background = 'started';
+    const projectId = currentProjectId;
+    if (!projectId || closing) return;
+    watchMerges(projectId);
+    void contexts.startWatching(projectId).catch(() => undefined);
+    void service
+      .refreshVcs(projectId)
+      .then((vcs) => {
+        if (!vcs || closing) return;
+        vcsModes.set(projectId, vcs.mode);
+        emit?.('project.changed', { projectId });
+      })
+      .catch(() => undefined);
+  };
+  void reopening.then(() => {
+    if (!closing) setTimeout(startBackground, FIRST_SCREEN_FALLBACK_MS).unref?.();
+  });
+
+  // US-145 AC-4: while the last project is reopened in the background, requests wait for it instead of failing on a
+  // project that is not open yet. The shell state and the capabilities answer at once (they drive the splash).
+  const ANSWER_DURING_REOPEN = new Set(['shell.state', 'capabilities.get', 'system.ping']);
+  const gated = handlers as Record<string, (input: never) => Promise<unknown>>;
+  for (const [name, handler] of Object.entries(gated)) {
+    if (ANSWER_DURING_REOPEN.has(name)) continue;
+    gated[name] = async (input: never) => {
+      if (reopeningProject) await reopening;
+      return handler(input);
+    };
+  }
+
   return {
     handlers,
+    firstScreen: () => void reopening.then(startBackground),
     setEmitter(next) {
       emit = next;
     },
@@ -1932,7 +2227,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       broker.shutdown();
       await runs.shutdown();
       await scheduler.idle();
-      await Promise.allSettled([specRuns.idle(), quality.idle(), clarifications.idle(), merges.idle(), chat.idle()]);
+      await Promise.allSettled([specRuns.idle(), quality.idle(), clarifications.idle(), merges.idle(), chat.idle(), workshop.idle()]);
       await contexts.close();
       database.close();
     },

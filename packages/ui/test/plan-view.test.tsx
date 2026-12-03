@@ -282,3 +282,15 @@ describe('Kanban area wiring of recheck, recovery and new dependencies', () => {
     expect(add).toHaveBeenCalledWith({ projectId: 'p1', from: 'US-003', to: 'US-012', type: 'blocking', rationale: 'Needs it.' });
   });
 });
+
+describe('US-142 AC-1: View plan from the dashboard', () => {
+  it('the board opens on the plan view when asked to', async () => {
+    const session = await fakeCore({
+      'board.get': async () => board,
+      'plan.get': async () => ({ limit: 3, waves: [], criticalPath: [], epicEdges: [] }),
+    });
+    render(<KanbanArea session={session} projectId="p1" onChanged={vi.fn()} initialView="plan" />);
+    expect(await screen.findByText(/nothing left to plan/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Plan' })).toBeChecked();
+  });
+});

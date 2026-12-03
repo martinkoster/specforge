@@ -17,6 +17,7 @@ const TONES: Record<string, Tone> = {
   queued: 'info',
   preparing: 'info',
   running: 'info',
+  checking: 'info',
   awaiting_approval: 'warning',
   awaiting_permission: 'warning',
   awaiting_answers: 'warning',

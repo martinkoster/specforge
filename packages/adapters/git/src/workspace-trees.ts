@@ -3,7 +3,7 @@
 // the user's index, so the stat cache is reused) after `git add -A`; `.gitignore` is respected; the user's index and
 // working tree are untouched. The diff between the baseline tree and a fresh tree covers every changed file — also
 // those changed by approved shell commands.
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { GitClient } from './git-client.js';
@@ -51,6 +51,18 @@ export class WorkspaceTrees {
       changes.push({ path: parts[i + 1]!, change, beforeRef: ZERO.test(src) ? null : src, afterRef: ZERO.test(dst) ? null : dst });
     }
     return changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
+  /** US-127 (ADR-029): stores content as a blob in the object database (index and working tree untouched). */
+  async writeBlob(repo: string, content: string): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'sf-blob-'));
+    try {
+      const file = join(dir, 'content');
+      await writeFile(file, content, 'utf8');
+      return (await this.git.run(repo, ['hash-object', '-w', '--no-filters', '--', file])).trim();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   /** Content of a blob, or undefined if it does not exist. */

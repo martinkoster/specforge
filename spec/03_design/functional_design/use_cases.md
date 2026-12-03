@@ -31,7 +31,7 @@
 
 ## UC-002: Open / reopen project
 **Actor(s)**: User
-**Trigger**: User selects a project from the list, or SpecForge starts with a last-opened project.
+**Trigger**: User selects a project from the list, or SpecForge starts with a last-opened project (from Release 3 behind the startup splash screen, which shows *Opening “<project>”*; FR-136, UF-25).
 **Preconditions**: Project is registered.
 **Main Success Flow**:
 1. System verifies the workspace path exists.
@@ -488,16 +488,17 @@
 **Trigger**: User opens a project or clicks *Dashboard*.
 **Main Success Flow**:
 1. System shows: phase stepper, recommended next step with action button, story statistics per state, progress, approved-but-unmerged branches (UC-049), active/queued runs, pending decisions, epics widget (status, progress, *Review epic*; FR-101), active features widget with mini steppers and next steps (Release 2, FR-113), idea inbox counter (Release 2, FR-113), usage & cost (Release 2), recent activity, artifact list per phase with states (incl. epics), Kanban link, chat panel.
+1b. (Release 3, FR-135) Layout: focus zone (next step + chips for pending decisions, open workshop, draft features, open setup items), progress column, context column with the chat card, then artifacts and recent activity.
 2. User clicks the next-step button → system navigates to the corresponding screen/action.
 3. User clicks an artifact → artifact viewer; Kanban link → board; an epic → board filtered to its lane; a feature card → its current phase (Release 2).
 **Alternative Flows**:
 - 1a. No stories: Kanban link disabled with hint and shortcut to the User stories phase.
 - 1b. Limited mode: banner "Complete setup to enable AI" with action.
-**Related Requirements**: FR-033, FR-054, FR-085, FR-086, FR-087, FR-088, FR-090, FR-101, FR-113
+**Related Requirements**: FR-033, FR-054, FR-085, FR-086, FR-087, FR-088, FR-090, FR-101, FR-113, FR-135
 
 ## UC-035: Chat with the project agent
 **Actor(s)**: User, Agent
-**Trigger**: User types in the dashboard chat panel or opens a chat thread.
+**Trigger**: User types in the dashboard chat panel (from Release 3: the *Chat* area, reached from the sidebar or the dashboard chat card, FR-135) or opens a chat thread.
 **Preconditions**: Setup complete (not limited mode).
 **Main Success Flow**:
 1. User selects an existing thread or creates a new one.
@@ -512,7 +513,7 @@
 - 4a. (Release 2) Write to a file touched by an active run's branch: prompt shows *Overlap with US-x*.
 - 5a. (Release 2) User clicks *Revert*: system restores the file(s) (git: previous content; non-git: pre-message snapshot) and records the revert.
 **Postconditions**: Thread persisted; changes tracked.
-**Related Requirements**: FR-089, FR-091, FR-092, FR-023, FR-032, FR-116, NFR-031
+**Related Requirements**: FR-089, FR-091, FR-092, FR-023, FR-032, FR-116, FR-135, NFR-031
 
 ## UC-036: Plan implementation waves (Release 2)
 **Actor(s)**: User
@@ -685,6 +686,92 @@
 
 ---
 
+## G. Guided project start and artifact skills (Release 3)
+
+## UC-050: Develop the intent in the intent workshop (Release 3)
+**Actor(s)**: User, Agent
+**Trigger**: User chooses *Develop with AI* in the start wizard or the intent phase (or *Resume workshop*).
+**Preconditions**: Project open; not in limited mode (otherwise only *Write intent myself* is offered); no other open workshop session for the intent (else it is resumed).
+**Main Success Flow**:
+1. System resolves the intent skill (UC-051) and opens the workshop view: dialogue left, live draft of the intent file right, coverage indicator with the skill's key points.
+2. System starts a `workshop` run with the intent skill, the current intent file (empty, as-is draft of an adopted codebase, or existing intent) and the coverage so far.
+3. Agent asks one question with suggested answers and reports the key point it addresses.
+4. User picks a suggestion, edits it or answers freely (or *Skip*).
+5. System records a baseline of the intent file and resumes the session with the answer; the agent updates the intent file (write limited to that file, through the permission relay) and returns the updated coverage and the next question.
+6. System shows the changed draft sections highlighted and updates the coverage indicator. Steps 3–6 repeat.
+7. When all key points are covered, the agent proposes to finish; user clicks *Finish*. System writes open points under *Open questions*, sets the intent to Draft and offers *Run quality check* / *Approve* (UC-004, UC-033).
+**Alternative Flows**:
+- 2a. Adopted codebase (FR-121): the draft starts from the as-is intent; the first questions concern *Desired change*; the as-is part is kept unless the user edits it.
+- 4a. *Undo last update*: system restores the intent file from the turn baseline (3-way if edited since) and marks the turn reverted.
+- 4b. User edits the draft directly: the next turn passes the edited file to the agent.
+- Any step: *Pause* (or closing the view / app) keeps the session; *Resume* continues with session resume or, if the agent session is gone, a new session with the stored dialogue summary.
+- 7a. User finishes with open key points: they are listed under open questions; the indicator stays partial.
+**Postconditions**: Intent file written (Draft); workshop session finished; dialogue and coverage stored.
+**Related Requirements**: FR-118, FR-119, FR-120, FR-121, FR-005, FR-013
+
+## UC-051: Manage artifact skills (Release 3)
+**Actor(s)**: User
+**Trigger**: User opens Settings → Project → Skills, or follows a link from the project setup checklist.
+**Preconditions**: Project open.
+**Main Success Flow**:
+1. System lists every artifact type with its effective skill: *base*, *project (extend)* or *project (replace)*, and validation status.
+2. User selects *stories* → *Customize*. System creates `.specforge/skills/stories/SKILL.md` from a template (`mode: extend`, empty rules) and opens the editor.
+3. User edits rules, required sections/fields (and for *implementation*: definition-of-done items and check commands) and saves.
+4. System validates the front-matter and shows the effective skill and a diff against the base skill.
+**Alternative Flows**:
+- 2a. *Import Claude skills*: system lists `.claude/skills/*/SKILL.md` with a preview; user assigns artifact type and mode per skill; system copies them to `.specforge/skills/` adding the SpecForge fields; originals unchanged (FR-127).
+- 3a. Switch *extend* ↔ *replace*: the effective skill preview changes accordingly.
+- 4a. Invalid front-matter: error shown; runs use the base skill until fixed.
+- *Reset to base*: after confirmation the project skill folder is deleted.
+- Changed check commands (implementation skill) require confirmation (UC-052).
+**Postconditions**: Project skill files in the workspace; the next run of that artifact type uses the effective skill and records its version.
+**Related Requirements**: FR-123, FR-124, FR-125, FR-126, FR-127, FR-128
+
+## UC-052: Check the definition of done of a run (Release 3)
+**Actor(s)**: User, Agent, SpecForge (check runner)
+**Trigger**: An implementation or correction run completes.
+**Preconditions**: Effective implementation skill with DoD items and/or check commands.
+**Main Success Flow**:
+1. The run prompt contained the DoD; the agent's structured result reports every item (met / not met / n/a + note).
+2. System compares the declared check commands with the project's confirmed set (fingerprint). All confirmed → system runs them one by one in the run's worktree / snapshot workspace (arg arrays, timeout, redacted output); story shows *Checking…*.
+3. System evaluates exit code and optional pass condition per command, stores the results and moves the story to Review.
+4. Review shows the DoD checklist: agent items and command results with source, output on demand.
+5. User approves (also with failed items) or requests corrections; failed items are pre-filled into the correction feedback.
+**Alternative Flows**:
+- 2a. Unconfirmed or changed commands: they are shown as *awaiting confirmation* and not run; the review offers *Confirm commands* (lists the exact commands; confirmation applies to later runs) and *Run checks now* after confirming.
+- 2b. Command times out: result *timed out*; remaining commands still run.
+- 1a. Agent omits an item: shown as *not reported*.
+**Postconditions**: Check results and DoD reports stored with the run; human decision recorded.
+**Related Requirements**: FR-129, FR-130, FR-131, FR-132, FR-036, FR-047
+
+## UC-053: Set up AI provider access with guidance (Release 3)
+**Actor(s)**: User
+**Trigger**: Provider step of the setup wizard, or Settings → Environment → *Change provider*.
+**Preconditions**: Agent runtime verified (else the step explains the dependency).
+**Main Success Flow (Anthropic API key)**:
+1. System shows the guide: *Open Claude Console* (opens the API key page in the default browser), steps for workspace, key name (suggested `specforge-<machine>`), spend limit.
+2. User creates the key in the Console and pastes it.
+3. System stores it in the OS credential store and runs a connection test through the agent.
+4. System shows *verified*; the step is complete.
+**Alternative Flows**:
+- 3a. Test fails: system classifies the error (invalid key, no credit, rate limit, network, runtime problem) and shows the explanation and next step (e.g. link to billing); the key can be replaced.
+- 1a. Cloud provider (Bedrock / Vertex / Foundry): the guide lists required settings, shows detected credentials (AWS profile/SSO, gcloud application-default login, Azure login) as *found / not found*, user completes the settings, connection test as above (FR-134).
+**Postconditions**: Provider configured and verified; capabilities updated (limited mode ends).
+**Related Requirements**: FR-133, FR-134, FR-073, FR-075
+
+## UC-054: Follow the project setup checklist (Release 3)
+**Actor(s)**: User
+**Trigger**: Project created, adopted or opened while checklist items are open; or *Setup checklist* in the project overview.
+**Preconditions**: Project open.
+**Main Success Flow**:
+1. System derives the checklist: specification root, intent, artifact skills, definition of done and check commands (incl. confirmation), approval rules, provider access — each *done / recommended / missing*.
+2. User follows an item link (e.g. *Definition of done* → implementation skill in UC-051).
+3. After the change the item status updates automatically.
+**Alternative Flows**:
+- *Dismiss*: the checklist card is hidden for the project; it stays available in the project overview.
+**Postconditions**: Project configured as far as the user chose.
+**Related Requirements**: FR-122
+
 ## Coverage matrix (FR → UC)
 
 Generated from each use case's *Related Requirements*.
@@ -730,3 +817,22 @@ Generated from each use case's *Related Requirements*.
 | FR-037 | UC-017 | FR-076 | UC-029 | FR-115 | UC-016, UC-049 |
 | FR-038 | UC-016 | FR-077 | UC-029 | FR-116 | UC-012, UC-015, UC-017, UC-035, UC-039 |
 | FR-039 | UC-015, UC-016 | FR-078 | UC-029 | FR-117 | UF-08 (Appearance), ui_design_concept.md §3 |
+| FR-118 | UC-050 | | | | |
+| FR-119 | UC-050 | | | | |
+| FR-120 | UC-050 | | | | |
+| FR-121 | UC-050 | | | | |
+| FR-122 | UC-054 | | | | |
+| FR-123 | UC-051 | | | | |
+| FR-124 | UC-051 | | | | |
+| FR-125 | UC-051 | | | | |
+| FR-126 | UC-051 | | | | |
+| FR-127 | UC-051 | | | | |
+| FR-128 | UC-051 | | | | |
+| FR-129 | UC-052 | | | | |
+| FR-130 | UC-052 | | | | |
+| FR-131 | UC-052 | | | | |
+| FR-132 | UC-052 | | | | |
+| FR-133 | UC-053 | | | | |
+| FR-134 | UC-053 | | | | |
+| FR-135 | UC-034, UC-035 | | | | |
+| FR-136 | UC-002, user_flows UF-25 | | | | |

@@ -10,7 +10,7 @@ import type { CoreStatus } from '../core/core-session.js';
 
 export type ShellState = QueryOutput<'shell.state'>;
 
-export type Area = 'dashboard' | 'projects' | 'intent' | 'specifications' | 'kanban' | 'executions' | 'settings';
+export type Area = 'dashboard' | 'projects' | 'intent' | 'specifications' | 'kanban' | 'executions' | 'chat' | 'settings';
 
 export const AREAS: readonly { id: Area; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -19,6 +19,8 @@ export const AREAS: readonly { id: Area; label: string }[] = [
   { id: 'specifications', label: 'Specifications' },
   { id: 'kanban', label: 'Kanban' },
   { id: 'executions', label: 'Executions' },
+  // US-139 (FR-135): the project chat has its own area.
+  { id: 'chat', label: 'Chat' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -121,7 +123,7 @@ export function AppShell({
     const onKey = (event: KeyboardEvent): void => {
       if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
       const area = AREAS[Number(event.key) - 1];
-      if (!area || !/^[1-7]$/.test(event.key)) return;
+      if (!area || !/^[1-8]$/.test(event.key)) return;
       event.preventDefault();
       if (!disabledReason(area.id, state)) onNavigate(area.id);
     };

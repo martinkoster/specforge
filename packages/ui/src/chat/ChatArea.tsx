@@ -1,19 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-// Project chat on the dashboard (US-062, UC-035, UF-13): threads, streamed answers, collapsed tool-use lines and
-// recommendation cards; writes are approved in the permission prompts (US-097); input disabled in limited mode.
-import { useCallback, useEffect, useState } from 'react';
+// Project chat (US-062, UC-035, UF-13): threads, streamed answers, collapsed tool-use lines and recommendation cards;
+// writes are approved in the permission prompts (US-097); input disabled in limited mode. Since US-139 (FR-135) it is
+// its own navigation area: thread list on the left, the conversation at full width on the right.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandOutput, QueryOutput } from '@specforge/ipc-contract';
-import { Dialog } from '../components/index.js';
+import { Dialog, PageHeader } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
 import { DiffView } from '../review/DiffView.js';
 
 type Thread = QueryOutput<'chat.threads'>[number];
 type Message = QueryOutput<'chat.messages'>[number];
 
-export interface ChatPanelProps {
+/** Selected thread and unsent message; held by the caller so they survive leaving the area (US-139 AC-4). */
+export interface ChatSelection {
+  threadId: string | null;
+  draft: string;
+}
+
+export interface ChatAreaProps {
   session: CoreSession;
   projectId: string;
   aiDisabledReason?: string | null;
+  selection?: ChatSelection;
+  onSelectionChange?(selection: ChatSelection): void;
+  /** US-140 AC-2 (*New question*): start a new thread on entering the area and focus the input. */
+  startNewThread?: boolean;
+  onStarted?(): void;
   /** US-100 AC-1: opens the feature wizard pre-filled with the agent's summary. */
   onCreateFeature?(text: string): void;
   /** US-100 AC-2: opens *Capture idea* with the message text. */
@@ -202,13 +214,38 @@ function MessageView({ message, session, onChanged, onCreateFeature, onSaveAsIde
   );
 }
 
-export function ChatPanel({ session, projectId, aiDisabledReason = null, onCreateFeature, onSaveAsIdea }: ChatPanelProps) {
+const lastUsed = (at: string) => {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+};
+
+export function ChatArea({
+  session,
+  projectId,
+  aiDisabledReason = null,
+  selection,
+  onSelectionChange,
+  startNewThread = false,
+  onStarted,
+  onCreateFeature,
+  onSaveAsIdea,
+}: ChatAreaProps) {
+  const [own, setOwn] = useState<ChatSelection>({ threadId: null, draft: '' });
+  const { threadId: current, draft: text } = selection ?? own;
+  const latest = useRef(selection ?? own);
+  latest.current = selection ?? own;
+  const select = (patch: Partial<ChatSelection>) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
+    setOwn(next);
+    onSelectionChange?.(next);
+  };
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [current, setCurrent] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [text, setText] = useState('');
   const [streaming, setStreaming] = useState<{ runId: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [focusInput, setFocusInput] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
 
   const loadThreads = useCallback(
@@ -223,6 +260,12 @@ export function ChatPanel({ session, projectId, aiDisabledReason = null, onCreat
   useEffect(() => {
     void loadThreads().catch(() => setThreads([]));
   }, [loadThreads]);
+
+  // US-139 AC-4: a thread selected before the area was left is shown again.
+  const initialThread = useRef(current);
+  useEffect(() => {
+    if (initialThread.current) void loadMessages(initialThread.current).catch(() => undefined);
+  }, [loadMessages]);
 
   useEffect(() => {
     const client = session.client();
@@ -243,99 +286,127 @@ export function ChatPanel({ session, projectId, aiDisabledReason = null, onCreat
   }, [session, projectId, current, loadThreads, loadMessages]);
 
   const open = (threadId: string) => {
-    setCurrent(threadId);
+    select({ threadId });
     setStreaming(null);
     void loadMessages(threadId).catch(fail);
   };
+
+  const createThread = () =>
+    session
+      .client()
+      .command('chat.createThread', { projectId, title: 'New thread' })
+      .then(async (t) => {
+        await loadThreads();
+        open(t.id);
+        return t;
+      });
+
+  // US-140 AC-2: *New question* from the dashboard.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startNewThread || started.current) return;
+    started.current = true;
+    void createThread()
+      .then(() => {
+        setFocusInput(true);
+        onStarted?.();
+      })
+      .catch(fail);
+    // Runs once when the area is entered with *New question* (guarded by `started`).
+  }, [startNewThread]);
+  useEffect(() => {
+    if (focusInput && input.current) {
+      input.current.focus();
+      setFocusInput(false);
+    }
+  });
 
   const send = async () => {
     if (!current) return;
     setError(null);
     const result = await session.client().command('chat.send', { threadId: current, text });
     if (!result.ok) return setError(result.reason);
-    setText('');
+    select({ draft: '' });
     setStreaming({ runId: result.runId, text: '' });
     await loadMessages(current);
   };
 
   const disabled = aiDisabledReason !== null;
   return (
-    <details className="chat-panel">
-      <summary>Project chat</summary>
+    <div className="chat-area">
+      <PageHeader title="Chat" description="Ask the agent about this project, or let it change specifications and code." />
+      {disabled && <p className="field-hint chat-disabled">Complete setup to chat with the agent</p>}
       {error && <p role="alert">{error}</p>}
-      <nav aria-label="Chat threads">
-        <ul>
-          {threads.map((t) => (
-            <li key={t.id}>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                aria-current={t.id === current ? 'true' : undefined}
-                onClick={() => open(t.id)}
-              >
-                {t.title}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button
-          className="btn btn-secondary"
-          type="button"
-          onClick={() =>
-            void session
-              .client()
-              .command('chat.createThread', { projectId, title: 'New thread' })
-              .then(async (t) => {
-                await loadThreads();
-                open(t.id);
-              })
-              .catch(fail)
-          }
-        >
-          New thread
-        </button>
-      </nav>
-      {current && (
-        <section aria-label="Thread">
-          <ul role="log" aria-label="Messages">
-            {messages.map((m) => (
-              <MessageView
-                key={m.id}
-                message={m}
-                session={session}
-                onChanged={() => void loadMessages(current).catch(fail)}
-                {...(onCreateFeature ? { onCreateFeature } : {})}
-                {...(onSaveAsIdea ? { onSaveAsIdea } : {})}
-              />
-            ))}
-            {streaming && streaming.text && (
-              <li className="chat-message chat-assistant chat-streaming">
-                <strong>Agent</strong>
-                <p>{streaming.text}</p>
-              </li>
-            )}
+      <div className="chat-layout">
+        <nav aria-label="Chat threads" className="chat-threads">
+          <button className="btn btn-secondary" type="button" onClick={() => void createThread().catch(fail)}>
+            New thread
+          </button>
+          <ul>
+            {threads.map((t) => {
+              const used = lastUsed(t.updatedAt);
+              return (
+                <li key={t.id}>
+                  <button
+                    className="btn btn-ghost chat-thread"
+                    type="button"
+                    aria-current={t.id === current ? 'true' : undefined}
+                    onClick={() => open(t.id)}
+                  >
+                    {t.title}
+                  </button>
+                  {used && <span className="field-hint">Last used {used}</span>}
+                </li>
+              );
+            })}
           </ul>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send().catch(fail);
-            }}
-          >
-            <textarea
-              className="textarea"
-              aria-label="Message"
-              rows={2}
-              value={text}
-              disabled={disabled}
-              title={aiDisabledReason ?? undefined}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <button className="btn btn-secondary" type="submit" disabled={disabled || text.trim() === '' || streaming !== null}>
-              Send
-            </button>
-          </form>
-        </section>
-      )}
-    </details>
+        </nav>
+        {current ? (
+          <section aria-label="Thread" className="chat-thread-view">
+            <ul role="log" aria-label="Messages">
+              {messages.map((m) => (
+                <MessageView
+                  key={m.id}
+                  message={m}
+                  session={session}
+                  onChanged={() => void loadMessages(current).catch(fail)}
+                  {...(onCreateFeature ? { onCreateFeature } : {})}
+                  {...(onSaveAsIdea ? { onSaveAsIdea } : {})}
+                />
+              ))}
+              {streaming && streaming.text && (
+                <li className="chat-message chat-assistant chat-streaming">
+                  <strong>Agent</strong>
+                  <p>{streaming.text}</p>
+                </li>
+              )}
+            </ul>
+            <form
+              className="chat-input"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send().catch(fail);
+              }}
+            >
+              <textarea
+                ref={input}
+                className="textarea"
+                aria-label="Message"
+                rows={3}
+                value={text}
+                disabled={disabled}
+                title={aiDisabledReason ?? undefined}
+                onChange={(e) => select({ draft: e.target.value })}
+              />
+              <button className="btn btn-primary" type="submit" disabled={disabled || text.trim() === '' || streaming !== null}>
+                Send
+              </button>
+            </form>
+          </section>
+        ) : (
+          <p className="chat-empty field-hint">Select a thread or start a new one.</p>
+        )}
+      </div>
+    </div>
   );
 }

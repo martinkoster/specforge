@@ -26,10 +26,14 @@ ignoredOptionalDependencies:
 #  - body-parser: GHSA-27r3-jxmh-p828 (Agent SDK > MCP SDK > express)
 #  - happy-dom: GHSA-834v-8h66-3h79 (vitest, tests only)
 #  - undici 8: DoS / cache poisoning / TLS advisories fixed in 8.12.2 (vitest > jsdom, tests only)
+#  - cross-spawn 7: GHSA-ghv9-86vm-4v8m, command injection on Windows with batch files (Agent SDK > MCP SDK), 2026-12-03
+#  - ws 8: GHSA-37g9-w4hg-h9qr, memory exhaustion via pong responses (vitest > happy-dom, tests only), 2026-12-03
 overrides:
   'body-parser@>=2.0.0 <2.4.0': '^2.4.0'
   'happy-dom@>=17.0.0 <21.0.4': '^21.0.4'
+  'cross-spawn@>=7.0.0 <7.1.0': '^7.1.0'
   'undici@>=8.0.0 <8.12.2': '^8.12.2'
+  'ws@>=8.0.0 <8.23.0': '^8.23.0'
 
 # Audit advisories without a fixed version, accepted until upstream ships one (product-owner decision 2026-11-18).
 #  - picomatch <=4.0.7: GHSA-fc5q-39xc-vjpf (ReDoS with repeated extglobs). Reached via @specforge/snapshot (matches

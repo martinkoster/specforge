@@ -3,7 +3,7 @@
 // US-075 (UF-02, UF-06, NFR-033, ui_design_concept.md §3, §4.2): document layout, editor and diff themes, review cards.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DiffView } from '../src/review/DiffView.js';
 import { editorThemeSpec } from '../src/specs/editor-theme.js';
@@ -41,7 +41,7 @@ describe('US-075 AC-2/AC-3: CodeMirror theme from tokens', () => {
     expect(editorThemeSpec['.cm-deletedChunk .cm-deletedLine::before']!.content).toBe('"−"');
   });
 
-  it('the Markdown editor and both diff layouts use the shared appearance', () => {
+  it('the Markdown editor and both diff layouts use the shared appearance', async () => {
     const { container } = render(
       <>
         <MarkdownEditor value="# Intent" onChange={() => undefined} label="Edit intent.md" />
@@ -49,7 +49,7 @@ describe('US-075 AC-2/AC-3: CodeMirror theme from tokens', () => {
         <DiffView before={'a\n'} after={'b\n'} mode="unified" label="NOTES.md" />
       </>,
     );
-    expect(container.querySelectorAll('.cm-editor.sf-editor').length).toBeGreaterThanOrEqual(4);
+    await waitFor(() => expect(container.querySelectorAll('.cm-editor.sf-editor').length).toBeGreaterThanOrEqual(4), { timeout: 5000 });
   });
 });
 

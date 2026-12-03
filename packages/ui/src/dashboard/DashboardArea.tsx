@@ -2,12 +2,9 @@
 // Project dashboard (US-061, UC-034, UF-12): phase stepper, next step with action, story statistics and progress,
 // runs, pending decisions, recent activity, artifacts per phase, epics and the Kanban link; ＋ Add feature and the
 // feature wizard drafts (US-082, UF-12).
-import { ReviewDecisionsButton } from '../decisions/ReviewDecisionsButton.js';
 import { UsageWidget } from './UsageWidget.js';
-import { ArrowRightCircle } from 'lucide-react';
 import { IdeaInbox } from '../features/IdeaInbox.js';
 import { SpecHistory } from '../features/SpecHistory.js';
-import { Icon } from '../components/icons.js';
 import { EmptyState, Menu, PageHeader, Skeleton, StatusBadge } from '../components/index.js';
 import { useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -15,7 +12,10 @@ import type { CoreSession } from '../core/core-session.js';
 import { COLUMN_LABELS } from '../board/types.js';
 import { PhaseStepper, type GuidedPhase, type PhaseStatus } from '../shell/PhaseStepper.js';
 import { useSpecLayout } from '../specs/spec-layout-context.js';
-import { ChatPanel } from './ChatPanel.js';
+import type { SetupTarget } from './SetupChecklist.js';
+import { FocusZone } from './FocusZone.js';
+import { markFirstScreen } from '../splash.js';
+import { ChatCard, type ChatTarget } from './ChatCard.js';
 
 type Dashboard = QueryOutput<'dashboard.get'>;
 type NextStep = NonNullable<QueryOutput<'shell.state'>['nextStep']>;
@@ -37,6 +37,10 @@ export interface DashboardAreaProps {
   onOpenKanban(): void;
   onOpenPending(): void;
   onOpenPhase(phase: GuidedPhase): void;
+  /** US-129 AC-1: resumes the open intent workshop. */
+  onResumeWorkshop?(): void;
+  /** US-132: follows a setup checklist link; without it the checklist card is not shown. */
+  onSetupItem?(target: SetupTarget): void;
   /** Re-read when the project state changes (US-060 AC-3). */
   refreshKey?: unknown;
   /** Limited mode disables the chat input (US-062 AC-4). */
@@ -47,11 +51,12 @@ export interface DashboardAreaProps {
   onAddFeature?(resumeId: string | null): void;
   /** *Capture idea* from the Add feature menu (US-095 AC-1). */
   onCaptureIdea?(): void;
+  /** US-142: *View plan* in the stories widget opens the implementation plan. */
+  onOpenPlan?(): void;
+  /** US-140: the chat card opens the Chat area (latest thread or a new question). */
+  onOpenChat?(target: ChatTarget): void;
   /** *Create baseline* from the spec history (US-096 AC-1/AC-3). */
   onCreateBaseline?(): void;
-  /** US-100: a feature or an idea from a chat conversation. */
-  onCreateFeatureFromChat?(text: string): void;
-  onSaveChatAsIdea?(text: string): void;
   /** *Turn into feature* from the idea inbox (US-095 AC-3). */
   onTurnIdeaIntoFeature?(idea: QueryOutput<'ideas.list'>['ideas'][number]): void;
   /** *Edit specs directly* (Specifications area). */
@@ -84,8 +89,11 @@ function ActiveFeatures({ features, onOpen }: { features: readonly Feature[]; on
   const active = features.filter((f) => f.status !== 'done' && f.status !== 'withdrawn');
   const done = features.filter((f) => f.status === 'done');
   return (
-    <section aria-label="Active features" className="card active-features">
-      <h2>Active features</h2>
+    <section aria-label="Active features" className="dashboard-widget active-features">
+      <header className="widget-header">
+        <h2>Active features</h2>
+      </header>
+      {active.length === 0 && done.length === 0 && <EmptyState compact title="No active features yet." />}
       {active.length > 0 && (
         <ul className="feature-list">
           {active.map((f) => (
@@ -153,20 +161,33 @@ export function DashboardArea({
   onCaptureIdea,
   onTurnIdeaIntoFeature,
   onCreateBaseline,
-  onCreateFeatureFromChat,
-  onSaveChatAsIdea,
+  onResumeWorkshop,
+  onSetupItem,
+  onOpenChat,
+  onOpenPlan,
 }: DashboardAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<Dashboard | null>(null);
   const [drafts, setDrafts] = useState<QueryOutput<'features.wizard.drafts'>>([]);
   const [features, setFeatures] = useState<QueryOutput<'features.list'>>([]);
+  const [featuresLoaded, setFeaturesLoaded] = useState(false);
+  const [workshop, setWorkshop] = useState<QueryOutput<'workshop.current'>>(null);
+
+  useEffect(() => {
+    if (!onResumeWorkshop) return;
+    void session
+      .client()
+      .query('workshop.current', { projectId })
+      .then(setWorkshop, () => setWorkshop(null));
+  }, [session, projectId, refreshKey, onResumeWorkshop]);
 
   useEffect(() => {
     if (!onOpenFeature) return;
     void session
       .client()
       .query('features.list', { projectId })
-      .then(setFeatures, () => setFeatures([]));
+      .then(setFeatures, () => setFeatures([]))
+      .finally(() => setFeaturesLoaded(true));
   }, [session, projectId, refreshKey, onOpenFeature]);
 
   useEffect(() => {
@@ -190,6 +211,10 @@ export function DashboardArea({
   useEffect(() => {
     if (shown && performance.getEntriesByName(INTERACTIVE_MARK).length === 0) performance.mark(INTERACTIVE_MARK);
   }, [shown]);
+  // US-143 AC-5: the project screen is the first screen; the splash fades into it (also when loading failed).
+  useEffect(() => {
+    if (shown || error !== null) markFirstScreen();
+  }, [shown, error]);
 
   return (
     <div className="dashboard">
@@ -220,74 +245,35 @@ export function DashboardArea({
             }
           : {})}
       />
-      {features.some((f) => f.status !== 'withdrawn') && onOpenFeature && <ActiveFeatures features={features} onOpen={onOpenFeature} />}
-      {onTurnIdeaIntoFeature && intentApproved && (
-        <IdeaInbox
-          session={session}
-          projectId={projectId}
-          features={features.filter((f) => f.status !== 'done' && f.status !== 'withdrawn').map((f) => ({ id: f.id, title: f.title }))}
-          onTurnIntoFeature={onTurnIdeaIntoFeature}
-          refreshKey={refreshKey}
-        />
-      )}
-      {onCreateBaseline && intentApproved && (
-        <SpecHistory session={session} projectId={projectId} onCreate={onCreateBaseline} refreshKey={refreshKey} />
-      )}
-      {drafts.length > 0 && onAddFeature && (
-        <ul aria-label="Draft features" className="feature-drafts">
-          {drafts.map((d) => (
-            <li key={d.id}>
-              Draft feature: {d.title} —{' '}
-              <button
-                className="btn btn-secondary btn-sm"
-                type="button"
-                aria-label={`Resume ${d.title}`}
-                onClick={() => onAddFeature(d.id)}
-              >
-                resume
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       {error && <p role="alert">{error}</p>}
       {phases && <PhaseStepper status={phases} current={null} onOpen={onOpenPhase} />}
-      <ChatPanel
+      {/* US-141: the next step and everything waiting for the user in one place. */}
+      <FocusZone
         session={session}
         projectId={projectId}
-        aiDisabledReason={aiDisabledReason}
-        {...(onCreateFeatureFromChat && intentApproved ? { onCreateFeature: onCreateFeatureFromChat } : {})}
-        {...(onSaveChatAsIdea && intentApproved ? { onSaveAsIdea: onSaveChatAsIdea } : {})}
+        nextStep={nextStep}
+        onNextStep={onNextStep}
+        pendingDecisions={data ? data.pendingDecisions : null}
+        onOpenPending={onOpenPending}
+        workshop={workshop}
+        {...(onResumeWorkshop ? { onResumeWorkshop } : {})}
+        drafts={drafts}
+        {...(onAddFeature ? { onResumeDraft: (id: string) => onAddFeature(id) } : {})}
+        {...(onSetupItem ? { onSetupItem } : {})}
+        refreshKey={data ?? refreshKey}
       />
-      {nextStep && (
-        <section aria-label="Next step" className="callout callout-info next-step">
-          <Icon icon={ArrowRightCircle} className="callout-icon" />
-          <div className="callout-body">
-            <strong className="callout-title">Next step</strong>
-            <p className="callout-text">{nextStep.reason}</p>
-          </div>
-          <button className="btn btn-primary" type="button" onClick={() => onNextStep(nextStep.target)}>
-            {nextStep.label}
-          </button>
-        </section>
-      )}
-      <div className="decisions-entry">
-        <ReviewDecisionsButton session={session} projectId={projectId} refreshKey={data} />
-      </div>
-      <div className="dashboard-grid">
-        {!data && !error && <Skeleton label="Loading the dashboard" lines={5} />}
-        {data && (
-          <>
+      {/* US-142: progress (≈ 2/3) and context (≈ 1/3), then artifacts and activity. Widgets that load their own data
+          appear at once; the ones fed by the dashboard query wait for it. */}
+      <div className="dashboard-columns">
+        <div role="group" aria-label="Progress" className="dashboard-column">
+          {!data && !error && <Skeleton label="Loading the dashboard" lines={5} />}
+          {data && (
             <section aria-label="Stories" className="dashboard-widget">
               <header className="widget-header">
                 <h2>Stories</h2>
               </header>
               {data.progress.total === 0 ? (
-                <EmptyState
-                  compact
-                  title="No stories yet"
-                  description="Stories appear here once the user stories phase has produced them."
-                />
+                <EmptyState compact title="No stories yet" />
               ) : (
                 <>
                   <ul className="stat-list">
@@ -314,6 +300,11 @@ export function DashboardArea({
                 >
                   Open Kanban
                 </button>
+                {onOpenPlan && data.kanbanEnabled && (
+                  <button className="btn btn-ghost" type="button" onClick={onOpenPlan}>
+                    View plan
+                  </button>
+                )}
                 {!data.kanbanEnabled && (
                   <button className="btn btn-secondary" type="button" onClick={() => onOpenPhase('stories')}>
                     Go to User stories
@@ -321,83 +312,106 @@ export function DashboardArea({
                 )}
               </footer>
             </section>
-            <section aria-label="Runs" className="dashboard-widget">
-              <header className="widget-header">
-                <h2>Runs</h2>
-              </header>
-              <p className="run-summary">
-                {data.runs.active} running · {data.runs.queued} queued
-                {data.unmerged > 0 ? ` · ${plural(data.unmerged, 'approved branch', 'approved branches')} to merge` : ''}
-              </p>
-              <button className="btn btn-secondary" type="button" onClick={onOpenPending}>
-                {plural(data.pendingDecisions, 'pending decision')}
-              </button>
-            </section>
-            <UsageWidget session={session} projectId={projectId} refreshKey={data} />
-            <section aria-label="Recent activity" className="dashboard-widget">
-              <header className="widget-header">
-                <h2>Recent activity</h2>
-              </header>
-              {data.activity.length === 0 ? (
-                <EmptyState compact title="No runs yet." />
-              ) : (
-                <ul>
-                  {data.activity.map((a) => (
-                    <li key={`${a.runId ?? a.featureId}:${a.at}:${a.label}`}>
-                      <time dateTime={a.at}>{a.at.slice(0, 16).replace('T', ' ')}</time> {a.label}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            <section aria-label="Artifacts" className="dashboard-widget">
-              <header className="widget-header">
-                <h2>Artifacts</h2>
-              </header>
-              {data.artifacts.map((group) => (
-                <div key={group.phase}>
-                  <h3>{PHASE_LABEL[group.phase]}</h3>
-                  {group.items.length === 0 ? (
-                    <p className="hint">None yet</p>
-                  ) : (
-                    <ul>
-                      {group.items.map((a) => (
-                        <li key={a.path}>
-                          <button type="button" className="link" onClick={() => onOpenArtifact(a.path)}>
-                            {layout.display(a.path)} — {a.approval === 'approved' ? 'Approved' : 'Draft'}
-                            {a.impacted ? ' · potentially impacted' : ''}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ))}
-            </section>
-            {data.epics.length > 0 && (
+          )}
+          {onOpenFeature && featuresLoaded && <ActiveFeatures features={features} onOpen={onOpenFeature} />}
+          {data && (
+            <>
               <section aria-label="Epics" className="dashboard-widget">
                 <header className="widget-header">
                   <h2>Epics</h2>
                 </header>
-                <ul>
-                  {data.epics.map((e) => (
-                    <li key={e.epicId}>
-                      <button type="button" className="link" onClick={() => onOpenEpic(e.epicId)}>
-                        {e.epicId} {e.title} · {e.status.replaceAll('_', ' ')} · {e.progress.done}/{e.progress.total}
-                      </button>
-                      <progress
-                        value={e.progress.doneWeight}
-                        max={Math.max(e.progress.totalWeight, 1)}
-                        aria-label={`Progress of ${e.epicId}`}
-                      />
-                    </li>
-                  ))}
-                </ul>
+                {data.epics.length === 0 ? (
+                  <EmptyState compact title="No epics yet." />
+                ) : (
+                  <ul>
+                    {data.epics.map((e) => (
+                      <li key={e.epicId}>
+                        <button type="button" className="link" onClick={() => onOpenEpic(e.epicId)}>
+                          {e.epicId} {e.title} · {e.status.replaceAll('_', ' ')} · {e.progress.done}/{e.progress.total}
+                        </button>
+                        <progress
+                          value={e.progress.doneWeight}
+                          max={Math.max(e.progress.totalWeight, 1)}
+                          aria-label={`Progress of ${e.epicId}`}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
-            )}
-          </>
-        )}
+              <section aria-label="Runs" className="dashboard-widget">
+                <header className="widget-header">
+                  <h2>Runs</h2>
+                </header>
+                <p className="run-summary">
+                  {data.runs.active} running · {data.runs.queued} queued
+                  {data.unmerged > 0 ? ` · ${plural(data.unmerged, 'approved branch', 'approved branches')} to merge` : ''}
+                </p>
+              </section>
+            </>
+          )}
+        </div>
+        <div role="group" aria-label="Context" className="dashboard-column">
+          {onOpenChat && <ChatCard session={session} projectId={projectId} aiDisabledReason={aiDisabledReason} onOpenChat={onOpenChat} />}
+          {onTurnIdeaIntoFeature && intentApproved && (
+            <IdeaInbox
+              session={session}
+              projectId={projectId}
+              features={features.filter((f) => f.status !== 'done' && f.status !== 'withdrawn').map((f) => ({ id: f.id, title: f.title }))}
+              onTurnIntoFeature={onTurnIdeaIntoFeature}
+              refreshKey={refreshKey}
+            />
+          )}
+          <UsageWidget session={session} projectId={projectId} refreshKey={data} />
+          {onCreateBaseline && intentApproved && (
+            <SpecHistory session={session} projectId={projectId} onCreate={onCreateBaseline} refreshKey={refreshKey} />
+          )}
+        </div>
       </div>
+      {data && (
+        <div role="group" aria-label="Artifacts and activity" className="dashboard-bottom">
+          <section aria-label="Artifacts" className="dashboard-widget">
+            <header className="widget-header">
+              <h2>Artifacts</h2>
+            </header>
+            {data.artifacts.map((group) => (
+              <div key={group.phase}>
+                <h3>{PHASE_LABEL[group.phase]}</h3>
+                {group.items.length === 0 ? (
+                  <p className="hint">None yet</p>
+                ) : (
+                  <ul>
+                    {group.items.map((a) => (
+                      <li key={a.path}>
+                        <button type="button" className="link" onClick={() => onOpenArtifact(a.path)}>
+                          {layout.display(a.path)} — {a.approval === 'approved' ? 'Approved' : 'Draft'}
+                          {a.impacted ? ' · potentially impacted' : ''}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </section>
+          <section aria-label="Recent activity" className="dashboard-widget">
+            <header className="widget-header">
+              <h2>Recent activity</h2>
+            </header>
+            {data.activity.length === 0 ? (
+              <EmptyState compact title="No runs yet." />
+            ) : (
+              <ul>
+                {data.activity.map((a) => (
+                  <li key={`${a.runId ?? a.featureId}:${a.at}:${a.label}`}>
+                    <time dateTime={a.at}>{a.at.slice(0, 16).replace('T', ' ')}</time> {a.label}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

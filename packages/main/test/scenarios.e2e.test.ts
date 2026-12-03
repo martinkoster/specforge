@@ -112,8 +112,9 @@ describe('US-063 AC-2: end-to-end scenarios', () => {
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
     await expect.poll(() => page.getByRole('button', { name: 'Generate', exact: true }).isDisabled()).toBe(true);
 
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Dashboard' }).click();
-    await page.getByText('Project chat').click();
+    // US-139 AC-5: the chat area opens in limited mode, and its input is disabled.
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Chat' }).click();
+    await page.getByText('Complete setup to chat with the agent').waitFor();
     await page.getByRole('button', { name: 'New thread' }).click();
     await expect.poll(() => page.getByRole('textbox', { name: 'Message' }).isDisabled()).toBe(true);
   }, 300_000);

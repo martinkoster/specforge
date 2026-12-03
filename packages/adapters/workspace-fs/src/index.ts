@@ -3,7 +3,7 @@
 import { DEFAULT_SPEC_ROOT } from '@specforge/domain';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { ArtifactConflictError, type ArtifactFiles } from '@specforge/application';
 
@@ -76,6 +76,16 @@ export class WorkspaceFiles implements ArtifactFiles {
     return found.sort();
   }
 
+  /** US-146: size and modification time of an artifact (undefined if it is gone). */
+  async stamp(path: string): Promise<{ size: number; mtimeMs: number } | undefined> {
+    try {
+      const s = await stat(this.resolveInside(path));
+      return { size: s.size, mtimeMs: s.mtimeMs };
+    } catch {
+      return undefined;
+    }
+  }
+
   async read(path: string): Promise<{ content: string; hash: string } | undefined> {
     const full = this.resolveInside(path);
     if (!existsSync(full)) return undefined;
@@ -104,6 +114,15 @@ export class WorkspaceFiles implements ArtifactFiles {
       throw e;
     }
     return hash;
+  }
+
+  /** Last modification time (ISO 8601); null if the file does not exist. */
+  async modifiedAt(path: string): Promise<string | null> {
+    try {
+      return (await stat(this.resolveInside(path))).mtime.toISOString();
+    } catch {
+      return null;
+    }
   }
 
   async remove(path: string): Promise<void> {

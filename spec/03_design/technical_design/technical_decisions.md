@@ -1,6 +1,6 @@
 # SpecForge — Technical Decisions
 
-**Last updated:** 2026-11-18  
+**Last updated:** 2026-11-29  
 See `c4_architecture.md` for ADR-001 – ADR-023.
 
 ## 1. Technology stack
@@ -72,6 +72,9 @@ packages/
 | Input validation | zod at IPC boundary; front-matter schema validation; result schema validation | ADR-015 |
 | Auditability | Immutable permission records; run context digest; review decisions | NFR-012 |
 | Supply chain | Lockfile, `pnpm audit` and license scan in CI | NFR-027 |
+| Artifact skills (Release 3) | Skills are prompt content resolved by SpecForge; agent setting sources stay disabled; `.claude/**` only read by the explicit import; `.specforge/skills/**` write-protected for agents | ADR-027, NFR-034 |
+| Check commands (Release 3) | Run only after a machine-local confirmation of the exact list (fingerprint); arg arrays, no shell; execution space only; provider secrets not in their environment; output redacted; timeouts with tree kill | ADR-028, NFR-034, NFR-011 |
+| External links (Release 3) | Console pages opened via a constant https allow-list in main; credential detection by presence only | ADR-030 |
 
 ## 5. Testing strategy
 
@@ -86,6 +89,8 @@ packages/
 | Manual release test | MVP acceptance scenario with real Claude Code on Windows, macOS, Linux (NFR-016) | checklist |
 
 Overall coverage target ≥ 75 % (NFR-023). TDD per story (stage 5 process).
+
+Release 3 additions: SkillResolver unit tests (extend/replace, list merging, invalid fallback, hashes); spec validation with skill-declared sections; CheckRunner integration tests with real child processes (exit codes, pass conditions, timeouts with tree kill, redaction, unconfirmed/changed fingerprints); NFR-034 security tests; workshop flow with the scripted test agent emitting `specforge-workshop` blocks (E2E: develop, undo, pause/resume, finish).
 
 ## 6. Deployment approach
 
@@ -112,7 +117,7 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 |---|---|
 | NFR-001 UI responsiveness | ADR-002 (core in utilityProcess), stream batching, virtualised lists |
 | NFR-002 Streaming latency | SDK message iteration → 50 ms batches |
-| NFR-003 Startup | Core forked together with the window (port held until the page has loaded); last project reopened in parallel with the capability check; incremental index with content hashes; lazy loading of runs; measured against a bare-Electron baseline (US-065) |
+| NFR-003 Startup | Core forked together with the window (port held until the page has loaded); last project reopened in parallel with the capability check; incremental index with content hashes; lazy loading of runs; measured against a bare-Electron baseline (US-065); from R3 staged startup with a splash screen (ADR-031, NFR-036) |
 | NFR-004 Run start latency | Worktree creation (git) / snapshot (ADR-011), scheduler latency (ADR-009) |
 | NFR-005 Large logs | Sidecar log files, FTS5, virtualised rendering |
 | NFR-006 Secrets | ADR-012 |
@@ -143,6 +148,9 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 | NFR-031 Chat change traceability (Release 2) | `chat_change` per path from a per-message workspace baseline, revert (ADR-016, ADR-026) |
 | NFR-032 Feature capture effort (Release 2) | Add-feature split button + shortcuts, resumable wizard, trace-first impact (ADR-021) |
 | NFR-033 Consistent modern visual design | Design tokens + component layer (ADR-023, `ui_design_concept.md`), token-literal lint check, contrast check in both themes |
+| NFR-034 Skills and check commands cannot weaken permissions (Release 3) | ADR-027 (no agent setting sources), ADR-028 (confirmed fingerprint, no shell, execution space only), security tests per NFR-034 measure |
+| NFR-035 Intent workshop effort (Release 3) | One question per turn with suggestions, coverage indicator, highlighted draft updates, pause/resume (ADR-029, UF-20) |
+| NFR-036 Startup time budget (Release 3) | Staged startup (ADR-031): core ready after the database, background reopen with an mtime/size fast path, deferred Git/watcher work, cached capabilities, lazy core imports, renderer code splitting; in-app start marks in core and renderer measured by a performance test (`packages/main/test/startup-budget.perf.test.ts`, US-148, CI after packaging on all three OSes, breakdown kept as artifact `startup-budget-<os>`). Measured 2026-12-03, packaged app, best of three: **Windows** (development machine) core spawned → ready 0.62 s, → project interactive 0.82 s (runs 1.15 / 0.82 / 0.91 s), first contentful paint with the splash; **macOS / Linux**: from the first CI run of the `build` job (artifact) |
 
 ## 9. Technical spikes (to run first)
 
@@ -151,3 +159,4 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 | S1 Claude Code adapter | Agent SDK with user executable: streaming, `canUseTool` relay with long human waits, abort, resume in same cwd, behaviour of user/project Claude settings on permission flow, on Win/macOS/Linux | One relayed prompt, cancel and resume demonstrated on all 3 OSes; settings cannot bypass relay |
 | S2 Stacked worktrees | Integration merge of 2 predecessor branches, diff vs. base_ref, Windows path lengths | Scripted scenario passes on all 3 OSes |
 | S3 Process trees | Reliable kill of agent + child processes (e.g. test runners) per OS | No surviving children after cancel/close |
+| S4 Console OAuth (Release 3) | Is a Claude Console login via OAuth (API billing, not a claude.ai subscription) permitted for third-party desktop apps, and can the agent runtime use the resulting credential without SpecForge storing tokens outside the OS credential store? | Written answer with sources (terms, docs) and, if permitted, a minimal proof of concept; result goes to the product owner for a decision (D31) — **done 2026-12-02**: not adopted (D33), see `docs/spikes/S4-console-oauth.md` |

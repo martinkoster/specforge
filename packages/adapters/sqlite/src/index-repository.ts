@@ -125,6 +125,22 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
   /** US-086: called with the elements whose content changed on re-indexing (not on the first index of a file). */
   onElementsChanged?: (projectId: string, changes: ElementChange[], path: string) => void;
 
+  /** US-146: size and modification time per indexed file (files indexed without a stamp are left out). */
+  stamps(projectId: string): Map<string, { size: number; mtimeMs: number }> {
+    const rows = this.sqlite
+      .prepare(
+        'select path, file_size, file_mtime_ms from artifact where project_id = ? and file_size is not null and file_mtime_ms is not null',
+      )
+      .all(projectId) as { path: string; file_size: number; file_mtime_ms: number }[];
+    return new Map(rows.map((r) => [r.path, { size: r.file_size, mtimeMs: r.file_mtime_ms }]));
+  }
+
+  setStamp(projectId: string, path: string, stamp: { size: number; mtimeMs: number }): void {
+    this.sqlite
+      .prepare('update artifact set file_size = ?, file_mtime_ms = ? where project_id = ? and path = ?')
+      .run(stamp.size, stamp.mtimeMs, projectId, path);
+  }
+
   save(projectId: string, path: string, hash: string, artifact: ParsedArtifact): void {
     const before = this.s.elementState!.all(projectId, path) as {
       element_id: string;

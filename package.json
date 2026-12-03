@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -b && vite build packages/ui && tsx tooling/src/cli/check-layering.ts",
+    "build": "tsc -b && tsx tooling/src/cli/bundle-core.ts && vite build packages/ui && tsx tooling/src/cli/check-layering.ts",
     "clean": "tsc -b --clean",
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint . && prettier --check \"packages/**/*.{ts,tsx,json}\" \"tooling/**/*.{ts,json}\" \"*.{js,ts,json}\" && tsx tooling/src/cli/check-tokens.ts",
@@ -22,6 +22,7 @@
     "package": "pnpm build && tsx tooling/src/cli/package-app.ts",
     "test:packaged": "vitest run --config vitest.packaged.config.ts",
     "check:layering": "tsx tooling/src/cli/check-layering.ts",
+    "gen:skills": "tsx tooling/src/cli/generate-base-skills.ts",
     "check:spdx": "tsx tooling/src/cli/check-spdx.ts",
     "check:tokens": "tsx tooling/src/cli/check-tokens.ts",
     "check:licenses": "tsx tooling/src/cli/check-licenses.ts",

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // ContextAssembler (US-050, FR-037, FR-068, FR-099): the prompt of an implementation or correction run — story with
 // acceptance criteria, project instructions, predecessors, reworked Done stories (US-092), epic goal and siblings, linked specification elements,
-// concurrently running stories, scope rule and result schema — deterministically truncated to a size budget.
+// concurrently running stories, the effective implementation skill (US-117) and result schema — deterministically truncated to a
+// size budget; the skill and the system appendix count towards the budget and are never cut.
 import { specLayout, type BoardStatus, type StartKind } from '@specforge/domain';
-import { RESULT_INSTRUCTION } from './result-parser.js';
+import { baseSkill } from '../skills/skill-service.js';
+import { renderSkill, type DodItem, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
+import { DOD_RESULT_FIELD, RESULT_INSTRUCTION } from './result-parser.js';
 
 export interface StoryInfo {
   id: string;
@@ -33,6 +36,8 @@ export interface ContextInput {
   budget: number;
   /** The project's specification root (US-078); `spec` when absent. */
   specRoot?: string;
+  /** Effective implementation skill (US-117); the base skill when absent. */
+  skill?: EffectiveSkill;
 }
 
 export interface AssembledContext {
@@ -40,6 +45,10 @@ export interface AssembledContext {
   systemAppend: string;
   /** Some linked elements were reduced to their titles. */
   truncated: boolean;
+  /** The skills the context was built from (`run_skill`). */
+  skills: RunSkillUse[];
+  /** Definition-of-done items the run must report on (US-122). */
+  dod: DodItem[];
 }
 
 export const DEFAULT_CONTEXT_BUDGET = 60_000;
@@ -51,14 +60,6 @@ const STATUS: Record<BoardStatus, string> = {
   review: 'Review',
   done: 'Done',
 };
-
-const systemAppend = (specRoot: string): string =>
-  [
-    'You are working on one user story in an isolated workspace managed by SpecForge.',
-    `Implement only this story. Do not modify files in ${specRoot}/ or .specforge/; report missing specification changes or missing dependencies in your final message.`,
-    'Run the project tests before you finish and summarise what you changed.',
-    RESULT_INSTRUCTION,
-  ].join('\n');
 
 function stripFrontMatter(content: string): string {
   const text = content.replace(/\r\n/g, '\n');
@@ -137,7 +138,9 @@ export function assembleContext(input: ContextInput): AssembledContext {
   }
 
   // Linked elements fill the remaining budget in ID order: full text while it fits, otherwise a reference.
-  let used = fixed.join('\n').length;
+  const skill = input.skill ?? baseSkill('implementation');
+  const systemAppend = [renderSkill(skill.text, specLayout(input.specRoot)), '', ...dodSection(skill.dod), RESULT_INSTRUCTION].join('\n');
+  let used = fixed.join('\n').length + systemAppend.length;
   let truncated = false;
   const linked: string[] = [];
   for (const element of [...input.linked].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
@@ -155,5 +158,16 @@ export function assembleContext(input: ContextInput): AssembledContext {
   const prompt = [...fixed, ...(linked.length ? ['', '## Linked specification', ...linked.flatMap((l) => [l, ''])] : [])]
     .join('\n')
     .trimEnd();
-  return { prompt, systemAppend: systemAppend(specLayout(input.specRoot).root), truncated };
+  return { prompt, systemAppend, truncated, skills: [skill.uses], dod: skill.dod };
+}
+
+/** US-122 AC-1: the DoD items and the request to report each of them in the structured result. */
+function dodSection(dod: readonly DodItem[]): string[] {
+  if (dod.length === 0) return [];
+  return [
+    '## Definition of done',
+    `Report the status of every item below in the result's "dod" list (${DOD_RESULT_FIELD}); add it to the JSON object.`,
+    ...dod.map((d) => `- ${d.id}: ${d.text}`),
+    '',
+  ];
 }

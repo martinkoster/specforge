@@ -1,16 +1,16 @@
 # Product Backlog
 
-_Last updated: 2026-11-23_
+_Last updated: 2026-12-02_
 
 ## Summary
 
 | Status | Count |
 |--------|-------|
-| ready for development | 2 |
+| ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 112 |
-| **Total** | **115** |
+| done | 146 |
+| **Total** | **148** |
 
 ## Stories
 
@@ -131,3 +131,36 @@ _Last updated: 2026-11-23_
 | US-113 | Generate test concepts | Specification phases | M | done |
 | US-114 | Release 2 end-to-end scenarios and capture-effort checks | Quality & release readiness | M | done |
 | US-115 | Projects area with project overview | Projects & workspace | S | done |
+| US-116 | Base skills and skill resolver | Artifact skills (Release 3) | M | done |
+| US-117 | Runs use the effective skill and record it | Artifact skills (Release 3) | M | done |
+| US-118 | Validate skill-declared sections and fields | Artifact skills (Release 3) | S | done |
+| US-119 | Manage skills in the settings | Artifact skills (Release 3) | M | done |
+| US-120 | Import Claude skills | Artifact skills (Release 3) | S | done |
+| US-121 | Show used skills per run | Artifact skills (Release 3) | S | done |
+| US-122 | Definition of done in prompt and structured result | Definition of done (Release 3) | M | done |
+| US-123 | Run check commands after implementation runs | Definition of done (Release 3) | M | done |
+| US-124 | Confirm check commands | Definition of done (Release 3) | S | done |
+| US-125 | Definition-of-done checklist in the review | Definition of done (Release 3) | M | done |
+| US-126 | Security tests: skills and check commands cannot weaken permissions | Definition of done (Release 3) | S | done |
+| US-127 | Intent workshop sessions in the core | Intent workshop (Release 3) | M | done |
+| US-128 | Intent workshop view | Intent workshop (Release 3) | M | done |
+| US-129 | Pause and resume the workshop | Intent workshop (Release 3) | S | done |
+| US-130 | Workshop on an adopted codebase | Intent workshop (Release 3) | S | done |
+| US-131 | Workshop entry points in start wizard and intent phase | Intent workshop (Release 3) | S | done |
+| US-132 | Project setup checklist | Intent workshop (Release 3) | M | done |
+| US-133 | Guided API key setup | Guided setup (Release 3) | M | done |
+| US-134 | Guided cloud provider setup | Guided setup (Release 3) | M | done |
+| US-135 | Spike S4: Claude Console OAuth for third-party apps | Guided setup (Release 3) | S | done |
+| US-136 | Release 3 end-to-end scenarios and workshop effort check | Quality & release readiness (Release 3) | M | done |
+| US-137 | Suggest a feature intent for scope-adding direct edits | Feature workflow (Release 3) | S | done |
+| US-138 | Open project skills in their editor | Artifact skills (Release 3) | XS | done |
+| US-139 | Project chat as its own navigation area | Dashboard and chat (Release 3) | M | done |
+| US-140 | Chat card on the dashboard | Dashboard and chat (Release 3) | S | done |
+| US-141 | Focus zone for what needs the user | Dashboard and chat (Release 3) | S | done |
+| US-142 | Two-column dashboard layout | Dashboard and chat (Release 3) | M | done |
+| US-143 | Animated splash screen from the first frame | Startup (Release 3) | M | done |
+| US-144 | Start steps and taskbar progress on the splash screen | Startup (Release 3) | S | done |
+| US-145 | Core ready after the database; reopen and environment check in the background | Startup (Release 3) | M | done |
+| US-146 | Faster project reopen | Startup (Release 3) | M | done |
+| US-147 | Load code on demand in the core and the renderer | Startup (Release 3) | M | done |
+| US-148 | Startup time budget test | Startup (Release 3) | S | done |

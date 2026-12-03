@@ -42,8 +42,9 @@ describe('US-082: feature wizard end to end', () => {
     await sheet.getByRole('button', { name: 'Close' }).click();
     await sheet.waitFor({ state: 'detached' });
 
-    const drafts = page.getByRole('list', { name: 'Draft features' });
-    await drafts.getByRole('button', { name: 'Resume Users can comment on tasks' }).click();
+    // US-141: drafts are chips in the focus zone.
+    const zone = page.getByRole('region', { name: 'Waiting for you' });
+    await zone.getByRole('button', { name: 'Resume Users can comment on tasks' }).click();
     await sheet.getByRole('button', { name: 'Save without AI' }).click();
     const title = sheet.getByRole('textbox', { name: 'Title' });
     await title.fill('Task comments');
@@ -54,7 +55,7 @@ describe('US-082: feature wizard end to end', () => {
     expect(readFileSync(join(ws, 'spec', '01_intent', 'FI-001-task-comments.md'), 'utf8')).toContain('approval: approved');
     await sheet.getByRole('button', { name: 'Back to dashboard' }).click();
     await sheet.waitFor({ state: 'detached' });
-    expect(await page.getByRole('list', { name: 'Draft features' }).count()).toBe(0);
+    await expect.poll(() => zone.getByRole('button', { name: 'Resume Users can comment on tasks' }).count()).toBe(0);
   }, 240_000);
 });
 

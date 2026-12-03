@@ -106,7 +106,8 @@ describe('US-017/US-022: renderer root', () => {
 
     expect(await screen.findByText('No recent projects')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    // US-147: areas load on demand.
+    expect(await screen.findByRole('heading', { name: 'Settings' }, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('offers test-mode diagnostics (ping) and reports a failed core', async () => {
@@ -181,7 +182,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Project name' })).toHaveValue('task-manager');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Intent' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Git · main')).toBeInTheDocument();
     expect(created).toEqual([{ name: 'task-manager', path: 'C:\\work\\task-manager', initGit: true }]);
@@ -245,7 +246,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Project name' })).toHaveValue('notes');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Empty folder' })).toBeNull();
     expect(opens).toBe(0);
   });
@@ -299,7 +300,7 @@ describe('US-018/US-019: project flows in the renderer', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Adopt' })).toBeEnabled());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Adopt' }));
 
-    expect(await screen.findByRole('heading', { name: 'Intent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Intent' }, { timeout: 15_000 })).toBeInTheDocument();
     expect(adopted).toEqual([{ name: 'plain', path: 'C:\\plain', specRoot: 'spec', initGit: false }]);
     expect(analyses).toEqual([{ projectId: 'p9' }]);
     expect(screen.queryByRole('region', { name: 'Folder with existing code' })).toBeNull();
@@ -500,7 +501,7 @@ describe('US-038: Kanban area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Kanban' }));
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Move US-001 to' }), 'in_progress');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Move US-001 to' }, { timeout: 5000 }), 'in_progress');
 
     expect(await screen.findByRole('region', { name: 'In Progress (1)' })).toBeInTheDocument();
     expect(moves).toEqual([{ projectId: 'p9', storyId: 'US-001', to: 'in_progress', beforeStoryId: null }]);
@@ -891,5 +892,102 @@ describe('US-095 AC-1/AC-3: capturing ideas and turning them into features', () 
         expect.objectContaining({ projectId: 'p9', sourceIdea: 'IDEA-001', draft: { text: 'Export board as PDF' } }),
       ),
     );
+  });
+});
+
+describe('US-145: staged start in the renderer', () => {
+  it('AC-2: while the last project is reopened the start screen is not shown; the project follows', async () => {
+    let state: Record<string, unknown> = { ...shellState, reopening: { projectId: 'p1', name: 'Tasks' } };
+    const { server, session } = await (async () => {
+      const { port1, port2 } = new MessageChannel();
+      const server = serveContract(wrap(port2), {
+        'system.ping': async ({ nonce }) => ({ nonce, pid: 99 }),
+        'system.info': async () => ({ contractVersion: CONTRACT_VERSION, platform: 'test' }),
+        'shell.state': async () => state as never,
+        'projects.recent': async () => [],
+      });
+      const session = new CoreSession();
+      await session.attach(wrap(port1));
+      return { server, session };
+    })();
+    render(<App session={session} testMode={false} />);
+    expect(await screen.findByRole('status', { name: 'Opening Tasks' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Start' })).not.toBeInTheDocument();
+
+    state = { ...shellState };
+    server.emit('project.changed', { projectId: 'p1' });
+    expect(await screen.findByRole('region', { name: 'Start' })).toBeInTheDocument();
+  });
+
+  it('AC-3: unverified capabilities of the last start do not switch to limited mode', async () => {
+    let caps = {
+      agentAvailable: false,
+      providerConfigured: false,
+      gitAvailable: true,
+      aiAvailable: false,
+      missing: 'No agent runtime is available.',
+      verified: false,
+    };
+    const { port1, port2 } = new MessageChannel();
+    const server = serveContract(wrap(port2), {
+      'system.ping': async ({ nonce }) => ({ nonce, pid: 99 }),
+      'system.info': async () => ({ contractVersion: CONTRACT_VERSION, platform: 'test' }),
+      'shell.state': async () => shellState,
+      'projects.recent': async () => [],
+      'capabilities.get': async () => caps,
+    });
+    const session = new CoreSession();
+    await session.attach(wrap(port1));
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('region', { name: 'Start' });
+    expect(screen.queryByRole('region', { name: 'AI functions disabled' })).not.toBeInTheDocument();
+
+    caps = { ...caps, verified: true };
+    server.emit('capabilities.changed', caps);
+    expect(await screen.findByRole('region', { name: 'AI functions disabled' })).toBeInTheDocument();
+  });
+});
+
+describe('US-145 AC-2: a failed reopen', () => {
+  it('shows the start screen with the reason', async () => {
+    const session = await connect({
+      'shell.state': async () => ({ ...shellState, reopenFailed: { name: 'Tasks', reason: 'project.yaml is not readable.' } }) as never,
+      'projects.recent': async () => [],
+    });
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('region', { name: 'Start' });
+    expect(await screen.findByText('Tasks could not be opened: project.yaml is not readable.')).toBeInTheDocument();
+  });
+});
+
+describe('US-146: the start does not wait for the setup health check', () => {
+  it('takes the setup state from shell.state and does not query setup.state', async () => {
+    const setupState = vi.fn(async () => ({ setupState: 'complete' as const, steps: [] }));
+    const session = await connect({
+      'shell.state': async () => ({ ...shellState, setupState: 'complete' }) as never,
+      'projects.recent': async () => [],
+      'setup.state': setupState,
+    });
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('region', { name: 'Start' });
+    expect(setupState).not.toHaveBeenCalled();
+  });
+
+  it('a first start (setup not started) still opens the setup wizard', async () => {
+    const session = await connect({
+      'shell.state': async () => ({ ...shellState, setupState: 'not_started' }) as never,
+      'setup.state': async () => ({
+        setupState: 'not_started' as const,
+        steps: (['runtime', 'provider', 'git', 'rules', 'defaults', 'summary'] as const).map((id) => ({
+          id,
+          label: id,
+          status: 'ok' as const,
+          detail: '',
+        })),
+      }),
+      'projects.recent': async () => [],
+    });
+    render(<App session={session} testMode={false} />);
+    expect(await screen.findByRole('navigation', { name: 'Setup steps' }, { timeout: 15_000 })).toBeInTheDocument();
   });
 });

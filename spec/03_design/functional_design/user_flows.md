@@ -6,7 +6,7 @@
 
 Visual layout, components, icons and themes: `ui_design_concept.md` (D25).
 
-- **Left navigation**: Dashboard · Projects · Intent · Specifications · Kanban (disabled until stories exist) · Executions · Settings (FR-054).
+- **Left navigation**: Dashboard · Projects · Intent · Specifications · Kanban (disabled until stories exist) · Executions · Chat (from R3, FR-135) · Settings (FR-054).
 - **Top bar**: project switcher, git/non-git badge (with isolation warning in non-git mode), **run indicator** ("2 running · 1 queued"), **pending-decisions bell** with counter (FR-033), "n spec files changed → Commit" indicator (git, FR-072).
 - **Limited-mode banner** (when setup incomplete): "AI functions are disabled — Complete setup" (FR-074).
 - **Right drawer** (toggle): Trace panel for the current selection (FR-055).
@@ -141,7 +141,30 @@ Centered start screen with three large cards and a recent-projects list:
 
 ## UF-12: Dashboard (project home)
 
-Layout (top to bottom, two columns on wide screens):
+From R3 (D34, FR-135) the dashboard is arranged for overview; the R1/R2 list below describes the content, the layout is:
+
+```
+Dashboard                                         [＋ Add feature ▾]
+Intent ✓ › Requirements ✓ › Design › Stories › Kanban     ← stepper
+┌ Focus zone ─────────────────────────────────────────────────────┐
+│ Next: Review US-003 — run completed 5 min ago          [Review] │
+│ (2 decisions) (Workshop paused 4/7) (Draft: Comments) (Setup: 2) │
+└─────────────────────────────────────────────────────────────────┘
+┌ Progress (≈ 2/3) ──────────────┐ ┌ Context (≈ 1/3) ─────────────┐
+│ Stories 7/20 · [Open Kanban]   │ │ Project chat — latest thread │
+│ Active features                │ │   [Open chat] [New question] │
+│ Epics                          │ │ Idea inbox (3)               │
+│ Runs (running / queued)        │ │ Usage                        │
+└────────────────────────────────┘ │ Spec baselines               │
+                                   └──────────────────────────────┘
+┌ Artifacts ─────────────────────┐ ┌ Recent activity ─────────────┐
+```
+
+- **Focus zone**: the next-step card (primary action) and chips only for items that exist: pending decisions (→ decision review), open workshop (*Resume n/m*), draft features (one chip each up to three, then *+n more*), open setup items (*Setup: n open*, expands the checklist in place). Without a next step or items: "Nothing is waiting for you".
+- **Columns**: every widget is a card with a title and at most one action; empty widgets shrink to one line ("No epics yet") instead of disappearing. Below 1280 px the zones stack: focus → progress → context → artifacts → activity.
+- The chat panel is no longer on the dashboard (item 8 below); the **chat card** shows the latest thread (title, last used, first line of the last answer) or the empty state "Ask the agent about this project".
+
+Content (R1/R2; before R3 laid out top to bottom, two columns on wide screens):
 1. **Header**: project name, mode badge, stepper (UF-09; shows *Maintenance* after initial delivery), and the primary split button **＋ Add feature ▾** (menu: *Add feature* · *Capture idea* · *Edit specs directly*) — visible once the main intent is approved.
 1b. (Release 2) **Active features widget** (UF-17): one card per feature intent with mini stepper and next step; **Idea inbox** counter ("3 ideas").
 2. **Next step card**: "Next: Review US-003 — run completed 5 min ago" with primary button; secondary line "Also: 2 decisions open".
@@ -151,9 +174,11 @@ Layout (top to bottom, two columns on wide screens):
 5. **Artifacts widget**: grouped list — Intent · Requirements (4) · Design (8) · ADRs (15) · Epics (4) · Stories (20) · Test concepts — each with state chip (Draft / Approved / Impacted), last changed, *Open*.
 6. (Release 2) **Usage widget**: "This project: $4.12 · Implementation $3.05 · Specs $0.71 · Chat $0.36 (as reported by Claude Code)".
 7. **Recent activity** timeline: generations, approvals, runs, reviews, chat changes ("Chat edited `src/app.ts` — outside Kanban flow").
-8. **Chat panel** (right side, collapsible; *Expand* to full screen) — UF-13.
+8. **Chat panel** (right side, collapsible; *Expand* to full screen) — UF-13. From R3 replaced by the chat card linking to the *Chat* area.
 
 ## UF-13: Project chat
+
+From R3 (D34, FR-135) the chat is its own navigation area *Chat*: thread list on the left (title, last used, *New thread*), conversation at full width on the right. The selected thread and an unsent message are kept when the user switches areas. Entry points: sidebar *Chat* and the dashboard chat card (*Open chat* selects the latest thread, *New question* starts a new thread with the input focused). The steps below apply unchanged inside the area; the *Expand* action is dropped.
 
 1. Panel header: thread selector (titles, last used), *New thread*, *Expand*.
 2. Message list: user messages, streamed agent answers (Markdown), collapsed tool-use lines ("Read 4 files", "Searched for 'session'").
@@ -214,3 +239,67 @@ The wizard can be closed at any step; the dashboard shows "Draft feature: Task c
 
 1. *View plan*: graph with waves as columns (Wave 1, Wave 2, …), cards coloured by board state and grouped by epic (toggle), critical path drawn bold, per-wave size sum; epic-level dependencies shown as a compact epic graph above.
 2. Selecting a wave → *Start wave (3 Ready stories)* → confirmation lists the stories and those skipped (not Ready) → stories move to In Progress (queued where needed).
+
+## UF-20: Intent workshop (Release 3)
+
+Entry: start wizard step *Intent* and the intent phase show two cards — **Write intent myself** (editor, as before) and **Develop with AI** ("Brainstorm the key points with the AI; you keep the final say"). An open session shows *Resume workshop (3/8 key points)*.
+
+1. Full-width view, two panes. Left: dialogue — the current question card (question, *why this matters* line, suggested answers as chips, free-text field, *Skip*), earlier turns collapsed above. Right: the live draft of `intent.md` (rendered, *Edit* toggle), sections changed in the last turn highlighted, *Undo last update*.
+2. Top bar: coverage indicator — one chip per key point (open ○ / partial ◐ / covered ●), e.g. `Problem ● · Users ◐ · Goals ○ …`; clicking a chip asks the AI to focus on it.
+3. After *Send*: "Updating the draft…" in the right pane; a permission prompt appears only if the write is not covered by an allow rule for the intent file.
+4. When everything is covered: callout "All key points are covered — finish the workshop?" with **Finish** (primary) and *Keep refining*.
+5. *Finish* → summary screen: open points (if any) added as open questions; buttons **Run quality check**, *Approve intent*, *Back to dashboard*.
+6. *Pause* (header) or closing returns to the dashboard; the intent phase card shows "Workshop paused — Resume".
+
+Adopted codebase: the draft opens with the as-is description (greyed "from codebase analysis" label); the first question card is about the desired change.
+
+## UF-21: Skills settings (Release 3)
+
+- Settings → Project → **Skills**: table *Artifact · Effective skill (Base / Extended / Replaced) · Status · Last changed*; header actions *Import Claude skills*.
+- Row → detail: tabs **Effective** (resolved prompt, read-only), **Project skill** (editor with front-matter form: mode, required sections, required fields; for *Implementation* additionally *Definition of done* list and *Check commands* table with command, timeout, pass condition), **Diff to base**. Actions *Customize* (no project skill yet), *Reset to base* (danger, confirmation).
+- Import dialog: list of found Claude skills with preview, per row *Artifact type* select and *Mode*; *Import selected*.
+- Run panel (existing): new line *Skills: stories (project, extend) · a1b2c3* with *changed since this run* badge when applicable.
+
+## UF-22: Definition of done in the review (Release 3)
+
+- Board card while checks run: substate badge *Checking… (2/3)*.
+- Review screen gets a **Definition of done** panel above the diff: rows with status icon, text, source chip (*Agent* / *SpecForge*), for commands the exit code / measured value and *Show output*.
+- Unconfirmed commands: warning callout "2 check commands need your confirmation before SpecForge runs them" listing the exact commands, **Confirm and run checks**, *Not now*.
+- *Request corrections* opens with the failed items pre-filled; *Approve* stays enabled (failed items shown in the confirmation dialog).
+
+## UF-23: Guided provider setup (Release 3)
+
+- Provider step: choice *Anthropic API key* · *Amazon Bedrock* · *Google Vertex AI* · *Microsoft Foundry*.
+- **Anthropic API key**: numbered steps — (1) **Open Claude Console** (opens the API key page in the browser), (2) "Choose a workspace and name the key, e.g. `specforge-<machine>`" (copy button), (3) "Set a spend limit (recommended)", (4) paste field (masked) → **Verify & save**. Result line: *Verified* ✓, or an error callout with cause and next step (e.g. "No credit on this account — add credit in the Console" with link).
+- **Cloud providers**: required fields (region / project / resource, model), *Detected credentials* list (e.g. "AWS profile `default` found"), help links, **Test connection**.
+- A note under the choice: "SpecForge cannot create keys for you — Anthropic only allows this in the Console."
+
+## UF-25: Startup splash screen (Release 3)
+
+Shown in the main window from its first frame until the first screen is interactive (D35, FR-136):
+
+```
+                 .   *    .
+              *    \ | /    *          ← sparks with every hammer blow
+                 ──  ✦  ──
+            ┌──────────────────┐
+            │   ═══  spec  ═══ │        ← the mark draws itself (stroke animation), accent glow
+            └──────┐    ┌──────┘
+               ▀▀▀▀▀▀▀▀▀▀▀▀             ← anvil
+              S p e c F o r g e         ← shimmering lettering · version below
+        ✔ Starting SpecForge
+        ✔ Checking environment
+        ◌ Opening “Task Manager” …
+        ━━━━━━━━━━━━━━━━━━━━──────────  ← progress line (one segment per step)
+```
+
+1. The window opens with the splash on the theme background; the taskbar/dock shows indeterminate progress.
+2. The steps tick off as the core reports them; the project step names the last-opened project (or is omitted without one).
+3. As soon as the first screen (setup wizard, start screen or project) is interactive, the splash cross-fades into it (≤ 300 ms) and the taskbar progress ends.
+4. Core start failure: the steps stop with ✖, the error and *Show details* / *Retry* (the existing core restart).
+5. Reduced motion: static mark, no sparks or shimmer; the steps and progress line stay.
+
+## UF-24: Project setup checklist (Release 3)
+
+- Dashboard card *Set up this project* (after create/adopt, while items are open): items with status icon and action link — *Specification folder* ✓, *Intent* (Write / Develop with AI), *Skills* (Using base skills — Customize), *Definition of done* (Recommended — Define), *Check commands* (2 awaiting confirmation — Review), *Approval rules*, *AI provider*.
+- *Dismiss* hides the card; the project overview (Projects area) keeps a *Setup checklist* entry.

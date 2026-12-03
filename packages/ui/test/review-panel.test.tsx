@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // @vitest-environment happy-dom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
@@ -98,7 +98,7 @@ describe('US-057 AC-2: changed files with diffs', () => {
     await userEvent.click(within(files).getByRole('button', { name: 'Modified README.md' }));
     const diff = await within(panel).findByRole('region', { name: 'Diff of README.md' });
     await vi.waitFor(() => expect(within(diff).getByTestId('diff-view')).toHaveClass('diff-view-side-by-side'));
-    expect(within(diff).getByTestId('diff-view').textContent).toContain('original');
+    await waitFor(() => expect(within(diff).getByTestId('diff-view').textContent).toContain('original'), { timeout: 5000 });
     expect(within(diff).getByTestId('diff-view').textContent).toContain('changed');
 
     await userEvent.click(within(diff).getByRole('radio', { name: 'Unified' }));

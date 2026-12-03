@@ -36,3 +36,17 @@ describe('US-079: GitVcs for adopted folders', () => {
     expect(sh(dir, 'log', '--format=%s')).toBe('Initialise SpecForge project');
   }, 30_000);
 });
+
+describe('US-146: GitVcs.detect asks Git both questions at once', () => {
+  const vcs = new GitVcs();
+
+  it('reports none outside a repository, the branch inside and null on a detached HEAD', async () => {
+    expect(await vcs.detect(mkdtempSync(join(tmpdir(), 'sf-vcs-none-')))).toEqual({ mode: 'none' });
+    const repo = makeRepo('sf-vcs-detect-');
+    const branch = sh(repo, 'symbolic-ref', '--short', 'HEAD');
+    expect(await vcs.detect(repo)).toEqual({ mode: 'git', branch });
+    sh(repo, 'checkout', '-q', '--detach');
+    expect(await vcs.detect(repo)).toEqual({ mode: 'git', branch: null });
+    expect(await vcs.available()).toBe(true);
+  }, 30_000);
+});

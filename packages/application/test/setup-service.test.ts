@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { CapabilityMissingError, SetupService, type SecretStore, type SetupDeps, type SetupStore } from '../src/index.js';
+import {
+  CapabilityMissingError,
+  SetupService,
+  classifyConnectionError,
+  suggestedKeyName,
+  type SecretStore,
+  type SetupDeps,
+  type SetupStore,
+} from '../src/index.js';
 
 function setup(overrides: Partial<SetupDeps> = {}) {
   const record = {
@@ -93,7 +101,14 @@ describe('US-012 AC-2: AI provider', () => {
     const { service } = setup();
     await service.saveProvider({ kind: 'anthropic_api_key', apiKey: 'bad' });
 
-    await expect(service.testConnection()).resolves.toEqual({ ok: false, error: 'Invalid API key (401).' });
+    await expect(service.testConnection()).resolves.toEqual({
+      ok: false,
+      error: 'Invalid API key (401).',
+      code: 'invalid_key',
+      explanation: expect.any(String),
+      nextStep: expect.any(String),
+      link: 'keys',
+    });
     expect((await service.state()).steps.find((s) => s.id === 'provider')).toMatchObject({
       status: 'warning',
       detail: expect.stringMatching(/failed/),
@@ -166,6 +181,7 @@ describe('US-013 AC-1: capabilities after each health check (ADR-018)', () => {
       gitAvailable: true,
       aiAvailable: false,
       missing: 'No AI provider is configured.',
+      verified: true,
     });
     await service.saveProvider({ kind: 'anthropic_api_key', apiKey: 'good' });
     expect(await service.checkCapabilities()).toMatchObject({ providerConfigured: true, aiAvailable: true, missing: null });
@@ -237,6 +253,7 @@ describe('US-110 AC-1: environment status', () => {
         { name: 'AWS_PROFILE', value: 'dev' },
       ],
       fields: { region: 'eu-central-1', profile: 'dev' },
+      suggestedKeyName: 'specforge-machine',
     });
     expect(env.git).toEqual({ status: 'ok', version: '2.56.0', detail: 'Worktrees and in-memory integration merges (merge-tree).' });
     expect(env.rules).toEqual({ count: 3 });
@@ -294,5 +311,118 @@ describe('US-110 AC-3: changing the provider keeps the stored key', () => {
       ok: false,
       errors: ['Enter the API key.'],
     });
+  });
+});
+
+describe('US-133 AC-4: connection errors are classified with explanation and next step', () => {
+  it.each([
+    ['Invalid API key · Fix external API key', 'invalid_key', 'keys'],
+    ['API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}', 'invalid_key', 'keys'],
+    ['Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing', 'no_credit', 'billing'],
+    ['API Error: 429 rate_limit_error: Number of request tokens has exceeded your rate limit', 'rate_limited', 'limits'],
+    ['request to https://api.anthropic.com failed, reason: getaddrinfo ENOTFOUND api.anthropic.com', 'network', null],
+    ['The connection test did not finish within 60 s.', 'network', null],
+    ['Claude Code process exited with code 1', 'runtime_error', null],
+  ])('%s → %s', (error, code, link) => {
+    const c = classifyConnectionError(error);
+    expect(c).toMatchObject({ code, link });
+    expect(c!.explanation.length).toBeGreaterThan(10);
+    expect(c!.nextStep.length).toBeGreaterThan(10);
+  });
+
+  it('leaves unknown errors unclassified', () => {
+    expect(classifyConnectionError('Something odd happened.')).toBeNull();
+  });
+
+  it('redacts the key from the error and classifies it; unknown errors keep only the redacted message', async () => {
+    const key = 'sk-ant-api03-abcdefghijklmnop';
+    const { service } = setup({
+      connectionTest: async () => ({ ok: false, error: `Unexpected reply for key ${key} and secret-value-9876` }),
+    });
+    await service.saveProvider({ kind: 'anthropic_api_key', apiKey: key });
+    const result = await service.testConnection();
+    expect(result).toEqual({ ok: false, error: 'Unexpected reply for key *** and secret-value-9876' });
+
+    const own = setup({ connectionTest: async () => ({ ok: false, error: 'Bad value mysecretvalue42: credit balance is too low' }) });
+    await own.service.saveProvider({ kind: 'foundry', resource: 'r', apiKey: 'mysecretvalue42' });
+    expect(await own.service.testConnection()).toMatchObject({ error: 'Bad value ***: credit balance is too low', code: 'no_credit' });
+  });
+});
+
+describe('US-133 AC-2: suggested key name', () => {
+  it('is specforge-<machine> in lower case with safe characters', () => {
+    expect(suggestedKeyName('DESKTOP-4F2K_Ö.local')).toBe('specforge-desktop-4f2k-local');
+    expect(suggestedKeyName('')).toBe('specforge-machine');
+  });
+
+  it('is part of the environment status', async () => {
+    const { service } = setup({ machineName: () => 'Build01' });
+    expect((await service.environment()).provider.suggestedKeyName).toBe('specforge-build01');
+  });
+});
+
+describe('US-134 AC-1: the model is a setting of every cloud provider', () => {
+  it('passes the model as ANTHROPIC_MODEL and pre-fills it when the wizard is re-opened', async () => {
+    const { service, tested } = setup();
+    await service.saveProvider({ kind: 'bedrock', region: 'eu-central-1', model: 'eu.anthropic.claude-opus-5-5-v1:0' });
+    await service.testConnection();
+    await service.saveProvider({ kind: 'vertex', region: 'europe-west1', projectId: 'p', model: ' ' });
+    await service.testConnection();
+    expect(tested).toEqual([
+      { CLAUDE_CODE_USE_BEDROCK: '1', AWS_REGION: 'eu-central-1', ANTHROPIC_MODEL: 'eu.anthropic.claude-opus-5-5-v1:0' },
+      { CLAUDE_CODE_USE_VERTEX: '1', CLOUD_ML_REGION: 'europe-west1', ANTHROPIC_VERTEX_PROJECT_ID: 'p' },
+    ]);
+    await service.saveProvider({ kind: 'foundry', resource: 'res', apiKey: 'k', model: 'claude-opus-5-5' });
+    expect((await service.environment()).provider.fields).toEqual({ resource: 'res', model: 'claude-opus-5-5' });
+  });
+});
+
+describe('US-134 AC-3: cloud errors are classified, including missing model access', () => {
+  it.each([
+    ["AccessDeniedException: You don't have access to the model with the specified model ID.", 'no_model_access'],
+    ['Error: Publisher Model `claude-opus-5-5` was not found or your project does not have access to it.', 'no_model_access'],
+    ['PERMISSION_DENIED: Permission denied on resource project my-proj (or it may not exist).', 'no_model_access'],
+    ['DeploymentNotFound: The API deployment for this resource does not exist.', 'no_model_access'],
+    ['Unable to locate credentials. You can configure credentials by running "aws configure".', 'cloud_credentials'],
+    ['ExpiredTokenException: The security token included in the request is expired', 'cloud_credentials'],
+    ['Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication', 'cloud_credentials'],
+    ['DefaultAzureCredential failed to retrieve a token from the included credentials. Please run az login', 'cloud_credentials'],
+  ])('%s → %s', (error, code) => {
+    expect(classifyConnectionError(error)?.code).toBe(code);
+  });
+});
+
+describe('US-145 AC-3: the capabilities of the last start come first, unverified', () => {
+  const last = { agentAvailable: true, providerConfigured: true, gitAvailable: true, aiAvailable: true, missing: null };
+
+  it('publishes the stored capabilities as unverified; the health check replaces and stores them', async () => {
+    let stored: typeof last | null = last;
+    const { service } = setup({ gitVersion: async () => null });
+    const store = (service as unknown as { deps: SetupDeps }).deps.store;
+    store.lastCapabilities = () => stored;
+    store.saveCapabilities = (c) => void (stored = c);
+    const published: unknown[] = [];
+    service.onCapabilities((c) => published.push(c));
+
+    expect(service.restoreCapabilities()).toEqual({ ...last, verified: false });
+    expect(service.capabilities()).toEqual({ ...last, verified: false });
+    expect(published).toEqual([{ ...last, verified: false }]);
+
+    const checked = await service.checkCapabilities();
+    expect(checked).toMatchObject({ verified: true, gitAvailable: false });
+    expect(published.at(-1)).toEqual(checked);
+    expect(stored).toEqual({
+      agentAvailable: false,
+      providerConfigured: false,
+      gitAvailable: false,
+      aiAvailable: false,
+      missing: 'No agent runtime is available.',
+    });
+  });
+
+  it('without stored capabilities nothing is published before the check', () => {
+    const { service } = setup();
+    expect(service.restoreCapabilities()).toBeNull();
+    expect(service.capabilities()).toBeNull();
   });
 });

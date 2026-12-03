@@ -11,6 +11,7 @@ export type RunKind =
   | 'decision_options'
   | 'analyze'
   | 'chat'
+  | 'workshop'
   | 'connection_test'
   | 'implement'
   | 'correct';

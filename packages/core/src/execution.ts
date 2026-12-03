@@ -3,19 +3,29 @@
 // and the basic run prompt.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ChangedFileStat, ExecutionSpaces, LaunchRequest, PreparedSpace, RunPromptBuilder } from '@specforge/application';
+import type {
+  ChangedFileStat,
+  CheckCommand,
+  DodItem,
+  ExecutionSpaces,
+  LaunchRequest,
+  PreparedSpace,
+  RunPromptBuilder,
+} from '@specforge/application';
 import {
   DEFAULT_CONTEXT_BUDGET,
   INSTRUCTIONS_PATH,
+  PROJECT_SKILLS_FOLDER,
   assembleContext,
   editFrontMatter,
   extractElementSection,
+  type SkillSource,
   type StoryInfo,
 } from '@specforge/application';
 import type { ExecutionSpaceManager } from '@specforge/git';
 import type { SnapshotStore } from '@specforge/snapshot';
 import type { ExecutionStore, IndexRepository } from '@specforge/sqlite';
-import type { WorkspaceFiles } from '@specforge/workspace-fs';
+import { WorkspaceFiles } from '@specforge/workspace-fs';
 
 export interface ProjectWorkspace {
   workspacePath: string;
@@ -160,10 +170,12 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     private readonly workspace: (projectId: string) => Promise<ProjectWorkspace>,
     private readonly index: IndexRepository,
     private readonly store: ExecutionStore,
+    /** Effective skills (US-117); the base implementation skill when absent. */
+    private readonly skills?: SkillSource,
     private readonly budget = DEFAULT_CONTEXT_BUDGET,
   ) {}
 
-  async build(request: LaunchRequest): Promise<{ prompt: string; systemAppend: string }> {
+  async build(request: LaunchRequest): Promise<{ prompt: string; systemAppend: string; dod: DodItem[]; checks: CheckCommand[] }> {
     const { projectId, storyId } = request;
     const ws = await this.workspace(projectId);
     const read = async (path: string) => (await ws.files.read(path))?.content ?? '';
@@ -213,8 +225,10 @@ export class ContextPromptBuilder implements RunPromptBuilder {
     const correction = request.startKind === 'correct' ? this.store.correction(projectId, storyId) : undefined;
     const previousSummary = correction?.fresh ? this.store.latestSummary(projectId, storyId) : null;
 
+    const skill = await this.skills?.resolve(projectId, 'implementation');
     const assembled = assembleContext({
       ...(ws.specRoot ? { specRoot: ws.specRoot } : {}),
+      ...(skill ? { skill } : {}),
       story: { id: storyId, title: stories.get(storyId)?.title ?? storyId, content: storyPath ? await read(storyPath) : '' },
       startKind: request.startKind,
       ...(correction ? { feedback: correction.feedback } : {}),
@@ -234,8 +248,33 @@ export class ContextPromptBuilder implements RunPromptBuilder {
       budget: this.budget,
     });
     this.store.setContextDigest(request.runId, [assembled.prompt, '', '--- System prompt appendix ---', assembled.systemAppend].join('\n'));
-    return { prompt: assembled.prompt, systemAppend: assembled.systemAppend };
+    this.store.saveRunSkills(request.runId, assembled.skills);
+    // US-123: the skill's check commands run after the agent (base skills declare none).
+    return { prompt: assembled.prompt, systemAppend: assembled.systemAppend, dod: assembled.dod, checks: skill?.checks ?? [] };
   }
+}
+
+/** `.claude/skills/<name>/SKILL.md` files of a workspace, for the explicit import only (US-120, NFR-034). */
+export async function claudeSkillFiles(root: string): Promise<{ path: string; content: string }[]> {
+  const files = new WorkspaceFiles(root, { artifactRoots: ['.claude/skills'] });
+  const out: { path: string; content: string }[] = [];
+  for (const path of await files.list()) {
+    if (!/^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(path)) continue;
+    const file = await files.read(path);
+    if (file) out.push({ path, content: file.content });
+  }
+  return out;
+}
+
+/** The files below `.specforge/skills/` of a workspace (US-117, ADR-027). */
+export async function projectSkillFiles(files: WorkspaceFiles): Promise<{ path: string; content: string; modifiedAt: string | null }[]> {
+  const out: { path: string; content: string; modifiedAt: string | null }[] = [];
+  for (const path of await files.list()) {
+    if (!path.startsWith(`${PROJECT_SKILLS_FOLDER}/`)) continue;
+    const file = await files.read(path);
+    if (file) out.push({ path, content: file.content, modifiedAt: await files.modifiedAt(path) });
+  }
+  return out;
 }
 
 /** Text of a `## <name>` section. */

@@ -19,6 +19,7 @@
 @import './areas/projects.css';
 @import './areas/overlays.css';
 @import './areas/dashboard.css';
+@import './areas/chat.css';
 @import './areas/kanban.css';
 @import './areas/graph.css';
 @import './areas/specs.css';

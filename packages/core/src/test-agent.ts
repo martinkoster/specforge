@@ -2,10 +2,9 @@
 // Scripted agent for end-to-end tests (US-063, NFR-016): only used in test mode with SPECFORGE_MOCK_AGENT=1. It
 // produces plausible specification artifacts and code through the normal tool/permission path, so the e2e suite
 // exercises SpecForge exactly like a real agent would (runs, permission prompts, reviews).
-import { MockAdapter, type MockStep } from '@specforge/agent-mock';
+import { MockAdapter, dodItemIds, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
 import type { RunRequest } from '@specforge/application';
 
-const RESULT = (summary: string) => `Done.\n\`\`\`specforge-result\n${JSON.stringify({ outcome: 'success', summary })}\n\`\`\`\n`;
 const write = (file_path: string, content: string): MockStep => ({ type: 'tool', toolName: 'Write', input: { file_path, content } });
 
 const REQUIREMENTS = [
@@ -93,8 +92,76 @@ const TEST_CONCEPTS = [
   '',
 ].join('\n');
 
+const WORKSHOP_MARKER = '<!-- workshop -->';
+
+/**
+ * US-127: an intent workshop turn. The opening turn writes the intent skeleton; an answer becomes the section of the
+ * first open key point (Edit before the marker) and covers it; a skipped question leaves it partly covered. Every turn
+ * asks about the next open key point and ends with a `specforge-workshop` block (no question once all are covered).
+ */
+function workshopTurn(prompt: string): MockStep[] {
+  const path = /(?:in|Update) (\S+\.md)/.exec(prompt)?.[1] ?? 'spec/01_intent/intent.md';
+  const points = [...prompt.matchAll(/^- (\w+) \(([^)]+)\): (open|partial|covered)$/gm)].map(([, id, label, state]) => ({
+    id: id!,
+    label: label!,
+    state: state!,
+  }));
+  const steps: MockStep[] = [];
+  const answer = /The user answered:\n([\s\S]*?)\n\n/.exec(prompt)?.[1];
+  const current = points.find((p) => p.state === 'open');
+  const coverage: { keyPointId: string; state: string }[] = [];
+  const changedSections: string[] = [];
+  // US-130: an adopted codebase's intent (as-is + Desired change) is kept; the desired change replaces the placeholder.
+  const adopted = points[0]?.id === 'desired_change';
+  if (/Start the workshop/.test(prompt) && adopted) {
+    // The analysed intent is the starting point; nothing to write yet.
+  } else if (answer && current?.id === 'desired_change') {
+    steps.push({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path: path, old_string: '_Describe the change you want to make._', new_string: `${answer}\n\n${WORKSHOP_MARKER}` },
+    });
+    coverage.push({ keyPointId: current.id, state: 'covered' });
+    changedSections.push(current.label);
+  } else if (/Start the workshop/.test(prompt)) {
+    steps.push({
+      type: 'tool',
+      toolName: 'Write',
+      input: { file_path: path, content: `---\nkind: intent\napproval: draft\n---\n# Intent\n\n${WORKSHOP_MARKER}\n` },
+    });
+  } else if (answer && current) {
+    steps.push({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path: path, old_string: WORKSHOP_MARKER, new_string: `## ${current.label}\n${answer}\n\n${WORKSHOP_MARKER}` },
+    });
+    coverage.push({ keyPointId: current.id, state: 'covered' });
+    changedSections.push(current.label);
+  } else if (/skipped this question/.test(prompt) && current) {
+    coverage.push({ keyPointId: current.id, state: 'partial' });
+  }
+  const handled = new Set(coverage.map((c) => c.keyPointId));
+  const next = points.find((p) => p.state === 'open' && !handled.has(p.id));
+  const block = {
+    question: next
+      ? {
+          text: `What should the intent say about ${next.label.toLowerCase()}?`,
+          keyPointId: next.id,
+          why: `${next.label} is still open.`,
+          suggestions: [`${next.label}: option A`, `${next.label}: option B`],
+        }
+      : null,
+    coverage,
+    changedSections,
+    proposeFinish: !next,
+  };
+  steps.push({ type: 'result', text: `Noted.\n\`\`\`specforge-workshop\n${JSON.stringify(block)}\n\`\`\`\n` });
+  return steps;
+}
+
 export function testAgentScript(request: RunRequest): MockStep[] {
   const { prompt } = request;
+  if (request.kind === 'workshop') return workshopTurn(prompt);
   // US-089: delta generation — a new element with the next free ID, a modified and a deprecated element (Edit), and in
   // the design phase a new ADR (written as Accepted; SpecForge makes it Proposed).
   const delta = /^Generate the delta (requirements|design) for the feature intent \S+ \((FI-\d+)\)/.exec(prompt);
@@ -195,6 +262,18 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     if (target.endsWith('/04_user_stories/epics'))
       return [write(`${target}/EP-001-accounts.md`, EPIC), { type: 'result', text: 'Epics written.' }];
     if (target.endsWith('/04_user_stories')) {
+      // US-136 AC-1: a fix run ("Ask agent to fix") appends the sections the validation reported missing with Edit — a
+      // full rewrite of an existing story file (with its status line) is denied by the built-in rules.
+      const missing = [...new Set([...prompt.matchAll(/has no "## (.+?)" section/g)].map((m) => m[1]!))];
+      if (missing.length > 0) {
+        const sections = missing.map((section) => `## ${section}\n${section} of this story.\n`).join('');
+        const edits = [...new Set([...prompt.matchAll(/^- (\S+\.md): \S+ has no "## /gm)].map((m) => m[1]!))].map((file): MockStep => {
+          const title = /US-001/.test(file) ? 'Log in' : /US-002/.test(file) ? 'Log out slow' : 'Remember me';
+          const last = `- [ ] ${title} works.\n`;
+          return { type: 'tool', toolName: 'Edit', input: { file_path: file, old_string: last, new_string: `${last}${sections}` } };
+        });
+        return [...edits, { type: 'result', text: 'Missing sections added.' }];
+      }
       return [
         write(`${target}/US-001-log-in.md`, story('US-001', 'Log in')),
         write(
@@ -357,8 +436,14 @@ export function testAgentScript(request: RunRequest): MockStep[] {
         steps.push({ type: 'delay', ms: 80 });
       }
     }
-    return [...steps, { type: 'result', text: RESULT(`${id} implemented.`) }];
+    // US-122 AC-4: every definition-of-done item is reported; a title with "unmet" reports the first one as not met.
+    const first = dodItemIds(request)[0];
+    const dod = dodReport(request, /\bunmet\b/i.test(title) && first ? { [first]: 'not_met' } : {});
+    return [...steps, { type: 'result', text: structuredResult({ outcome: 'success', summary: `${id} implemented.`, dod }) }];
   }
+  // US-136 AC-4: a key containing "no-credit" fails the connection test like an account without credit.
+  if (request.kind === 'connection_test' && /no-credit/.test(request.config.env?.ANTHROPIC_API_KEY ?? ''))
+    return [{ type: 'fail', reason: 'Your credit balance is too low to access the Anthropic API.' }];
   return [{ type: 'result', text: 'PONG' }];
 }
 

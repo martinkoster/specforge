@@ -7,12 +7,19 @@ import { App } from './App.js';
 import { CoreSession, type CoreStatus } from './core/core-session.js';
 import type { Theme, ThemeBridge } from './settings/AppearanceSettings.js';
 import './styles/index.css';
+import { applyStartup, noteSplash, type StartupView } from './splash.js';
+
+// US-143 AC-1: the static splash is in the page when the bundle starts (it was rendered with the first frame).
+noteSplash();
+// US-144: start steps and a failed start on the splash; *Retry* restarts the core.
+window.specforgeShell?.onStartup?.((state) => applyStartup(state as StartupView, { retry: () => window.specforgeShell?.retryCore?.() }));
 
 declare global {
   interface Window {
     specforgeShell?: {
       onCoreStatus(listener: (status: string) => void): void;
       pickFolder(title: string): Promise<string | null>;
+      openConsole?(page: string): Promise<boolean>;
       styleNonce?: string;
       notify?(title: string, body: string): void;
       onCloseRequested?(listener: () => void): void;
@@ -21,6 +28,9 @@ declare global {
       cancelClose?(): void;
       getTheme?(): Promise<string>;
       setTheme?(theme: string): Promise<string | null>;
+      onStartup?(listener: (state: unknown) => void): void;
+      firstScreen?(): void;
+      retryCore?(): void;
     };
   }
 }
@@ -66,6 +76,7 @@ createRoot(document.getElementById('root')!).render(
       session={session}
       testMode={testMode}
       {...(window.specforgeShell ? { pickFolder: (title: string) => window.specforgeShell!.pickFolder(title) } : {})}
+      {...(window.specforgeShell?.openConsole ? { openConsole: (page: string) => window.specforgeShell!.openConsole!(page) } : {})}
       {...(theme ? { theme } : {})}
       {...(window.specforgeShell?.notify ? { notify: (title: string, body: string) => window.specforgeShell!.notify!(title, body) } : {})}
       {...(window.specforgeShell?.onCloseRequested

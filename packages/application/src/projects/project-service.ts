@@ -224,16 +224,35 @@ export class ProjectService {
     return this.finishOpen({ id: descriptor.id, name: registered?.name ?? descriptor.name }, path, vcs, specRoot);
   }
 
-  async openById(id: string): Promise<OpenedProject> {
+  /**
+   * `cachedVcs` (US-146, reopen at start): use the registered Git mode instead of running Git; `refreshVcs` checks it
+   * afterwards.
+   */
+  async openById(id: string, options: { cachedVcs?: boolean } = {}): Promise<OpenedProject> {
     const project = await this.deps.store.get(id);
     if (!project) throw new ProjectRegistryError('NOT_FOUND', `Unknown project ${id}.`);
     // project.yaml is authoritative for the specification root; the registry only caches it.
     const descriptor = await this.deps.workspace.readDescriptor(project.workspacePath);
     const specRoot = descriptor ? validSpecRoot(descriptor) : project.specRoot;
-    const vcs = await this.deps.git.detect(project.workspacePath);
-    await this.deps.store.updateVcs(id, ...vcsArgs(vcs));
+    const vcs: VcsInfo = options.cachedVcs
+      ? project.vcsMode === 'git'
+        ? { mode: 'git', branch: project.baseBranch }
+        : { mode: 'none' }
+      : await this.deps.git.detect(project.workspacePath);
+    if (!options.cachedVcs) await this.deps.store.updateVcs(id, ...vcsArgs(vcs));
     if (project.specRoot !== specRoot) await this.deps.store.setSpecRoot(id, specRoot);
     return this.finishOpen(project, project.workspacePath, vcs, specRoot);
+  }
+
+  /** US-146: detects the Git mode of a registered project; stores and returns it when it changed, else null. */
+  async refreshVcs(id: string): Promise<VcsInfo | null> {
+    const project = await this.deps.store.get(id);
+    if (!project) return null;
+    const vcs = await this.deps.git.detect(project.workspacePath);
+    const before: VcsInfo = project.vcsMode === 'git' ? { mode: 'git', branch: project.baseBranch } : { mode: 'none' };
+    if (JSON.stringify(vcs) === JSON.stringify(before)) return null;
+    await this.deps.store.updateVcs(id, ...vcsArgs(vcs));
+    return vcs;
   }
 
   private async finishOpen(project: ProjectDescriptor, path: string, vcs: VcsInfo, specRoot: string): Promise<OpenedProject> {

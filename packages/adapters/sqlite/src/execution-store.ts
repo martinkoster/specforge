@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import type {
   DecidedBy,
   ChangedFileStat,
+  CheckCommand,
+  CheckResultRecord,
+  DodItemReport,
   ExecutionStorePort,
   NewRun,
   ProcessIdentity,
@@ -17,6 +20,7 @@ import type {
   RunEventRecord,
   RunRecord,
   RunResult,
+  RunSkillUse,
   RunStatus,
   SchedulerStore,
   StoredQueueEntry,
@@ -642,13 +646,19 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
 
   saveResult(
     runId: string,
-    r: { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; rawResult: string | null },
+    r: {
+      result: RunResult | null;
+      unavailableReason: string | null;
+      computedFiles: ChangedFileStat[];
+      rawResult: string | null;
+      dodItems?: DodItemReport[];
+    },
   ): void {
     this.transaction(() => {
       this.sqlite
         .prepare(
           `insert or replace into run_result (run_id, outcome, summary, tests_run, tests_passed, tests_failed, coverage, reported_files,
-             computed_files, open_issues, raw_result, unavailable_reason) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             computed_files, open_issues, raw_result, unavailable_reason, dod_items) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           runId,
@@ -663,13 +673,18 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           JSON.stringify({ issues: r.result?.openIssues ?? [], recommendations: r.result?.recommendations ?? [] }),
           r.rawResult,
           r.unavailableReason,
+          JSON.stringify(r.dodItems ?? []),
         );
       const insert = this.sqlite.prepare("insert into recommendation (id, run_id, type, payload, state) values (?, ?, ?, ?, 'open')");
       for (const rec of r.result?.recommendations ?? []) insert.run(randomUUID(), runId, rec.type, JSON.stringify({ text: rec.text }));
     });
   }
 
-  runResult(runId: string): { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[] } | undefined {
+  runResult(
+    runId: string,
+  ):
+    | { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; dodItems: DodItemReport[] }
+    | undefined {
     const row = this.sqlite.prepare('select * from run_result where run_id = ?').get(runId) as
       | {
           outcome: RunResult['outcome'] | null;
@@ -682,6 +697,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           computed_files: string;
           open_issues: string;
           unavailable_reason: string | null;
+          dod_items: string;
         }
       | undefined;
     if (!row) return undefined;
@@ -700,7 +716,12 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
             openIssues: extra.issues,
             recommendations: extra.recommendations,
           };
-    return { result, unavailableReason: row.unavailable_reason, computedFiles: JSON.parse(row.computed_files) as ChangedFileStat[] };
+    return {
+      result,
+      unavailableReason: row.unavailable_reason,
+      computedFiles: JSON.parse(row.computed_files) as ChangedFileStat[],
+      dodItems: JSON.parse(row.dod_items) as DodItemReport[],
+    };
   }
 
   recordProcess(runId: string, identity: ProcessIdentity): void {
@@ -771,6 +792,100 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   /** The assembled context of a run (FR-037). */
   setContextDigest(runId: string, context: string): void {
     this.sqlite.prepare('update run set context_digest = ? where id = ?').run(context, runId);
+  }
+
+  /** The skills a run used (`run_skill`, US-117, FR-128); replaces earlier rows of the run. */
+  /** US-123: the confirmed check command list of a project (fingerprint of the normalised list). */
+  checkConfirmation(projectId: string): { fingerprint: string; commands: CheckCommand[]; confirmedAt: string } | undefined {
+    const row = this.sqlite
+      .prepare('select fingerprint, commands, confirmed_at from check_confirmation where project_id = ?')
+      .get(projectId) as { fingerprint: string; commands: string; confirmed_at: string } | undefined;
+    return row && { fingerprint: row.fingerprint, commands: JSON.parse(row.commands) as CheckCommand[], confirmedAt: row.confirmed_at };
+  }
+
+  confirmChecks(projectId: string, fingerprint: string, commands: readonly CheckCommand[], at: string): void {
+    this.sqlite
+      .prepare('insert or replace into check_confirmation (project_id, fingerprint, commands, confirmed_at) values (?, ?, ?, ?)')
+      .run(projectId, fingerprint, JSON.stringify(commands), at);
+  }
+
+  saveCheckResults(runId: string, records: readonly CheckResultRecord[]): void {
+    const insert = this.sqlite.prepare(
+      `insert or replace into check_result (run_id, attempt, check_id, argv, status, exit_code, measured_value, duration_ms, output_ref,
+         created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    this.transaction(() => {
+      for (const r of records)
+        insert.run(
+          runId,
+          r.attempt,
+          r.checkId,
+          JSON.stringify(r.argv),
+          r.status,
+          r.exitCode,
+          r.measuredValue,
+          r.durationMs,
+          r.outputRef,
+          r.createdAt,
+        );
+    });
+  }
+
+  /** Check results of a run, by attempt in execution order. */
+  checkResults(runId: string): CheckResultRecord[] {
+    const rows = this.sqlite.prepare('select * from check_result where run_id = ? order by attempt, rowid').all(runId) as {
+      run_id: string;
+      attempt: number;
+      check_id: string;
+      argv: string;
+      status: CheckResultRecord['status'];
+      exit_code: number | null;
+      measured_value: number | null;
+      duration_ms: number;
+      output_ref: string | null;
+      created_at: string;
+    }[];
+    return rows.map((r) => ({
+      runId: r.run_id,
+      attempt: r.attempt,
+      checkId: r.check_id,
+      argv: JSON.parse(r.argv) as string[],
+      status: r.status,
+      exitCode: r.exit_code,
+      measuredValue: r.measured_value,
+      durationMs: r.duration_ms,
+      outputRef: r.output_ref,
+      createdAt: r.created_at,
+    }));
+  }
+
+  saveRunSkills(runId: string, uses: readonly RunSkillUse[]): void {
+    const insert = this.sqlite.prepare(
+      'insert into run_skill (run_id, artifact, source, mode, content_hash, base_version) values (?, ?, ?, ?, ?, ?)',
+    );
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare('delete from run_skill where run_id = ?').run(runId);
+      for (const u of uses) insert.run(runId, u.artifact, u.source, u.mode, u.contentHash, u.baseVersion);
+    })();
+  }
+
+  runSkills(runId: string): RunSkillUse[] {
+    const rows = this.sqlite
+      .prepare('select artifact, source, mode, content_hash, base_version from run_skill where run_id = ? order by artifact')
+      .all(runId) as {
+      artifact: RunSkillUse['artifact'];
+      source: RunSkillUse['source'];
+      mode: RunSkillUse['mode'];
+      content_hash: string;
+      base_version: string;
+    }[];
+    return rows.map((r) => ({
+      artifact: r.artifact,
+      source: r.source,
+      mode: r.mode,
+      contentHash: r.content_hash,
+      baseVersion: r.base_version,
+    }));
   }
 
   contextDigest(runId: string): string | null {

@@ -8,7 +8,9 @@ import type { AgentAdapter, AgentConfig, AgentEvent, PermissionAnswer, Permissio
 import type { LaunchRequest, RunLauncher } from '../scheduling/scheduler.js';
 import type { RunStatus } from '../scheduling/ports.js';
 import { createRedactor, type Redactor } from '../secrets/redactor.js';
-import { parseRunResult, type RunResult } from './result-parser.js';
+import { dodReports, parseRunResult, type DodItemReport, type RunResult } from './result-parser.js';
+import type { CheckCommand, DodItem } from '../skills/skills.js';
+import { withoutSecrets, type CheckResultRecord, type CheckRunInput } from './check-runner.js';
 
 export interface RunEventRecord {
   seq: number;
@@ -28,7 +30,14 @@ export interface ExecutionStorePort {
   /** Structured result (or why it is unavailable) and the computed changes of a completed run (US-051). */
   saveResult(
     runId: string,
-    result: { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; rawResult: string | null },
+    result: {
+      result: RunResult | null;
+      unavailableReason: string | null;
+      computedFiles: ChangedFileStat[];
+      rawResult: string | null;
+      /** One report per definition-of-done item of the run (US-122); absent without a DoD. */
+      dodItems?: DodItemReport[];
+    },
   ): void;
   /** Identity of the agent process (pid + start time + command line) for orphan cleanup after a crash (FR-041). */
   recordProcess(runId: string, record: ProcessIdentity): void;
@@ -72,7 +81,8 @@ export interface ExecutionSpaces {
 }
 
 export interface RunPromptBuilder {
-  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string }>;
+  /** `dod`: the definition-of-done items the run must report on (US-122). */
+  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string; dod?: DodItem[]; checks?: CheckCommand[] }>;
 }
 
 export interface RunConfig {
@@ -99,6 +109,8 @@ export interface ExecutionDeps {
   /** The slot is free again (→ Scheduler `RunFinished`). */
   onFinished(request: LaunchRequest, outcome: RunEndOutcome): void;
   processes?: ProcessControl;
+  /** Runs the skill's check commands after a completed run (US-123, ADR-028). */
+  checks?: { run(input: CheckRunInput): Promise<CheckResultRecord[]> };
   /** Agent session of the stopped run to continue (`resume` starts, US-055). */
   resumeSession?(request: LaunchRequest): string | undefined;
   /** Live stream to the UI (already redacted). */
@@ -370,11 +382,19 @@ export class ExecutionService implements RunLauncher {
     if (outcome.status === 'completed') {
       const parsed = parseRunResult(outcome.resultText);
       const computedFiles = await deps.spaces.changes(request).catch(() => []);
+      // US-122 AC-3: one report per DoD item; reports for unknown items are ignored and logged.
+      const dod = prompt.dod?.length ? dodReports(prompt.dod, parsed.available ? parsed.result.dod : undefined) : undefined;
+      if (dod?.unknown.length) {
+        const text = dod.unknown.map((id) => `Ignored the definition-of-done report for unknown item ${id}.`).join('\n');
+        seq += 1;
+        deps.store.appendEvents(request.runId, [{ seq, ts: deps.now(), type: 'output', payload: { type: 'output', text } }]);
+      }
       deps.store.saveResult(request.runId, {
         result: parsed.available ? parsed.result : null,
         unavailableReason: parsed.available ? null : parsed.reason,
         computedFiles,
         rawResult: redactor.text(outcome.resultText) || null,
+        ...(dod ? { dodItems: dod.reports } : {}),
       });
       if (computedFiles.length > 0) {
         deps.store.recordTouches(
@@ -383,6 +403,24 @@ export class ExecutionService implements RunLauncher {
           request.runId,
           computedFiles.map((f) => f.path),
         );
+      }
+      // US-123: SpecForge runs the declared check commands in the execution space before Review; the slot stays held.
+      if (deps.checks && prompt.checks?.length) {
+        deps.store.setSubState(request.projectId, request.storyId, 'checking');
+        await deps.checks
+          .run({
+            runId: request.runId,
+            projectId: request.projectId,
+            checks: prompt.checks,
+            cwd: space.cwd,
+            env: withoutSecrets(env, secrets),
+            redact: (text) => redactor.text(text),
+            nextSeq: () => ++seq,
+            onProgress: (done, total) =>
+              deps.store.setStatusNotice(request.projectId, request.storyId, `Checking… (${Math.min(done + 1, total)}/${total})`),
+          })
+          .catch(() => []);
+        deps.store.setStatusNotice(request.projectId, request.storyId, null);
       }
       // The story moves to Review before the run is reported as completed, so readers never see a completed run
       // with the story still In Progress.

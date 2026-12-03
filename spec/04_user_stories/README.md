@@ -1,8 +1,8 @@
 # User Stories — SpecForge
 
-_Last updated: 2026-11-19_
+_Last updated: 2026-11-30_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -224,6 +224,83 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 |----|-------|------|--------|
 | [US-114](US-114-r2-e2e-suite.md) | Release 2 end-to-end scenarios and capture-effort checks | M | done |
 
+## Release 3 index by epic
+
+Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/technical_design/c4_architecture.md`).
+
+### Artifact skills (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-116](US-116-base-skills-and-resolver.md) | Base skills and skill resolver | M | done |
+| [US-117](US-117-runs-use-effective-skill.md) | Runs use the effective skill and record it | M | done |
+| [US-118](US-118-skill-declared-artifact-checks.md) | Validate skill-declared sections and fields | S | done |
+| [US-119](US-119-skills-settings.md) | Manage skills in the settings | M | done |
+| [US-120](US-120-import-claude-skills.md) | Import Claude skills | S | done |
+| [US-121](US-121-skill-versions-in-run-panel.md) | Show used skills per run | S | done |
+| [US-138](US-138-skill-editor-discoverability.md) | Open project skills in their editor | XS | done |
+
+### Definition of done (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-122](US-122-dod-in-structured-result.md) | Definition of done in prompt and structured result | M | done |
+| [US-123](US-123-check-runner.md) | Run check commands after implementation runs | M | done |
+| [US-124](US-124-confirm-check-commands.md) | Confirm check commands | S | done |
+| [US-125](US-125-dod-checklist-in-review.md) | Definition-of-done checklist in the review | M | done |
+| [US-126](US-126-nfr-034-security-tests.md) | Security tests: skills and check commands cannot weaken permissions | S | done |
+
+### Intent workshop (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-127](US-127-workshop-core.md) | Intent workshop sessions in the core | M | done |
+| [US-128](US-128-workshop-view.md) | Intent workshop view | M | done |
+| [US-129](US-129-workshop-pause-resume.md) | Pause and resume the workshop | S | done |
+| [US-130](US-130-workshop-adopted-codebase.md) | Workshop on an adopted codebase | S | done |
+| [US-131](US-131-workshop-entry-points.md) | Workshop entry points in start wizard and intent phase | S | done |
+| [US-132](US-132-project-setup-checklist.md) | Project setup checklist | M | done |
+
+### Guided setup (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-133](US-133-guided-api-key-setup.md) | Guided API key setup | M | done |
+| [US-134](US-134-guided-cloud-provider-setup.md) | Guided cloud provider setup | M | done |
+| [US-135](US-135-spike-s4-console-oauth.md) | Spike S4: Claude Console OAuth for third-party apps | S | done |
+
+### Quality & release readiness (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-136](US-136-r3-e2e-suite.md) | Release 3 end-to-end scenarios and workshop effort check | M | done |
+
+### Feature workflow (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-137](US-137-direct-edit-feature-hint.md) | Suggest a feature intent for scope-adding direct edits | S | done |
+
+### Dashboard and chat (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-139](US-139-chat-area.md) | Project chat as its own navigation area | M | done |
+| [US-140](US-140-dashboard-chat-card.md) | Chat card on the dashboard | S | done |
+| [US-141](US-141-dashboard-focus-zone.md) | Focus zone for what needs the user | S | done |
+| [US-142](US-142-dashboard-two-column-layout.md) | Two-column dashboard layout | M | done |
+
+### Startup (Release 3)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-143](US-143-splash-screen.md) | Animated splash screen from the first frame | M | done |
+| [US-144](US-144-startup-steps.md) | Start steps and taskbar progress on the splash screen | S | done |
+| [US-145](US-145-staged-core-start.md) | Core ready after the database; reopen and environment check in the background | M | done |
+| [US-146](US-146-fast-project-reopen.md) | Faster project reopen | M | done |
+| [US-147](US-147-lazy-loading.md) | Load code on demand in the core and the renderer | M | done |
+| [US-148](US-148-startup-budget-test.md) | Startup time budget test | S | done |
+
 ## Dependency summary
 
 | Story | Depends on |
@@ -331,10 +408,41 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 | US-113 Generate test concepts | US-078 |
 | US-114 Release 2 end-to-end scenarios and capture-effort checks | US-080, US-094, US-099, US-095 |
 | US-115 Projects area with project overview | US-017, US-022 |
+| US-116 Base skills and skill resolver | US-078 |
+| US-117 Runs use the effective skill and record it | US-116 |
+| US-118 Validate skill-declared sections and fields | US-116 |
+| US-119 Manage skills in the settings | US-116 |
+| US-120 Import Claude skills | US-119 |
+| US-121 Show used skills per run | US-117 |
+| US-122 Definition of done in prompt and structured result | US-117 |
+| US-123 Run check commands after implementation runs | US-116 |
+| US-124 Confirm check commands | US-123 |
+| US-125 Definition-of-done checklist in the review | US-122, US-123 |
+| US-126 Security tests: skills and check commands cannot weaken permissions | US-117, US-124 |
+| US-127 Intent workshop sessions in the core | US-116 |
+| US-128 Intent workshop view | US-127 |
+| US-129 Pause and resume the workshop | US-127 |
+| US-130 Workshop on an adopted codebase | US-127, US-080 |
+| US-131 Workshop entry points in start wizard and intent phase | US-128 |
+| US-132 Project setup checklist | US-119, US-124 |
+| US-133 Guided API key setup | US-110 |
+| US-134 Guided cloud provider setup | US-133 |
+| US-136 Release 3 end-to-end scenarios and workshop effort check | US-118, US-125, US-129, US-133 |
+| US-137 Suggest a feature intent for scope-adding direct edits | US-082 |
+| US-138 Open project skills in their editor | US-119 |
+| US-139 Project chat as its own navigation area | US-062, US-097 |
+| US-140 Chat card on the dashboard | US-139 |
+| US-142 Two-column dashboard layout | US-140, US-141 |
+| US-144 Start steps and taskbar progress on the splash screen | US-143 |
+| US-145 Core ready after the database; reopen and environment check in the background | US-144 |
+| US-146 Faster project reopen | US-145 |
+| US-148 Startup time budget test | US-143, US-146, US-147 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
 **Release 2 longest chain (8 stories):** US-078 → US-081 → US-084 → US-087 → US-089 → US-090 → US-094 → US-096
+
+**Release 3 longest chain (5 stories):** US-116 → US-117 → US-122 → US-125 → US-136
 
 ## Implementation waves (by dependency depth)
 
@@ -364,23 +472,35 @@ Design refresh for Release 2: intent D26/D27, ADR-024 – ADR-026 (`spec/03_desi
 
 US-086 (*Potentially impacted* flags, FR-017/FR-071) is a Should-have of wave 4 by D26 but is pulled into wave 2 because delta application (FR-107) and in-flight protection (FR-110) set these flags. Within a wave, respect the dependency summary; stories without dependencies in wave 4 can run in parallel.
 
+## Release 3 delivery order (intent D32)
+
+| Wave | Theme | Stories |
+|---|---|---|
+| R3-1 | Artifact skills | US-116 → US-117, US-118, US-119 → US-120, US-121 |
+| R3-2 | Definition of done and check commands | US-122, US-123 → US-124 → US-125, US-126 |
+| R3-3 | Intent workshop and project setup checklist | US-127 → US-128, US-129, US-130 → US-131; US-132 |
+| R3-4 | Guided provider setup and OAuth spike | US-133 → US-134; US-135 (independent, can start any time) |
+| R3-5 | Release 3 end-to-end checks and refinement | US-136; US-137 (Could Have, last); US-138 (refinement of US-119 after review); dashboard and chat (D34): US-139 → US-140, US-141 → US-142; startup (D35): US-143 → US-144 → US-145 → US-146, US-147 → US-148 |
+
+Skills come first because the workshop takes its key points from the intent skill (D32). US-135 has no dependencies and can run in parallel with R3-1.
+
 ## Totals
 
 | Size | Count |
 |---|---|
-| XS | 0 |
-| S | 35 |
-| M | 74 |
+| XS | 1 |
+| S | 50 |
+| M | 92 |
 | L | 5 |
 | XL | 0 |
-| **Total** | **114** |
+| **Total** | **148** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 89 |
+| done | 146 |
 | in progress | 0 |
-| ready for development | 24 |
+| ready for development | 1 |
 
 ## Requirement coverage (Release 1)
 
@@ -421,3 +541,34 @@ All 27 Release 2 functional requirements and both Release 2 NFRs are referenced 
 | FR-113 | US-085 |
 | NFR-031 | US-098, US-099, US-114 |
 | NFR-032 | US-082, US-087, US-095, US-114 |
+
+## Requirement coverage (Release 3)
+
+All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all three Release 3 NFRs are referenced by at least one story; CON-016 is addressed by the spike US-135.
+
+| Requirement | Stories |
+|---|---|
+| FR-114 | US-137 |
+| FR-118 | US-127, US-128, US-131, US-136 |
+| FR-119 | US-127, US-128 |
+| FR-120 | US-129 |
+| FR-121 | US-130 |
+| FR-122 | US-132 |
+| FR-123 | US-116, US-117 |
+| FR-124 | US-116, US-117 |
+| FR-125 | US-118, US-136 |
+| FR-126 | US-119, US-138 |
+| FR-127 | US-120 |
+| FR-128 | US-117, US-121 |
+| FR-129 | US-122 |
+| FR-130 | US-123 |
+| FR-131 | US-123, US-124 |
+| FR-132 | US-125, US-136 |
+| FR-133 | US-133, US-136 |
+| FR-134 | US-134 |
+| FR-135 | US-139, US-140, US-141, US-142 |
+| FR-136 | US-143, US-144, US-145 |
+| CON-016 | US-135 |
+| NFR-034 | US-117, US-123, US-126 |
+| NFR-035 | US-128, US-136 |
+| NFR-036 | US-145, US-146, US-147, US-148 |

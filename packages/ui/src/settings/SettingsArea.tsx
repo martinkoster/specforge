@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Settings area (UF-08): agent defaults, project overrides, execution defaults and effective approval rules
-// (US-014 AC-3, US-015); environment status with re-run health check and setup wizard (US-110).
+// (US-014 AC-3, US-015); environment status with re-run health check and setup wizard (US-110); project skills (US-119).
 import { PageHeader } from '../components/index.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -11,6 +11,7 @@ import { EffectiveRules, type EffectiveRuleRow } from './EffectiveRules.js';
 import { EnvironmentStatus, type SetupStepTarget } from './EnvironmentStatus.js';
 import { ExecDefaultsForm } from './ExecDefaultsForm.js';
 import { ProjectSettingsForm, type ProjectSettingsView } from './ProjectSettingsForm.js';
+import { SkillsSettings } from './SkillsSettings.js';
 import { useSpecLayout } from '../specs/spec-layout-context.js';
 
 type SettingsData = QueryOutput<'settings.get'>;
@@ -22,6 +23,9 @@ export interface SettingsAreaProps {
   onOpenSetup?(step?: SetupStepTarget): void;
   /** Colour theme preference (US-077); absent outside Electron. */
   theme?: ThemeBridge;
+  /** US-132: open at this section (e.g. `skills`, `rules`) — from a setup checklist link. */
+  initialSection?: string | null;
+  onSectionShown?(): void;
 }
 
 /** In-page navigation of the settings sections (US-076 AC-4). */
@@ -39,7 +43,7 @@ export function SettingsNav({ sections, onSelect }: { sections: readonly { id: s
 
 const scrollToSection = (id: string): void => document.getElementById(`settings-${id}`)?.scrollIntoView?.({ block: 'start' });
 
-export function SettingsArea({ session, projectId, onOpenSetup, theme }: SettingsAreaProps) {
+export function SettingsArea({ session, projectId, onOpenSetup, theme, initialSection = null, onSectionShown }: SettingsAreaProps) {
   const layout = useSpecLayout();
   const [data, setData] = useState<SettingsData | undefined>();
   const [rules, setRules] = useState<EffectiveRuleRow[]>([]);
@@ -76,6 +80,15 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
       .then(setProject, () => undefined);
   }, [session, projectId]);
 
+  // US-132: the section is scrolled to once the settings (and so the section) are rendered.
+  const shown = useRef(onSectionShown);
+  shown.current = onSectionShown;
+  useEffect(() => {
+    if (!initialSection || !data || !document.getElementById(`settings-${initialSection}`)) return;
+    scrollToSection(initialSection);
+    shown.current?.();
+  }, [initialSection, data, project]);
+
   const saved = async <T extends { ok: boolean }>(result: T): Promise<T> => {
     // The forms keep the values just saved; the reload refreshes the effective settings.
     if (result.ok) await load();
@@ -102,6 +115,7 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
           ...(theme ? [{ id: 'appearance', label: 'Appearance' }] : []),
           { id: 'agent', label: 'Agent' },
           ...(projectId ? [{ id: 'project', label: 'Project' }] : []),
+          ...(projectId ? [{ id: 'skills', label: 'Skills' }] : []),
           { id: 'execution', label: 'Execution' },
           ...(projectId ? [{ id: 'rules', label: 'Approval rules' }] : []),
         ]}
@@ -152,6 +166,11 @@ export function SettingsArea({ session, projectId, onOpenSetup, theme }: Setting
                   session.client().command('projectSettings.saveInstructions', { projectId, content, expectedHash })
                 }
               />
+            </div>
+          )}
+          {projectId && (
+            <div id="settings-skills" className="settings-card">
+              <SkillsSettings session={session} projectId={projectId} />
             </div>
           )}
           <div id="settings-execution" className="settings-card">

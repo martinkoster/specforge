@@ -141,6 +141,10 @@ describe('US-045: the Claude Code adapter in the core', () => {
     db.close();
 
     const second = await start();
+    // US-145: the stored capabilities of the last start come first (unverified); this start's check follows.
+    await vi.waitFor(async () => expect(await second.client.query('capabilities.get', {})).toMatchObject({ verified: true }), {
+      timeout: 30_000,
+    });
     expect(await second.client.query('capabilities.get', {})).toMatchObject({ agentAvailable: true, aiAvailable: true, missing: null });
   });
 });

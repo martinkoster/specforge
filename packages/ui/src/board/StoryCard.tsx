@@ -17,6 +17,7 @@ const SUB_STATE_LABELS: Record<Card['subState'], string | null> = {
   preparing: 'Preparing',
   running: 'Running',
   awaiting_permission: 'Awaiting permission',
+  checking: 'Checking…',
   failed: 'Failed',
   interrupted: 'Interrupted',
 };

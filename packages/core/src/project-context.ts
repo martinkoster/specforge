@@ -24,6 +24,7 @@ export interface ProjectContext {
 
 interface Active extends ProjectContext {
   watcher: WorkspaceWatcher | undefined;
+  selfWrites: SelfWriteRegistry;
   running: Set<Promise<void>>;
 }
 
@@ -46,7 +47,13 @@ export class ProjectContexts {
     return this.active;
   }
 
-  async activate(projectId: string, root: string, specRoot: string = DEFAULT_SPEC_ROOT): Promise<ProjectContext> {
+  /** `deferWatch` (US-146, reopen at start): the watcher starts later with `startWatching`. */
+  async activate(
+    projectId: string,
+    root: string,
+    specRoot: string = DEFAULT_SPEC_ROOT,
+    options: { deferWatch?: boolean } = {},
+  ): Promise<ProjectContext> {
     await this.close();
     const selfWrites = new SelfWriteRegistry();
     const artifactRoots = [specRoot, '.specforge'];
@@ -62,22 +69,39 @@ export class ProjectContexts {
       indexer,
       dependencies: new StoryDependencyService(files, this.options.index, indexer),
       watcher: undefined,
+      selfWrites,
       running,
     };
-    if (this.options.watch) {
-      const reconciler = new ExternalChangeReconciler(files, indexer, this.options.index, selfWrites, (event) =>
-        this.options.onReconcile?.(projectId, event),
-      );
-      context.watcher = await watchWorkspace(root, { artifactRoots }, (paths) => {
-        const job = reconciler
-          .handle(projectId, paths)
-          .then(() => this.options.onIndexed?.(projectId, paths))
-          .finally(() => running.delete(job));
-        running.add(job);
-      });
-    }
+    if (this.options.watch && !options.deferWatch) await this.watch(context);
     this.active = context;
     return context;
+  }
+
+  /**
+   * US-146 AC-2: starts the deferred watcher of the open project, then reconciles the index (fast path) so changes
+   * made since the reopen are picked up and reported like watcher events.
+   */
+  async startWatching(projectId: string): Promise<void> {
+    const active = this.active;
+    if (!active || active.projectId !== projectId || active.watcher || !this.options.watch) return;
+    await this.watch(active);
+    if (this.active !== active) return;
+    const { changed = [] } = await active.indexer.indexAll(projectId);
+    if (changed.length > 0) this.options.onIndexed?.(projectId, changed);
+  }
+
+  private async watch(context: Active): Promise<void> {
+    const { projectId, files, indexer, selfWrites, running } = context;
+    const reconciler = new ExternalChangeReconciler(files, indexer, this.options.index, selfWrites, (event) =>
+      this.options.onReconcile?.(projectId, event),
+    );
+    context.watcher = await watchWorkspace(context.root, { artifactRoots: [context.specRoot, '.specforge'] }, (paths) => {
+      const job = reconciler
+        .handle(projectId, paths)
+        .then(() => this.options.onIndexed?.(projectId, paths))
+        .finally(() => running.delete(job));
+      running.add(job);
+    });
   }
 
   /** The open project, which must be `projectId`. */

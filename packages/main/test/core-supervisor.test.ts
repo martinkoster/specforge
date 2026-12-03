@@ -157,4 +157,12 @@ describe('US-005 AC-2/AC-3: core supervision and MessagePort brokering', () => {
     supervisor.retry();
     expect(processes).toHaveLength(4);
   });
+
+  it('US-146: posts messages to the running core', () => {
+    const { supervisor, processes } = setup();
+    supervisor.post({ type: 'first-screen' });
+    supervisor.start();
+    supervisor.post({ type: 'first-screen' });
+    expect(processes[0]!.received.at(-1)).toEqual({ message: { type: 'first-screen' }, transfer: [] });
+  });
 });

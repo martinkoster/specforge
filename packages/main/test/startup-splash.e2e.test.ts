@@ -72,9 +72,10 @@ describe('US-143 end-to-end: splash screen', () => {
     page = (await app.firstWindow()) as Page;
     const steps = page.getByRole('list', { name: 'Start steps' });
     const state = (step: string) => steps.locator(`[data-step="${step}"]`).getAttribute('data-state');
-    await expect.poll(() => state('project'), { timeout: 60_000 }).toBe('done');
-    expect(await state('core')).toBe('done');
-    expect(await state('environment')).toBe('done');
+    // The steps finish in the background in any order (US-146: the reopen often ends before the environment check).
+    await expect
+      .poll(() => Promise.all(['core', 'environment', 'project'].map(state)), { timeout: 60_000 })
+      .toEqual(['done', 'done', 'done']);
     expect(await steps.textContent()).toContain('Opening “Task Manager”');
     expect(await page.locator('.splash-progress span[data-state="done"]').count()).toBe(3);
   }, 240_000);

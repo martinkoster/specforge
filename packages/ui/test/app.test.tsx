@@ -959,3 +959,35 @@ describe('US-145 AC-2: a failed reopen', () => {
     expect(await screen.findByText('Tasks could not be opened: project.yaml is not readable.')).toBeInTheDocument();
   });
 });
+
+describe('US-146: the start does not wait for the setup health check', () => {
+  it('takes the setup state from shell.state and does not query setup.state', async () => {
+    const setupState = vi.fn(async () => ({ setupState: 'complete' as const, steps: [] }));
+    const session = await connect({
+      'shell.state': async () => ({ ...shellState, setupState: 'complete' }) as never,
+      'projects.recent': async () => [],
+      'setup.state': setupState,
+    });
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('region', { name: 'Start' });
+    expect(setupState).not.toHaveBeenCalled();
+  });
+
+  it('a first start (setup not started) still opens the setup wizard', async () => {
+    const session = await connect({
+      'shell.state': async () => ({ ...shellState, setupState: 'not_started' }) as never,
+      'setup.state': async () => ({
+        setupState: 'not_started' as const,
+        steps: (['runtime', 'provider', 'git', 'rules', 'defaults', 'summary'] as const).map((id) => ({
+          id,
+          label: id,
+          status: 'ok' as const,
+          detail: '',
+        })),
+      }),
+      'projects.recent': async () => [],
+    });
+    render(<App session={session} testMode={false} />);
+    expect(await screen.findByRole('navigation', { name: 'Setup steps' }, { timeout: 15_000 })).toBeInTheDocument();
+  });
+});

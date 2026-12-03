@@ -187,8 +187,16 @@ export function App({
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [testMode]);
+  // US-146: whether the setup wizard opens comes with the shell state (no runtime/Git check before the first screen);
+  // only a core without it is asked for the full setup state.
+  const setupFromShell = state.setupState;
   useEffect(() => {
-    if (status !== 'connected') return;
+    if (status !== 'connected' || !stateLoaded) return;
+    if (setupFromShell !== undefined) {
+      setShowSetup(setupFromShell === 'not_started');
+      setSetupChecked(true);
+      return;
+    }
     session
       .client()
       .query('setup.state', {})
@@ -198,6 +206,10 @@ export function App({
         () => setShowSetup(false),
       )
       .finally(() => setSetupChecked(true));
+    // Once per connection: later shell-state refreshes must not reopen a dismissed wizard.
+  }, [session, status, stateLoaded]);
+  useEffect(() => {
+    if (status !== 'connected') return;
     const client = session.client();
     client.query('capabilities.get', {}).then(setCapabilities, () => setCapabilities(null));
     return client.subscribe('capabilities.changed', setCapabilities);

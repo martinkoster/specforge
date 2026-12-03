@@ -19,9 +19,12 @@ export class GitVcs implements VcsPort {
   }
 
   async detect(path: string): Promise<VcsInfo> {
-    const inside = await this.git.raw(path, ['rev-parse', '--is-inside-work-tree']);
+    // US-146: both questions at once — each Git start costs 0.3–1 s on Windows.
+    const [inside, branch] = await Promise.all([
+      this.git.raw(path, ['rev-parse', '--is-inside-work-tree']),
+      this.git.raw(path, ['symbolic-ref', '--short', '-q', 'HEAD']),
+    ]);
     if (inside.code !== 0 || inside.stdout !== 'true') return { mode: 'none' };
-    const branch = await this.git.raw(path, ['symbolic-ref', '--short', '-q', 'HEAD']);
     return { mode: 'git', branch: branch.code === 0 && branch.stdout !== '' ? branch.stdout : null };
   }
 

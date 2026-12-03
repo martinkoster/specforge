@@ -209,7 +209,12 @@ void app.whenReady().then(() => {
     new SecretVault({ file: join(app.getPath('userData'), 'secrets.json'), safeStorage, platform: process.platform }),
     { tracker, progress },
   );
-  ipcMain.on('specforge:first-screen', (event) => fromApp(event) && progress.done());
+  ipcMain.on('specforge:first-screen', (event) => {
+    if (!fromApp(event)) return;
+    progress.done();
+    // US-146: the core starts the deferred work of the reopen (watcher, merge checks, Git check).
+    supervisor.post({ type: 'first-screen' });
+  });
   ipcMain.on('specforge:retry-core', (event) => {
     if (!fromApp(event)) return;
     tracker.reset();

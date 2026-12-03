@@ -79,7 +79,7 @@ describe('US-020 AC-2: fast full index and invalid files keep their last valid s
     await files.remove('spec/04_user_stories/US-2.md');
     const result = await indexer.indexAll('p1');
 
-    expect(result).toEqual({ indexed: 1, invalid: 0, removed: 1 });
+    expect(result).toMatchObject({ indexed: 1, invalid: 0, removed: 1 });
     expect(count(db, 'story')).toBe(1);
     expect(count(db, 'story_dependency')).toBe(0);
   });
@@ -161,5 +161,37 @@ describe('US-020 AC-4: only the main workspace is indexed', () => {
     expect(count(db, 'story')).toBe(1);
     expect(db.sqlite.prepare('select title from story').get()).toEqual({ title: 'Story 1' });
     expect(existsSync(join(root, 'wt'))).toBe(true);
+  });
+});
+
+describe('US-146 AC-1: the index skips files whose size and modification time are unchanged', () => {
+  it('reads only new or changed files; deletions and changes made while closed are still detected', async () => {
+    const { root, files, store, indexer } = await setup();
+    for (let n = 1; n <= 20; n++) write(root, `spec/04_user_stories/US-${n}.md`, story(n));
+    expect((await indexer.indexAll('p1')).indexed).toBe(20);
+
+    const reads: string[] = [];
+    const read = files.read.bind(files);
+    files.read = async (path) => (reads.push(path), read(path));
+    const unchanged = await indexer.indexAll('p1');
+    expect(reads).toEqual([]);
+    expect(unchanged).toMatchObject({ indexed: 20, removed: 0, read: 0 });
+
+    // Changed while SpecForge was closed (new size), a new file and a deleted one.
+    write(root, 'spec/04_user_stories/US-3.md', story(3, [1, 2]));
+    write(root, 'spec/04_user_stories/US-21.md', story(21));
+    const { rmSync } = await import('node:fs');
+    rmSync(join(root, 'spec', '04_user_stories', 'US-5.md'));
+    const changed = await indexer.indexAll('p1');
+    expect(reads.sort()).toEqual(['spec/04_user_stories/US-21.md', 'spec/04_user_stories/US-3.md']);
+    expect(changed).toMatchObject({ removed: 1, read: 2 });
+    expect(changed.changed?.sort()).toEqual([
+      'spec/04_user_stories/US-21.md',
+      'spec/04_user_stories/US-3.md',
+      'spec/04_user_stories/US-5.md',
+    ]);
+    expect(store.paths('p1')).toHaveLength(20);
+    // The change made while closed is in the index: US-0003 now depends on US-0001.
+    expect(store.dependents('p1', 'US-0001').map((d) => d.id)).toContain('US-0003');
   });
 });

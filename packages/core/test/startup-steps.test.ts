@@ -141,3 +141,46 @@ describe('US-145 AC-2: a failed reopen names the reason', () => {
     expect(shell.reopenFailed?.reason).toBeTruthy();
   });
 });
+
+describe('US-146 AC-2: the watcher of the reopened project starts after the first screen', () => {
+  it('picks up a change made before it started and the ones after', async () => {
+    const appDataDir = mkdtempSync(join(tmpdir(), 'sf-defer-app-'));
+    const first = await boot(appDataDir);
+    const project = await first.client.command('projects.create', {
+      name: 'Watched',
+      path: join(mkdtempSync(join(tmpdir(), 'sf-defer-ws-')), 'w'),
+      initGit: false,
+    });
+    const storyPath = join(project.path, 'spec', '04_user_stories', 'US-001.md');
+    const story = (title: string) => `---
+kind: story
+id: US-001
+title: ${title}
+approval: approved
+status: backlog
+---
+`;
+    writeFileSync(storyPath, story('First'));
+    await first.client.command('projects.openById', { projectId: project.id });
+    await first.core.close();
+
+    const core = await createCore({ appDataDir, platform: process.platform, pid: process.pid, testMode: false, exit: () => undefined });
+    open.push(core);
+    const { port1, port2 } = new MessageChannel();
+    serveContract(wrap(port2), core.handlers);
+    const client = await connectClient(wrap(port1));
+    const title = async () =>
+      (await client.query('board.get', { projectId: project.id })).columns.flatMap((c) => c.cards).find((c) => c.storyId === 'US-001')
+        ?.title;
+    expect(await title()).toBe('First');
+
+    // Changed after the reopen, before the watcher runs: picked up when it starts.
+    writeFileSync(storyPath, story('Changed before the watcher'));
+    core.firstScreen();
+    await vi.waitFor(async () => expect(await title()).toBe('Changed before the watcher'), { timeout: 30_000 });
+    // Later changes reach the index through the watcher.
+    await new Promise((r) => setTimeout(r, 500));
+    writeFileSync(storyPath, story('Changed later'));
+    await vi.waitFor(async () => expect(await title()).toBe('Changed later'), { timeout: 30_000 });
+  });
+});

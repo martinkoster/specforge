@@ -69,6 +69,8 @@ void core.then(() => parentPort.postMessage({ type: 'ready' }), crashed);
 
 // The port may arrive while the database is still opening; serve it once the core is ready.
 parentPort.on('message', (event) => {
+  // US-146: the renderer's first screen is interactive (relayed by main).
+  if ((event.data as { type?: unknown } | null)?.type === 'first-screen') void core.then((c) => c.firstScreen());
   const [port] = event.ports;
   if (!port) return;
   void core.then(({ handlers }) => {

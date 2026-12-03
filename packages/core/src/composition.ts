@@ -178,6 +178,9 @@ const SETUP_COMMANDS = [
   'git log',
 ];
 
+/** US-146: background work of the reopen starts at the latest this long after the reopen without a first-screen report. */
+const FIRST_SCREEN_FALLBACK_MS = 5000;
+
 const NO_SECRET_STORAGE: SecretStore = {
   set: () => Promise.reject(new Error('Secret storage is not available in this process.')),
   get: async () => undefined,
@@ -188,6 +191,8 @@ export type CoreEventEmitter = <N extends EventName>(name: N, payload: EventPayl
 
 export interface Core {
   handlers: ContractHandlers;
+  /** US-146: the first screen is interactive (from main); deferred background work of the reopen starts now. */
+  firstScreen(): void;
   /** Connects the event stream of the current UI connection (one per core start). */
   setEmitter(emit: CoreEventEmitter): void;
   close(): Promise<void>;
@@ -660,7 +665,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const project = await projects.get(id);
         if (!project) throw new IpcError('NOT_FOUND', `Unknown project ${id}.`);
         specRoots.set(id, project.specRoot);
-        await contexts.activate(id, project.workspacePath, project.specRoot);
+        // US-146: the reopen at start defers the watcher until the first screen is interactive.
+        await contexts.activate(id, project.workspacePath, project.specRoot, { deferWatch: deferWatchFor === id });
         syncFeatures(id);
       },
     },
@@ -670,14 +676,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // US-024: merge checks of the open project (open, interval, focus, after SpecForge Git operations).
   let watchMerges: (projectId: string) => void = () => undefined;
-  const opened = async <T extends { id: string }>(open: () => Promise<T>): Promise<T> => {
+  // US-146: the project reopened at start defers watcher, merge checks and the Git check (startBackground).
+  let deferWatchFor: string | null = null;
+  const opened = async <T extends { id: string }>(open: () => Promise<T>, options: { deferGit?: boolean } = {}): Promise<T> => {
     const project = await mapped(open);
     currentProjectId = project.id;
     const vcs = (project as { vcs?: { mode: 'git' | 'none' } }).vcs;
     if (vcs) vcsModes.set(project.id, vcs.mode);
     const path = (project as { path?: string }).path;
     if (path) paths.set(project.id, path);
-    watchMerges(project.id);
+    if (!options.deferGit) watchMerges(project.id);
     return project;
   };
 
@@ -693,11 +701,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     if (!last) return;
     try {
       await options.startupGate;
-      await opened(() => service.openById(last.id)).catch((e: unknown) => {
+      deferWatchFor = last.id;
+      await opened(() => service.openById(last.id, { cachedVcs: true }), { deferGit: true }).catch((e: unknown) => {
         // US-145 AC-2: the start screen names why the last project could not be opened.
         reopenFailed = { name: last.name, reason: e instanceof Error ? e.message : String(e) };
       });
     } finally {
+      deferWatchFor = null;
       reopeningProject = null;
       startup({ step: 'project', state: 'done', project: last.name });
       if (!closing) emit?.('project.changed', { projectId: last.id });
@@ -2152,10 +2162,34 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         storyCount: current ? index.storyIds(current.id).length : 0,
         nextStep: current ? nextStepOf(current.id, current.vcsMode) : null,
         reopening: reopeningProject,
+        setupState: settingsStore.setup().setupState,
         reopenFailed: current ? null : reopenFailed,
       };
     },
   };
+
+  // US-146 AC-2: after the first screen is interactive (main reports it; at the latest after a fallback delay), the
+  // reopened project starts its watcher (with a fast reconcile), its merge checks and the Git check of its mode.
+  let background: 'waiting' | 'started' = 'waiting';
+  const startBackground = () => {
+    if (background === 'started') return;
+    background = 'started';
+    const projectId = currentProjectId;
+    if (!projectId || closing) return;
+    watchMerges(projectId);
+    void contexts.startWatching(projectId).catch(() => undefined);
+    void service
+      .refreshVcs(projectId)
+      .then((vcs) => {
+        if (!vcs || closing) return;
+        vcsModes.set(projectId, vcs.mode);
+        emit?.('project.changed', { projectId });
+      })
+      .catch(() => undefined);
+  };
+  void reopening.then(() => {
+    if (!closing) setTimeout(startBackground, FIRST_SCREEN_FALLBACK_MS).unref?.();
+  });
 
   // US-145 AC-4: while the last project is reopened in the background, requests wait for it instead of failing on a
   // project that is not open yet. The shell state and the capabilities answer at once (they drive the splash).
@@ -2171,6 +2205,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   return {
     handlers,
+    firstScreen: () => void reopening.then(startBackground),
     setEmitter(next) {
       emit = next;
     },

@@ -154,8 +154,27 @@ const ELEMENT_TABLE: IndexTable = {
     create index element_by_artifact on element (project_id, artifact_path)`,
 };
 
+/** US-146 (migration 41): the artifact row records the file's size and modification time for the reopen fast path. */
+const ARTIFACT_TABLE: IndexTable = {
+  name: 'artifact',
+  ddl: `create table artifact (
+      project_id text not null references project(id) on delete cascade,
+      path text not null,
+      kind text not null,
+      approval_state text not null,
+      content_hash text not null,
+      parse_state text not null,
+      parse_error text,
+      generated_by_run text,
+      indexed_at text not null,
+      file_size integer,
+      file_mtime_ms real,
+      primary key (project_id, path)
+    )`,
+};
+
 export const INDEX_TABLES: readonly IndexTable[] = [
-  ...R1_INDEX_TABLES.map((t) => (t.name === 'element' ? ELEMENT_TABLE : t)),
+  ...R1_INDEX_TABLES.map((t) => (t.name === 'element' ? ELEMENT_TABLE : t.name === 'artifact' ? ARTIFACT_TABLE : t)),
   FEATURE_INTENT_TABLE,
   IDEA_TABLE,
 ];
@@ -833,6 +852,13 @@ export const MIGRATIONS: readonly Migration[] = [
     name: 'last_capabilities',
     // Staged startup (US-145, ADR-031): the capabilities of the last health check, shown at once on the next start.
     sql: `alter table app_setup add column last_capabilities text check (last_capabilities is null or json_valid(last_capabilities));`,
+  },
+  {
+    version: 41,
+    name: 'artifact_file_stamp',
+    // Faster reopen (US-146): unchanged files (same size and modification time) are not read again.
+    sql: `alter table artifact add column file_size integer;
+    alter table artifact add column file_mtime_ms real;`,
   },
 ];
 

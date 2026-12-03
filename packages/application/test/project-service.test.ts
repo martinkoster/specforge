@@ -78,7 +78,7 @@ function setup(
     newId: () => `proj-${++n}`,
     isAbsolute: (path) => path.startsWith('/'),
   });
-  return { service, rows, calls, indexed };
+  return { service, rows, calls, indexed, vcs };
 }
 
 describe('US-018: create a new project', () => {
@@ -410,5 +410,29 @@ describe('US-080 AC-1: a project with existing code can be analysed', () => {
     expect(await service.hasCode('/code/shop', 'docs/spec')).toBe(true);
     expect(await service.hasCode('/new/notes', 'spec')).toBe(false);
     expect(await service.hasCode('/new/docs', 'docs/spec')).toBe(false);
+  });
+});
+
+describe('US-146 AC-2/AC-3: reopening uses the registered VCS mode; the detection runs afterwards', () => {
+  const descriptor = { id: 'abc', name: 'Billing' };
+
+  it('openById with cachedVcs does not run Git; refreshVcs detects and stores a change', async () => {
+    const { service, rows, vcs } = setup({
+      existing: { '/w/billing': { files: ['x'], descriptor, vcs: { mode: 'git', branch: 'main' } } },
+    });
+    await service.open('/w/billing');
+    let detections = 0;
+    const detect = (service as unknown as { deps: { git: VcsPort } }).deps.git.detect;
+    (service as unknown as { deps: { git: VcsPort } }).deps.git.detect = async (path) => (detections++, detect(path));
+
+    const reopened = await service.openById('abc', { cachedVcs: true });
+    expect(reopened.vcs).toEqual({ mode: 'git', branch: 'main' });
+    expect(detections).toBe(0);
+
+    expect(await service.refreshVcs('abc')).toBeNull();
+    expect(detections).toBe(1);
+    vcs.set('/w/billing', { mode: 'git', branch: 'develop' });
+    expect(await service.refreshVcs('abc')).toEqual({ mode: 'git', branch: 'develop' });
+    expect(rows.get('abc')).toMatchObject({ vcsMode: 'git', baseBranch: 'develop' });
   });
 });

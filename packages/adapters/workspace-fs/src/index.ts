@@ -76,6 +76,16 @@ export class WorkspaceFiles implements ArtifactFiles {
     return found.sort();
   }
 
+  /** US-146: size and modification time of an artifact (undefined if it is gone). */
+  async stamp(path: string): Promise<{ size: number; mtimeMs: number } | undefined> {
+    try {
+      const s = await stat(this.resolveInside(path));
+      return { size: s.size, mtimeMs: s.mtimeMs };
+    } catch {
+      return undefined;
+    }
+  }
+
   async read(path: string): Promise<{ content: string; hash: string } | undefined> {
     const full = this.resolveInside(path);
     if (!existsSync(full)) return undefined;

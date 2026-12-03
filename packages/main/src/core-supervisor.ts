@@ -41,6 +41,11 @@ export class CoreSupervisor<Port = unknown> {
     this.launch();
   }
 
+  /** US-146: a message to the running core (e.g. the renderer's first screen is interactive). */
+  post(message: unknown): void {
+    this.current?.postMessage(message, []);
+  }
+
   /** US-144 AC-3 (*Retry* on the splash): after a failed start, launch the core again with a fresh restart budget. */
   retry(): void {
     if (this.current || this.stopping) return;

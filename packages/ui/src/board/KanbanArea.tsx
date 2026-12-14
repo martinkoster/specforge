@@ -5,11 +5,12 @@ import { Skeleton } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
 import { DependencyGraph } from './DependencyGraph.js';
-import { KanbanBoard, type BoardData } from './KanbanBoard.js';
+import { KanbanBoard, canGroup, type BoardData } from './KanbanBoard.js';
 import { PlanView } from './PlanView.js';
 import { StartStoriesDialog, type StartPreview } from './StartStoriesDialog.js';
 import { EpicReviewDialog } from './EpicReviewDialog.js';
 import { ReviewPanel } from '../review/ReviewPanel.js';
+import { StageTimeline } from '../review/StageTimeline.js';
 import { RejectedBranches } from '../review/RejectedBranches.js';
 import { RunRecoveryDialog } from './RunRecoveryDialog.js';
 import { TracePanel, type TraceNode } from '../specs/TracePanel.js';
@@ -23,6 +24,9 @@ export interface KanbanAreaProps {
   aiDisabledReason?: string | null;
   /** Board filtered to this epic (from the dashboard, US-061). */
   initialEpicFilter?: string | null;
+  /** US-174 AC-3: open this story's drawer (a link from a pipeline refusal). */
+  initialStory?: string | null;
+  onStoryShown?(): void;
   /** US-142: *View plan* on the dashboard opens the board on the implementation plan. */
   initialView?: 'board' | 'graph' | 'plan';
   /** Epic review opened from the pending decisions (US-104). */
@@ -34,12 +38,23 @@ export interface KanbanAreaProps {
   refreshKey?: unknown;
 }
 
+const groupedKey = (projectId: string) => `specforge.board.stageView.${projectId}`;
+function readGrouped(projectId: string): boolean {
+  try {
+    return localStorage.getItem(groupedKey(projectId)) === 'grouped';
+  } catch {
+    return false;
+  }
+}
+
 export function KanbanArea({
   session,
   projectId,
   onChanged,
   aiDisabledReason = null,
   initialEpicFilter = null,
+  initialStory = null,
+  onStoryShown,
   initialView = 'board',
   initialReviewEpic = null,
   onReviewEpicClosed,
@@ -58,6 +73,17 @@ export function KanbanArea({
   }, [initialReviewEpic]);
   /** US-039: board by epic (default when epics exist) or flat. */
   const [layout, setLayout] = useState<'epic' | 'flat' | null>(null);
+  /** US-169 AC-2: Stages / Grouped for long pipelines, remembered per project. */
+  const [grouped, setGrouped] = useState(() => readGrouped(projectId));
+  useEffect(() => setGrouped(readGrouped(projectId)), [projectId]);
+  const chooseGrouped = (value: boolean) => {
+    setGrouped(value);
+    try {
+      localStorage.setItem(groupedKey(projectId), value ? 'grouped' : 'stages');
+    } catch {
+      // Storage unavailable: the choice holds for this visit only.
+    }
+  };
   const [error, setError] = useState<string | undefined>();
   const [recovering, setRecovering] = useState<string | null>(null);
 
@@ -73,6 +99,15 @@ export function KanbanArea({
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  // US-168 AC-1: the columns follow the project pipeline.
+  useEffect(
+    () =>
+      session.connectedClient()?.subscribe('pipeline.changed', (e) => {
+        if (e.projectId === projectId) void load();
+      }),
+    [session, projectId, load],
+  );
 
   /** Runs a change and reloads the board; notifies the shell when it succeeded. */
   const change = async <T extends { ok: boolean }>(run: () => Promise<T>): Promise<T> => {
@@ -113,6 +148,18 @@ export function KanbanArea({
           </label>
         </div>
       )}
+      {canGroup(board) && view === 'board' && (
+        <div role="radiogroup" aria-label="Stage view" className="segmented">
+          <label className="segmented-option">
+            <input type="radio" name="kanban-stage-view" checked={!grouped} onChange={() => chooseGrouped(false)} />
+            Stages
+          </label>
+          <label className="segmented-option">
+            <input type="radio" name="kanban-stage-view" checked={grouped} onChange={() => chooseGrouped(true)} />
+            Grouped
+          </label>
+        </div>
+      )}
       <div role="radiogroup" aria-label="View" className="segmented">
         <label className="segmented-option">
           <input type="radio" name="kanban-view" checked={view === 'board'} onChange={() => setView('board')} />
@@ -137,6 +184,9 @@ export function KanbanArea({
           board={board}
           layout={layout ?? ((board.lanes?.length ?? 0) > 0 ? 'epic' : 'flat')}
           initialEpicFilter={initialEpicFilter}
+          initialOpenStory={initialStory}
+          {...(onStoryShown ? { onStoryShown } : {})}
+          grouped={grouped}
           onSetEpic={(storyId, epicId) =>
             change(async () => (await session.client().command('stories.setEpic', { projectId, storyId, epicId }), { ok: true }))
           }
@@ -162,6 +212,16 @@ export function KanbanArea({
               onDecided={() => void load().then(onChanged)}
             />
           )}
+          renderTimeline={(card) => (
+            <StageTimeline
+              key={`timeline:${card.storyId}`}
+              session={session}
+              projectId={projectId}
+              storyId={card.storyId}
+              variant="compact"
+              refreshKey={`${card.subState}:${card.stage?.id ?? ''}`}
+            />
+          )}
           renderDetails={(storyId) => (
             <>
               <RejectedBranches key={`rejected:${storyId}`} session={session} projectId={projectId} storyId={storyId} />
@@ -175,10 +235,22 @@ export function KanbanArea({
               />
             </>
           )}
-          onMove={(storyId, to, beforeStoryId) =>
-            change(() => session.client().command('board.move', { projectId, storyId, to, beforeStoryId }))
+          onMove={(storyId, to, beforeStoryId, stageId) =>
+            change(() => session.client().command('board.move', { projectId, storyId, to, beforeStoryId, ...(stageId ? { stageId } : {}) }))
           }
           onRecheck={(storyId) => change(() => session.client().command('board.recheck', { projectId, storyId }))}
+          onStageAction={(storyId, action) =>
+            change(() =>
+              action.kind === 'moveTo'
+                ? session
+                    .client()
+                    .command('board.move', { projectId, storyId, to: 'in_progress', beforeStoryId: null, stageId: action.stageId })
+                : session.client().command(action.kind === 'continueAnyway' ? 'stories.continueAnyway' : 'stories.backToReady', {
+                    projectId,
+                    storyId,
+                  }),
+            )
+          }
           onAddDependency={(from, d) =>
             change(() =>
               session.client().command('stories.addDependency', {

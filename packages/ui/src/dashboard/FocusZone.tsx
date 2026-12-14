@@ -8,6 +8,8 @@ import { Icon } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
 import { ReviewDecisionsButton } from '../decisions/ReviewDecisionsButton.js';
 import { SetupChecklist, type SetupTarget } from './SetupChecklist.js';
+import { QuestionsWaitingChip } from '../questions/QuestionChips.js';
+import { useQuestions } from '../questions/QuestionsHost.js';
 
 type NextStep = NonNullable<QueryOutput<'shell.state'>['nextStep']>;
 type Workshop = QueryOutput<'workshop.current'>;
@@ -51,13 +53,20 @@ export function FocusZone({
   const [setup, setSetup] = useState<{ open: number; dismissed: boolean }>({ open: 0, dismissed: true });
   const [setupOpen, setSetupOpen] = useState(false);
   const [allDrafts, setAllDrafts] = useState(false);
+  const waitingQuestions = useQuestions()?.pending.length ?? 0;
 
   const shownDrafts = onResumeDraft ? (allDrafts ? drafts : drafts.slice(0, DRAFT_CHIPS)) : [];
   const moreDrafts = onResumeDraft ? drafts.length - shownDrafts.length : 0;
   const setupChip = onSetupItem !== undefined && !setup.dismissed && setup.open > 0;
   const covered = workshop ? workshop.session.keyPoints.filter((k) => k.coverage === 'covered').length : 0;
   const nothing =
-    !nextStep && !pendingDecisions && decisions === 0 && !(workshop && onResumeWorkshop) && shownDrafts.length === 0 && !setupChip;
+    !nextStep &&
+    !pendingDecisions &&
+    waitingQuestions === 0 &&
+    decisions === 0 &&
+    !(workshop && onResumeWorkshop) &&
+    shownDrafts.length === 0 &&
+    !setupChip;
 
   return (
     <section aria-label="Waiting for you" className="focus-zone">
@@ -74,6 +83,12 @@ export function FocusZone({
         </section>
       )}
       <ul aria-label="Items waiting for you" className="focus-chips">
+        {/* US-158 AC-4: *n questions waiting* opens the oldest question batch. */}
+        {waitingQuestions > 0 && (
+          <li>
+            <QuestionsWaitingChip className="btn btn-secondary btn-sm focus-chip" />
+          </li>
+        )}
         {pendingDecisions ? (
           <li>
             <button className="btn btn-secondary btn-sm focus-chip" type="button" onClick={onOpenPending}>

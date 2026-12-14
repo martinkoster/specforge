@@ -39,6 +39,8 @@ export interface PermissionRunContext {
   writeScope?: string;
   /** Read-only runs (quality check, clarification questions). */
   readOnly?: boolean;
+  /** Write scope of a pipeline stage run (US-166, ADR-033). */
+  stageWriteScope?: 'none' | 'code';
 }
 
 export interface PendingPermission {
@@ -138,6 +140,7 @@ export class PermissionBroker {
       implementationActive: run.nonGit && run.implementationActive(),
       ...(run.writeScope !== undefined ? { writeScope: run.writeScope } : {}),
       ...(run.readOnly ? { readOnly: true } : {}),
+      ...(run.stageWriteScope ? { stageWriteScope: run.stageWriteScope } : {}),
       ...(this.deps.specRoot ? { specRoot: this.deps.specRoot(run.projectId) } : {}),
       newFiles: paths
         .map((p, i) => ({ absolute: isAbsolute(p) ? p : `${ask.cwd}/${p}`, relative: relative[i] }))

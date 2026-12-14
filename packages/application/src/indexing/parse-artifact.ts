@@ -23,6 +23,8 @@ export interface ParsedStory {
   featureId: string | null;
   branch: string | null;
   reworks: string[];
+  /** US-164: the `stage` front-matter of an In Progress story (pipeline work stage). */
+  stageId?: string;
 }
 
 export interface ParsedEpic {
@@ -171,6 +173,9 @@ export function parseArtifact(path: string, content: string): ParsedArtifact {
       branch: str(data.branch),
       reworks: ids(data.reworks),
     };
+    // US-164 AC-4: the work stage, only while In Progress (a left-over key elsewhere is ignored).
+    const stage = str(data.stage);
+    if (status === 'in_progress' && stage) result.story.stageId = stage;
     // `US-002` or `{ id: US-002, rationale: … }` for both blocking and related dependencies (US-036 AC-2).
     const dependencies = (field: 'depends_on' | 'related_to', type: 'blocking' | 'related') => {
       for (const dep of list(data[field])) {

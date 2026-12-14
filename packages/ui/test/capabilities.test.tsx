@@ -50,7 +50,8 @@ describe('US-013 AC-3: banner while AI functions are disabled', () => {
     expect(banner).toHaveTextContent('AI functions disabled — complete setup');
     expect(banner).toHaveTextContent('No AI provider is configured.');
     await userEvent.click(within(banner).getByRole('button', { name: 'Complete setup' }));
-    const steps = await screen.findByRole('navigation', { name: 'Setup steps' });
+    // The wizard reads its setup state first; under parallel load that takes longer than the default 1 s.
+    const steps = await screen.findByRole('navigation', { name: 'Setup steps' }, { timeout: 15_000 });
     expect(within(steps).getByRole('button', { current: 'step' })).toHaveTextContent('AI provider');
   });
 

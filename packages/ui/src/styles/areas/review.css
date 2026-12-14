@@ -91,4 +91,72 @@
     overflow: auto;
     white-space: pre-wrap;
   }
+
+  /* Assumptions of a run (US-162, ui_design_concept 8.6). */
+  .assumption-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .assumption-list-open {
+    border-color: var(--warning);
+    background: var(--warning-subtle);
+  }
+
+  .assumption-head,
+  .assumption-line,
+  .assumption-actions,
+  .assumption-rules {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+  }
+
+  .assumption-head h3 {
+    flex: 1;
+    margin: 0;
+  }
+
+  .assumption-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .assumption-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-left: 3px solid transparent;
+    background: var(--surface);
+  }
+
+  .assumption-row-open {
+    border-left-color: var(--warning);
+  }
+
+  .assumption-text {
+    flex: 1;
+    font-weight: var(--weight-semibold);
+  }
+
+  .assumption-choice {
+    margin: 0;
+  }
+
+  .assumption-override {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
 }

@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BoardStatus, ExecSubState, StoryCommand, StoryDependency } from '@specforge/domain';
+import { defaultPipeline, type BoardStatus, type ExecSubState, type StoryCommand, type StoryDependency } from '@specforge/domain';
 import { describe, expect, it } from 'vitest';
 import { BoardService, type BoardIndex, type BoardStoryRow } from '../src/index.js';
 
-function setup(rows: BoardStoryRow[], dependencies: StoryDependency[] = [], aiDisabledReason: () => string | null = () => null) {
+function setup(
+  rows: BoardStoryRow[],
+  dependencies: StoryDependency[] = [],
+  aiDisabledReason: () => string | null = () => null,
+  stageStartBlock?: () => Promise<string | null>,
+) {
+  const passes: string[] = [];
   const stories = new Map(rows.map((r) => [r.storyId, { ...r }]));
   const files = new Map(
     rows.map((r) => [`spec/04_user_stories/${r.storyId}.md`, `---\nid: ${r.storyId}\nstatus: ${r.status}\n# keep\n---\nBody\n`]),
@@ -35,8 +41,13 @@ function setup(rows: BoardStoryRow[], dependencies: StoryDependency[] = [], aiDi
     slots: () => ({ active: 1, limit: 3 }),
     onTransition: (_p, storyId, command) => void transitions.push([storyId, command]),
     aiDisabledReason,
+    ...(stageStartBlock ? { stageStartBlock } : {}),
+    passes: {
+      start: async (_p, storyId) => void passes.push(`start ${storyId}`),
+      end: (_p, storyId, outcome) => void passes.push(`end ${storyId} ${outcome}`),
+    },
   });
-  return { service, stories, files, transitions };
+  return { service, stories, files, transitions, passes };
 }
 
 const story = (storyId: string, status: BoardStatus, overrides: Partial<BoardStoryRow> = {}): BoardStoryRow => ({
@@ -84,6 +95,7 @@ describe('US-038 AC-1: five columns with cards', () => {
         reworks: [],
         reworkedBy: [],
         overlaps: [],
+        assumptions: 0,
       },
     ]);
     expect(board.columns[0]!.cards[0]).toMatchObject({ storyId: 'US-003', approval: 'draft', size: null });
@@ -463,5 +475,139 @@ describe('US-107 AC-1: overlap warnings on the cards', () => {
       'US-004': [{ storyId: 'US-003', files: ['src/auth/session.ts'] }],
       'US-005': [],
     });
+  });
+});
+
+describe('US-161 AC-3: the board card counts unconfirmed assumptions', () => {
+  it('cards carry the number of unconfirmed assumptions of their story', () => {
+    const rows = [story('US-003', 'in_progress'), story('US-004', 'review')];
+    const service = new BoardService({
+      index: {
+        stories: () => rows,
+        storyPath: () => undefined,
+        setSubState: () => undefined,
+        setOrder: () => undefined,
+        setAuthorisedAt: () => undefined,
+        dependencies: () => [],
+      },
+      files: () => ({ read: async () => undefined, writeAtomic: async () => '' }),
+      reindex: async () => undefined,
+      now: () => 't',
+      onTransition: () => undefined,
+      assumptions: () => new Map([['US-004', 2]]),
+    });
+    const counts = Object.fromEntries(
+      service
+        .board('p1')
+        .columns.flatMap((c) => c.cards)
+        .map((c) => [c.storyId, c.assumptions]),
+    );
+    expect(counts).toEqual({ 'US-003': 0, 'US-004': 2 });
+  });
+});
+
+describe('US-164 AC-4: stage commands write status and stage to the story file', () => {
+  const stages = defaultPipeline.stages;
+
+  it('Ready → first stage writes `status: in_progress` and `stage: design`, records the authorisation and notifies', async () => {
+    const { service, stories, files, transitions } = setup([story('US-001', 'ready')]);
+    await expect(service.stage('p1', 'US-001', 'moveToStage', 'human', { stages, targetStageId: 'design' })).resolves.toEqual({ ok: true });
+    const file = files.get('spec/04_user_stories/US-001.md')!;
+    expect(file).toContain('status: in_progress');
+    expect(file).toContain('stage: design');
+    expect(file).toContain('# keep');
+    expect(stories.get('US-001')).toMatchObject({ subState: 'queued', authorisedAt: '2026-10-15T12:00:00.000Z' });
+    expect(transitions).toEqual([['US-001', 'moveToStage']]);
+  });
+
+  it('leaving the work stages removes `stage`; a refused move says why and writes nothing', async () => {
+    const { service, files } = setup([story('US-001', 'in_progress', { subState: 'running', stageId: 'test' })]);
+    const path = 'spec/04_user_stories/US-001.md';
+    files.set(path, '---\nid: US-001\nstatus: in_progress\nstage: test\n---\nBody\n');
+    await expect(service.stage('p1', 'US-001', 'moveToStage', 'human', { stages, targetStageId: 'build' })).resolves.toEqual({
+      ok: false,
+      reason: 'Test is still in progress (running).',
+    });
+    expect(files.get(path)).toContain('stage: test');
+    await expect(service.stage('p1', 'US-001', 'completeStage', 'system', { stages })).resolves.toEqual({ ok: true });
+    expect(files.get(path)).toContain('status: review');
+    expect(files.get(path)).not.toContain('stage:');
+  });
+
+  it('a finished non-last stage keeps the file and only records stage_done; unknown stories are refused', async () => {
+    const { service, stories, files } = setup([story('US-001', 'in_progress', { subState: 'checking', stageId: 'design' })]);
+    const path = 'spec/04_user_stories/US-001.md';
+    files.set(path, '---\nid: US-001\nstatus: in_progress\nstage: design\n---\nBody\n');
+    await expect(service.stage('p1', 'US-001', 'completeStage', 'system', { stages })).resolves.toEqual({ ok: true });
+    expect(stories.get('US-001')!.subState).toBe('stage_done');
+    expect(files.get(path)).toContain('stage: design');
+    await expect(service.stage('p1', 'US-404', 'backToReady', 'human', { stages })).resolves.toEqual({
+      ok: false,
+      reason: 'Unknown story US-404.',
+    });
+  });
+});
+
+describe('US-165 AC-3: an invalid pipeline file blocks new stage starts; running stages continue', () => {
+  const stages = defaultPipeline.stages;
+  const block = 'The pipeline file has 1 problem, so new stage starts are blocked until it is fixed; running stages continue.';
+
+  it('refuses a move to In Progress and a stage command that queues a run, and writes nothing', async () => {
+    const { service, files, transitions } = setup(
+      [story('US-001', 'ready'), story('US-002', 'in_progress', { subState: 'stage_done', stageId: 'design' })],
+      [],
+      () => null,
+      async () => block,
+    );
+    await expect(service.move('p1', 'US-001', 'in_progress')).resolves.toEqual({ ok: false, reason: block });
+    await expect(service.stage('p1', 'US-001', 'moveToStage', 'human', { stages, targetStageId: 'design' })).resolves.toEqual({
+      ok: false,
+      reason: block,
+    });
+    const humanGates = stages.map((s) => ({ ...s, gate: 'human' as const }));
+    await expect(service.stage('p1', 'US-002', 'moveToStage', 'human', { stages: humanGates, targetStageId: 'build' })).resolves.toEqual({
+      ok: false,
+      reason: block,
+    });
+    expect(files.get('spec/04_user_stories/US-001.md')).toContain('status: ready');
+    expect(transitions).toEqual([]);
+  });
+
+  it('a running stage still completes and stories can go back to Ready', async () => {
+    const { service, stories } = setup(
+      [
+        story('US-001', 'in_progress', { subState: 'checking', stageId: 'test' }),
+        story('US-002', 'in_progress', { subState: 'failed', stageId: 'build' }),
+      ],
+      [],
+      () => null,
+      async () => block,
+    );
+    await expect(service.stage('p1', 'US-001', 'completeStage', 'system', { stages })).resolves.toEqual({ ok: true });
+    expect(stories.get('US-001')!.status).toBe('review');
+    await expect(service.stage('p1', 'US-002', 'backToReady', 'human', { stages })).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('US-166 AC-2: leaving Ready starts a pipeline pass; Review or Ready ends it', () => {
+  const stages = defaultPipeline.stages;
+
+  it('the first stage starts the pass before the transition is announced', async () => {
+    const { service, passes, transitions } = setup([story('US-001', 'ready')]);
+    await service.stage('p1', 'US-001', 'moveToStage', 'human', { stages, targetStageId: 'design' });
+    expect(passes).toEqual(['start US-001']);
+    expect(transitions).toEqual([['US-001', 'moveToStage']]);
+  });
+
+  it('completing the last stage ends the pass with review, back to Ready with ready; other commands leave it open', async () => {
+    const { service, passes } = setup([
+      story('US-001', 'in_progress', { subState: 'checking', stageId: 'test' }),
+      story('US-002', 'in_progress', { subState: 'stage_done', stageId: 'design' }),
+      story('US-003', 'in_progress', { subState: 'checking', stageId: 'design' }),
+    ]);
+    await service.stage('p1', 'US-001', 'completeStage', 'system', { stages });
+    await service.stage('p1', 'US-002', 'backToReady', 'human', { stages });
+    await service.stage('p1', 'US-003', 'completeStage', 'system', { stages });
+    expect(passes).toEqual(['end US-001 review', 'end US-002 ready']);
   });
 });

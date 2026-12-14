@@ -31,6 +31,7 @@ const ARTIFACTS = [
 
 const row = (artifact: Row['artifact'], patch: Partial<Row> = {}): Row => ({
   artifact,
+  name: artifact,
   source: 'base',
   mode: null,
   path: null,
@@ -41,9 +42,17 @@ const row = (artifact: Row['artifact'], patch: Partial<Row> = {}): Row => ({
   ...patch,
 });
 
-const EMPTY_FORM = { mode: 'extend' as const, requiredSections: [], requiredFields: [], dod: [], checks: [], body: '- Add rules.' };
+const EMPTY_FORM = {
+  mode: 'extend' as const,
+  requiredSections: [],
+  requiredFields: [],
+  dod: [],
+  checks: [],
+  rules: [] as { id: string; text: string }[],
+  body: '- Add rules.',
+};
 
-function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
+function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}, rules: Detail['rules'] = []) {
   const rows = new Map(ARTIFACTS.map((a) => [a, row(a, initial[a])]));
   const forms = new Map<string, Detail['project']>();
   for (const [a, r] of rows)
@@ -57,6 +66,7 @@ function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
       const project = forms.get(artifact) ?? null;
       return {
         artifact,
+        name: artifact,
         source: r.source,
         mode: r.mode,
         base: `Base rules for ${artifact}.`,
@@ -64,6 +74,15 @@ function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
           r.source === 'project'
             ? `Base rules for ${artifact}.\n\n## Project rules\n\n${project?.form?.body ?? ''}`
             : `Base rules for ${artifact}.`,
+        effectiveText:
+          r.source === 'project'
+            ? `Base rules for ${artifact}.
+
+## Project rules
+
+${project?.form?.body ?? ''}`
+            : `Base rules for ${artifact}.`,
+        rules,
         requiredSections: [],
         requiredFields: [],
         dod: [],
@@ -111,7 +130,7 @@ function backend(initial: Partial<Record<Row['artifact'], Partial<Row>>> = {}) {
       return { ok: true as const, imported: input.items.map((i) => `.specforge/skills/${i.path.split('/')[2]}/SKILL.md`) };
     },
   };
-  return { rows, calls, handlers };
+  return { rows, forms, calls, handlers };
 }
 
 async function renderSkills(b = backend()) {
@@ -132,7 +151,7 @@ describe('US-119 AC-1: every artifact type with effective source, status and las
         epics: { status: 'invalid', path: '.specforge/skills/epics/SKILL.md', error: 'description: Required.' },
       }),
     );
-    expect(screen.getAllByRole('row')).toHaveLength(10);
+    expect(within(screen.getByRole('table', { name: 'Skills' })).getAllByRole('row')).toHaveLength(10);
     expect(within(rowOf('User stories')).getByText('Extended')).toBeInTheDocument();
     expect(within(rowOf('User stories')).getByText('2026-11-30')).toBeInTheDocument();
     expect(within(rowOf('Design')).getByText('Replaced')).toBeInTheDocument();
@@ -168,6 +187,7 @@ describe('US-119 AC-2: customize creates the project skill and the form edits it
           requiredFields: ['size', 'epic'],
           dod: [],
           checks: [],
+          rules: [],
           body: 'Every story names its persona.',
         },
         expectedHash: 'h1',
@@ -318,5 +338,115 @@ describe('US-138: project skills open in their editor', () => {
     await screen.findByRole('tab', { name: 'Project skill', selected: true });
     await userEvent.click(screen.getByRole('tab', { name: 'Effective' }));
     expect(screen.queryByText(/Base skills are read-only/)).not.toBeInTheDocument();
+  });
+});
+
+const STORIES_PROJECT = { stories: { source: 'project' as const, mode: 'extend' as const, path: '.specforge/skills/stories/SKILL.md' } };
+
+/** Opens the project stories skill (Project skill tab) with the given project rules in its form. */
+async function openStoryRules(rules: { id: string; text: string }[], effective: Detail['rules'] = []) {
+  const b = backend(STORIES_PROJECT, effective);
+  const form = b.forms.get('stories')!;
+  b.forms.set('stories', { ...form, form: { ...form.form!, rules } });
+  const rendered = await renderSkills(b);
+  await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+  await screen.findByRole('tab', { name: 'Project skill', selected: true });
+  return rendered;
+}
+
+describe('US-150 AC-1: the front-matter form lists the rules with add, edit, remove and reorder', () => {
+  it('edits, adds, reorders and removes rules and saves them in order', async () => {
+    const { calls } = await openStoryRules([
+      { id: 'PRJ-1', text: 'Name the persona.' },
+      { id: 'PRJ-2', text: 'Keep stories small.' },
+    ]);
+    const table = screen.getByRole('table', { name: 'Rules' });
+    expect(within(table).getByRole('textbox', { name: 'Rule 1 id' })).toHaveValue('PRJ-1');
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Rule 2 text' }), ' Size S or M.');
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Rule 3 id' }), 'PRJ-3');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Rule 3 text' }), 'Link the epic.');
+    await userEvent.click(screen.getByRole('button', { name: 'Move rule 3 up' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove rule 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save skill' }));
+
+    await waitFor(() => expect(calls.save).toHaveBeenCalled());
+    expect(calls.save.mock.calls[0]![0].form.rules).toEqual([
+      { id: 'PRJ-3', text: 'Link the epic.' },
+      { id: 'PRJ-2', text: 'Keep stories small. Size S or M.' },
+    ]);
+  });
+
+  it('validates ids live (pattern and uniqueness) and does not save invalid rules', async () => {
+    const { calls } = await openStoryRules([{ id: 'PRJ-1', text: 'Name the persona.' }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const id = screen.getByRole('textbox', { name: 'Rule 2 id' });
+    await userEvent.type(id, 'prj1');
+    expect(id).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(/Use capital letters, a hyphen and a number/)).toBeInTheDocument();
+    await userEvent.clear(id);
+    await userEvent.type(id, 'PRJ-1');
+    expect(screen.getAllByText(/PRJ-1 is used twice/)).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Save skill' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Fix the rules/);
+    expect(calls.save).not.toHaveBeenCalled();
+
+    await userEvent.clear(id);
+    await userEvent.type(id, 'PRJ-2');
+    expect(screen.getByText('Add the rule text.')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Rule 2 text' }), 'Link the epic.');
+    expect(id).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByText(/is used twice/)).not.toBeInTheDocument();
+  });
+});
+
+describe('US-150 AC-2: the Effective view shows the rules with their source', () => {
+  it('lists base and project rules; an override is marked overrides base', async () => {
+    await openStoryRules(
+      [{ id: 'STO-2', text: 'Stories live in our backlog.' }],
+      [
+        { id: 'STO-1', text: 'Every story has acceptance criteria.', source: 'base', overridesBase: false },
+        { id: 'STO-2', text: 'Stories live in our backlog.', source: 'project', overridesBase: true },
+      ],
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Effective' }));
+    const table = await screen.findByRole('table', { name: 'Effective rules' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText('STO-1')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Base')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Project')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('overrides base')).toBeInTheDocument();
+    expect(within(rows[0]!).queryByText('overrides base')).not.toBeInTheDocument();
+  });
+
+  it('a skill without rules shows no rules table', async () => {
+    await renderSkills();
+    await userEvent.click(within(rowOf('Intent')).getByRole('button', { name: 'Intent' }));
+    await screen.findByText(/Base skills are read-only/);
+    expect(screen.queryByRole('table', { name: 'Effective rules' })).not.toBeInTheDocument();
+  });
+});
+
+describe('US-150 AC-4: rule controls are keyboard-operable', () => {
+  it('adds, reorders and removes rules with the keyboard only', async () => {
+    await openStoryRules([
+      { id: 'PRJ-1', text: 'One.' },
+      { id: 'PRJ-2', text: 'Two.' },
+    ]);
+    screen.getByRole('button', { name: 'Move rule 2 up' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('textbox', { name: 'Rule 1 id' })).toHaveValue('PRJ-2');
+    expect(screen.getByRole('button', { name: 'Move rule 1 up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move rule 2 down' })).toBeDisabled();
+    screen.getByRole('button', { name: 'Move rule 1 down' }).focus();
+    await userEvent.keyboard(' ');
+    expect(screen.getByRole('textbox', { name: 'Rule 1 id' })).toHaveValue('PRJ-1');
+    screen.getByRole('button', { name: 'Add rule' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('textbox', { name: 'Rule 3 id' })).toHaveFocus();
+    screen.getByRole('button', { name: 'Remove rule 3' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByRole('textbox', { name: 'Rule 3 id' })).not.toBeInTheDocument();
   });
 });

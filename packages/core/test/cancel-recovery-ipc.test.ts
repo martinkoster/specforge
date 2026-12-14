@@ -91,7 +91,7 @@ describe('US-049 over IPC', () => {
     const { project, run } = await startStory(client);
 
     expect(await client.query('runs.active', {})).toEqual([
-      { runId: run.id, projectId: project.id, storyId: 'US-001', title: 'Long task' },
+      { runId: run.id, projectId: project.id, storyId: 'US-001', title: 'Long task', awaitingAnswer: false },
     ]);
     await client.command('runs.interruptAll', {});
 

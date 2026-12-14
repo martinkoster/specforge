@@ -41,7 +41,7 @@ export interface Dashboard {
   kanbanEnabled: boolean;
 }
 
-const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval']);
+const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval', 'awaiting_answer']);
 const PHASES: SpecPhase[] = ['intent', 'requirements', 'design', 'stories'];
 const KIND_LABEL: Record<string, string> = { implement: 'implementation', correct: 'correction' };
 const FEATURE_STATUS_LABEL: Record<FeatureStatus, string> = {

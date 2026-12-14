@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pending decisions (US-053 AC-2, UC-027): permission requests, reviews, failed/interrupted runs, blocked queue items and
 // recommendations, grouped by story or run.
-import { Drawer, EmptyState } from '../components/index.js';
+import { Drawer, EmptyState, StatusBadge } from '../components/index.js';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import { PermissionPrompt, type PermissionDecision, type PermissionPromptProps } from './PermissionPrompt.js';
 
@@ -18,6 +18,8 @@ export interface PendingDecisionsPanelProps {
   onOpenBoard(storyId: string): void;
   /** Opens the epic review of an epic whose stories are all Done (US-104). */
   onReviewEpic?(epicId: string): void;
+  /** Opens the question card of a batch (US-158). */
+  onAnswerQuestions?(batchId: string): void;
   /** *Review decisions (n open)* (US-111 AC-2). */
   decisions?: React.ReactNode;
   onClose(): void;
@@ -39,6 +41,7 @@ export function PendingDecisionsPanel({
   onDecide,
   onOpenBoard,
   onReviewEpic,
+  onAnswerQuestions,
   decisions,
   onClose,
 }: PendingDecisionsPanelProps) {
@@ -86,13 +89,27 @@ export function PendingDecisionsPanel({
                   permission={item.permission}
                   onDecide={(decision) => onDecide(item.permission.id, decision)}
                 />
+              ) : item.kind === 'questions' ? (
+                <div key={item.batchId} className="pending-item">
+                  <StatusBadge
+                    status="awaiting_answer"
+                    tone="warning"
+                    label={item.count === 1 ? '1 question' : `${item.count} questions`}
+                  />{' '}
+                  <span>{item.detail}</span>{' '}
+                  {onAnswerQuestions && (
+                    <button className="btn btn-primary btn-sm" type="button" onClick={() => onAnswerQuestions(item.batchId)}>
+                      Answer questions
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div key={`${item.kind}-${index}`} className="pending-item">
                   <span className="badge">{LABELS[item.kind]}</span> <span>{item.detail}</span>
                 </div>
               ),
             )}
-            {group.storyId && group.items.some((i) => i.kind !== 'permission') && (
+            {group.storyId && group.items.some((i) => i.kind !== 'permission' && i.kind !== 'questions') && (
               <button className="btn btn-secondary" type="button" onClick={() => onOpenBoard(group.storyId!)}>
                 Open on the board
               </button>

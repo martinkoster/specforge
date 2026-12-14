@@ -4,10 +4,23 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { CONTRACT_VERSION, IpcError, serveContract, type ContractHandlers, type PortLike } from '@specforge/ipc-contract';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
 import { App } from '../src/App.js';
 import { CoreSession } from '../src/core/core-session.js';
+
+// The areas are lazy chunks; their first import (CodeMirror, React Flow, dnd-kit) is transformed on demand and can take
+// many seconds under parallel coverage load. Loading them up front keeps that cost out of the assertions' timeouts.
+beforeAll(async () => {
+  await Promise.all([
+    import('../src/intent/IntentArea.js'),
+    import('../src/board/KanbanArea.js'),
+    import('../src/specs/SpecificationsArea.js'),
+    import('../src/settings/SettingsArea.js'),
+    import('../src/executions/ExecutionsArea.js'),
+    import('../src/features/FeatureWizard.js'),
+  ]);
+}, 120_000);
 
 const open: MessagePort[] = [];
 afterEach(() => {
@@ -121,6 +134,26 @@ describe('US-017/US-022: renderer root', () => {
     expect(screen.getByTestId('core-status')).toHaveTextContent('reconnecting');
     await userEvent.click(screen.getByTestId('ping'));
     expect(await screen.findByText(/error: The SpecForge core is not connected/)).toBeInTheDocument();
+  });
+});
+
+describe('core link dropping while effects are pending', () => {
+  it('effects that re-run after the link dropped, before the status re-render, do not throw', async () => {
+    const session = await connect({});
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => errors.push(e.error);
+    window.addEventListener('error', onError);
+    try {
+      const { rerender } = render(<App session={session} testMode={false} notify={() => undefined} />);
+      await screen.findByTestId('core-status');
+      // The link is gone (as right after setStatus) but React still renders with the status "connected"; a new
+      // `notify` makes the subscription effect run again in exactly that window.
+      (session as unknown as { current: undefined }).current = undefined;
+      expect(() => rerender(<App session={session} testMode={false} notify={() => undefined} />)).not.toThrow();
+      expect(errors).toEqual([]);
+    } finally {
+      window.removeEventListener('error', onError);
+    }
   });
 });
 

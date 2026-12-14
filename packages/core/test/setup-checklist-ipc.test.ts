@@ -72,6 +72,20 @@ describe('US-132 over IPC', () => {
     await client.command('checks.confirm', { projectId: project.id, fingerprint });
     expect((await status()).checks).toBe('done');
 
+    // US-174 AC-4: a new project runs the built-in Default pipeline — review it once; saving the file makes it done.
+    expect((await status()).pipeline).toBe('recommended');
+    const preview = await client.query('pipeline.preview', { projectId: project.id, template: 'default' });
+    expect(preview).toMatchObject({ path: '.specforge/pipeline.yaml', before: null });
+    expect(preview.after).toContain('id: design');
+    expect(
+      await client.command('pipeline.applyTemplate', { projectId: project.id, template: 'default', expectedHash: null }),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect((await status()).pipeline).toBe('done');
+    const again = await client.query('pipeline.preview', { projectId: project.id, template: 'classic' });
+    expect(again.before).toBe(preview.after);
+
     expect(await client.command('setupChecklist.dismiss', { projectId: project.id, dismissed: true })).toEqual({ ok: true });
     expect(await client.query('setupChecklist.get', { projectId: project.id })).toMatchObject({ dismissed: true });
     expect(events).toContain('project.changed');

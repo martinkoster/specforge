@@ -19,6 +19,7 @@ import type {
   PermissionStore,
   RunEventRecord,
   RunRecord,
+  RunDecisionRecord,
   RunResult,
   RunSkillUse,
   RunStatus,
@@ -29,7 +30,7 @@ import type { ExecSubState, QueueEntry, QueueReason } from '@specforge/domain';
 import type { Database as Sqlite } from 'better-sqlite3';
 
 const TERMINAL: readonly RunStatus[] = ['completed', 'completed_no_result', 'failed', 'cancelled', 'interrupted'];
-const ACTIVE = "('preparing', 'running', 'awaiting_approval')";
+const ACTIVE = "('preparing', 'running', 'awaiting_approval', 'awaiting_answer')";
 const IMPLEMENTATION_KINDS = "('implement', 'correct')";
 
 interface QueueRow {
@@ -38,6 +39,8 @@ interface QueueRow {
   priority: 0 | 1;
   start_kind: QueueEntry['startKind'];
   parent_run_id: string | null;
+  stage_id: string | null;
+  stage_transition: QueueEntry['stageTransition'] | null;
   reason: QueueReason | null;
   waiting_for: string;
 }
@@ -57,6 +60,10 @@ interface RunRow {
   ended_at: string | null;
   agent_session_id: string | null;
   last_event_seq: number;
+  stage_id: string | null;
+  pass_id: string | null;
+  stage_seq: number | null;
+  stage_transition: RunRecord['stageTransition'];
 }
 
 export interface ExecutionSpaceRecord {
@@ -66,6 +73,10 @@ export interface ExecutionSpaceRecord {
   baseRef: string | null;
   stackedOn: string[];
   snapshotId: string | null;
+  /** A later stage run of a pass uses the execution space of this run (US-166, ADR-033). */
+  sharedWithRun?: string | null;
+  /** Commit the stage run started from (git): its own changes are those since then (US-166). */
+  stageBaseRef?: string | null;
 }
 
 /** Usage of a run as reported by the agent runtime (US-109). */
@@ -106,6 +117,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       priority: r.priority,
       startKind: r.start_kind,
       ...(r.parent_run_id ? { parentRunId: r.parent_run_id } : {}),
+      ...(r.stage_id ? { stageId: r.stage_id, stageTransition: r.stage_transition ?? 'start' } : {}),
       reason: r.reason,
       waitingFor: JSON.parse(r.waiting_for) as string[],
     }));
@@ -114,11 +126,22 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   enqueue(projectId: string, entry: QueueEntry): void {
     this.sqlite
       .prepare(
-        `insert into queue_entry (project_id, story_id, queued_at, priority, start_kind, parent_run_id) values (?, ?, ?, ?, ?, ?)
+        `insert into queue_entry (project_id, story_id, queued_at, priority, start_kind, parent_run_id, stage_id, stage_transition)
+         values (?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (project_id, story_id) do update set queued_at = excluded.queued_at, priority = excluded.priority,
-           start_kind = excluded.start_kind, parent_run_id = excluded.parent_run_id, reason = null, waiting_for = '[]'`,
+           start_kind = excluded.start_kind, parent_run_id = excluded.parent_run_id, stage_id = excluded.stage_id,
+           stage_transition = excluded.stage_transition, reason = null, waiting_for = '[]'`,
       )
-      .run(projectId, entry.storyId, entry.queuedAt, entry.priority, entry.startKind, entry.parentRunId ?? null);
+      .run(
+        projectId,
+        entry.storyId,
+        entry.queuedAt,
+        entry.priority,
+        entry.startKind,
+        entry.parentRunId ?? null,
+        entry.stageId ?? null,
+        entry.stageId ? (entry.stageTransition ?? 'start') : null,
+      );
   }
 
   dequeue(projectId: string, storyId: string): void {
@@ -151,8 +174,9 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
     const id = randomUUID();
     this.sqlite
       .prepare(
-        `insert into run (id, project_id, story_id, kind, start_kind, parent_run_id, status, start_trigger, config_snapshot, created_at)
-         values (?, ?, ?, ?, ?, ?, 'preparing', ?, ?, ?)`,
+        `insert into run (id, project_id, story_id, kind, start_kind, parent_run_id, status, start_trigger, config_snapshot, created_at,
+           stage_id, pass_id, stage_seq, stage_transition)
+         values (?, ?, ?, ?, ?, ?, 'preparing', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -164,8 +188,31 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
         run.trigger,
         run.configSnapshot === undefined ? null : JSON.stringify(run.configSnapshot),
         new Date().toISOString(),
+        run.stage?.stageId ?? null,
+        run.stage?.passId ?? null,
+        run.stage?.seq ?? null,
+        run.stage?.transition ?? null,
       );
     return id;
+  }
+
+  /** US-166: the runs of a pipeline pass in creation order (handover, shared execution space). */
+  passRuns(passId: string): (RunRecord & { failureReason: string | null })[] {
+    const rows = this.sqlite.prepare('select * from run where pass_id = ? order by created_at, rowid').all(passId) as (RunRow & {
+      failure_reason: string | null;
+    })[];
+    return rows.map((r) => ({ ...toRun(r), failureReason: r.failure_reason }));
+  }
+
+  /** US-171: records the commit a stage run made on the story branch. */
+  setStageCommit(runId: string, sha: string): void {
+    this.sqlite.prepare('update run set stage_commit = ? where id = ?').run(sha, runId);
+  }
+
+  /** US-171: the commit of a stage run, or null (no changes, non-git mode, not a stage run). */
+  stageCommit(runId: string): string | null {
+    const row = this.sqlite.prepare('select stage_commit from run where id = ?').get(runId) as { stage_commit: string | null } | undefined;
+    return row?.stage_commit ?? null;
   }
 
   run(id: string): RunRecord | undefined {
@@ -561,7 +608,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       model_event: string | null;
       usage_event: string | null;
     }[];
-    const active = runs.filter((r) => ['preparing', 'running', 'awaiting_approval'].includes(r.status));
+    const active = runs.filter((r) => ['preparing', 'running', 'awaiting_approval', 'awaiting_answer'].includes(r.status));
     const ended = runs.filter((r) => !active.includes(r)).slice(0, recent);
     const toRow = (r: (typeof runs)[number]) => ({
       runId: r.id,
@@ -597,7 +644,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   requeueConflict(
     projectId: string,
     storyId: string,
-    entry: { queuedAt: string; startKind: QueueEntry['startKind']; parentRunId?: string },
+    entry: Pick<QueueEntry, 'queuedAt' | 'startKind' | 'parentRunId' | 'stageId' | 'stageTransition'>,
     files: string[],
   ): void {
     this.transaction(() => {
@@ -607,6 +654,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
         priority: entry.startKind === 'correct' || entry.startKind === 'resume' ? 0 : 1,
         startKind: entry.startKind,
         ...(entry.parentRunId ? { parentRunId: entry.parentRunId } : {}),
+        ...(entry.stageId ? { stageId: entry.stageId, stageTransition: entry.stageTransition ?? 'start' } : {}),
       });
       this.setWaiting(projectId, storyId, 'conflict', files);
     });
@@ -615,10 +663,21 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   saveExecutionSpace(runId: string, space: Omit<ExecutionSpaceRecord, 'snapshotId'> & { snapshotId?: string | null }): void {
     this.sqlite
       .prepare(
-        `insert or replace into execution_space (run_id, mode, branch, worktree_path, base_ref, stacked_on, snapshot_id)
-         values (?, ?, ?, ?, ?, ?, ?)`,
+        `insert or replace into execution_space
+           (run_id, mode, branch, worktree_path, base_ref, stacked_on, snapshot_id, shared_with_run, stage_base_ref)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(runId, space.mode, space.branch, space.worktreePath, space.baseRef, JSON.stringify(space.stackedOn), space.snapshotId ?? null);
+      .run(
+        runId,
+        space.mode,
+        space.branch,
+        space.worktreePath,
+        space.baseRef,
+        JSON.stringify(space.stackedOn),
+        space.snapshotId ?? null,
+        space.sharedWithRun ?? null,
+        space.stageBaseRef ?? null,
+      );
   }
 
   executionSpace(runId: string): ExecutionSpaceRecord | undefined {
@@ -630,6 +689,8 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           base_ref: string | null;
           stacked_on: string;
           snapshot_id: string | null;
+          shared_with_run: string | null;
+          stage_base_ref: string | null;
         }
       | undefined;
     return row
@@ -640,6 +701,8 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           baseRef: row.base_ref,
           stackedOn: JSON.parse(row.stacked_on) as string[],
           snapshotId: row.snapshot_id,
+          sharedWithRun: row.shared_with_run,
+          stageBaseRef: row.stage_base_ref,
         }
       : undefined;
   }
@@ -658,7 +721,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       this.sqlite
         .prepare(
           `insert or replace into run_result (run_id, outcome, summary, tests_run, tests_passed, tests_failed, coverage, reported_files,
-             computed_files, open_issues, raw_result, unavailable_reason, dod_items) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             computed_files, open_issues, raw_result, unavailable_reason, dod_items, plan) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           runId,
@@ -674,6 +737,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           r.rawResult,
           r.unavailableReason,
           JSON.stringify(r.dodItems ?? []),
+          r.result?.plan ?? null,
         );
       const insert = this.sqlite.prepare("insert into recommendation (id, run_id, type, payload, state) values (?, ?, ?, ?, 'open')");
       for (const rec of r.result?.recommendations ?? []) insert.run(randomUUID(), runId, rec.type, JSON.stringify({ text: rec.text }));
@@ -698,6 +762,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
           open_issues: string;
           unavailable_reason: string | null;
           dod_items: string;
+          plan: string | null;
         }
       | undefined;
     if (!row) return undefined;
@@ -715,6 +780,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
             changedFiles: JSON.parse(row.reported_files) as string[],
             openIssues: extra.issues,
             recommendations: extra.recommendations,
+            ...(row.plan !== null ? { plan: row.plan } : {}),
           };
     return {
       result,
@@ -722,6 +788,17 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       computedFiles: JSON.parse(row.computed_files) as ChangedFileStat[],
       dodItems: JSON.parse(row.dod_items) as DodItemReport[],
     };
+  }
+
+  /** US-162 AC-2: an assumption of the run was overridden; its result needs correction. */
+  setNeedsCorrection(runId: string): void {
+    this.sqlite.prepare('update run_result set needs_correction = 1 where run_id = ?').run(runId);
+  }
+
+  needsCorrection(runId: string): boolean {
+    const row = this.sqlite.prepare('select needs_correction from run_result where run_id = ?').get(runId) as
+      { needs_correction: number } | undefined;
+    return row?.needs_correction === 1;
   }
 
   recordProcess(runId: string, identity: ProcessIdentity): void {
@@ -783,7 +860,7 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       this.sqlite
         .prepare(
           `select distinct story_id from run where project_id = ? and story_id is not null and story_id <> ?
-           and status in ('preparing', 'running', 'awaiting_approval') order by story_id`,
+           and status in ('preparing', 'running', 'awaiting_approval', 'awaiting_answer') order by story_id`,
         )
         .all(projectId, exceptStoryId) as { story_id: string }[]
     ).map((r) => r.story_id);
@@ -861,23 +938,24 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
 
   saveRunSkills(runId: string, uses: readonly RunSkillUse[]): void {
     const insert = this.sqlite.prepare(
-      'insert into run_skill (run_id, artifact, source, mode, content_hash, base_version) values (?, ?, ?, ?, ?, ?)',
+      'insert into run_skill (run_id, artifact, source, mode, content_hash, base_version, rules_json) values (?, ?, ?, ?, ?, ?, ?)',
     );
     this.sqlite.transaction(() => {
       this.sqlite.prepare('delete from run_skill where run_id = ?').run(runId);
-      for (const u of uses) insert.run(runId, u.artifact, u.source, u.mode, u.contentHash, u.baseVersion);
+      for (const u of uses) insert.run(runId, u.artifact, u.source, u.mode, u.contentHash, u.baseVersion, JSON.stringify(u.rules));
     })();
   }
 
   runSkills(runId: string): RunSkillUse[] {
     const rows = this.sqlite
-      .prepare('select artifact, source, mode, content_hash, base_version from run_skill where run_id = ? order by artifact')
+      .prepare('select artifact, source, mode, content_hash, base_version, rules_json from run_skill where run_id = ? order by artifact')
       .all(runId) as {
       artifact: RunSkillUse['artifact'];
       source: RunSkillUse['source'];
       mode: RunSkillUse['mode'];
       content_hash: string;
       base_version: string;
+      rules_json: string;
     }[];
     return rows.map((r) => ({
       artifact: r.artifact,
@@ -885,6 +963,55 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       mode: r.mode,
       contentHash: r.content_hash,
       baseVersion: r.base_version,
+      rules: JSON.parse(r.rules_json) as RunSkillUse['rules'],
+    }));
+  }
+
+  /** The decision log of a run (`run_decision`, US-151); replaces earlier rows of the run. */
+  saveDecisions(runId: string, decisions: readonly RunDecisionRecord[]): void {
+    const insert = this.sqlite.prepare(
+      `insert into run_decision (run_id, seq, text, rule_ids, unknown_rule_ids, rationale, deviation, deviation_reason)
+       values (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare('delete from run_decision where run_id = ?').run(runId);
+      for (const d of decisions) {
+        insert.run(
+          runId,
+          d.seq,
+          d.text,
+          JSON.stringify(d.ruleIds),
+          JSON.stringify(d.unknownRuleIds),
+          d.rationale,
+          d.deviation ? 1 : 0,
+          d.deviationReason,
+        );
+      }
+    })();
+  }
+
+  runDecisions(runId: string): RunDecisionRecord[] {
+    const rows = this.sqlite
+      .prepare(
+        'select seq, text, rule_ids, unknown_rule_ids, rationale, deviation, deviation_reason from run_decision where run_id = ? order by seq',
+      )
+      .all(runId) as {
+      seq: number;
+      text: string;
+      rule_ids: string;
+      unknown_rule_ids: string;
+      rationale: string;
+      deviation: number;
+      deviation_reason: string | null;
+    }[];
+    return rows.map((r) => ({
+      seq: r.seq,
+      text: r.text,
+      ruleIds: JSON.parse(r.rule_ids) as string[],
+      unknownRuleIds: JSON.parse(r.unknown_rule_ids) as string[],
+      rationale: r.rationale,
+      deviation: r.deviation === 1,
+      deviationReason: r.deviation_reason,
     }));
   }
 
@@ -1043,6 +1170,10 @@ function toRun(r: RunRow): RunRecord {
     endedAt: r.ended_at,
     agentSessionId: r.agent_session_id,
     lastEventSeq: r.last_event_seq,
+    stageId: r.stage_id,
+    passId: r.pass_id,
+    stageSeq: r.stage_seq,
+    stageTransition: r.stage_transition,
   };
 }
 

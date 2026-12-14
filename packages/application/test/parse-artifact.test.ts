@@ -222,3 +222,18 @@ describe('US-086: element content hashes (change detection for impact flags)', (
     expect(parseArtifact('s.md', story('done', 'Works offline')).elementHashes!['US-002']).not.toBe(a);
   });
 });
+
+describe('US-164 AC-4: the work stage of a story', () => {
+  const file = (status: string, stage = 'build') =>
+    `---\nkind: story\nid: US-007\ntitle: Staged\nstatus: ${status}\nstage: ${stage}\napproval: approved\n---\nBody\n`;
+
+  it('reads `stage` while the story is In Progress', () => {
+    expect(parseArtifact('spec/04_user_stories/US-007.md', file('in_progress')).story?.stageId).toBe('build');
+  });
+
+  it('ignores a left-over stage outside In Progress; no stage key means no stage', () => {
+    expect(parseArtifact('spec/04_user_stories/US-007.md', file('review')).story?.stageId).toBeUndefined();
+    const plain = '---\nkind: story\nid: US-007\ntitle: Plain\nstatus: in_progress\n---\n';
+    expect(parseArtifact('spec/04_user_stories/US-007.md', plain).story?.stageId).toBeUndefined();
+  });
+});

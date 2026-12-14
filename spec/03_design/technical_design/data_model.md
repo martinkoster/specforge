@@ -1,6 +1,6 @@
 # SpecForge — Data Model
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-12-08
 
 SpecForge has two persistence layers (D2, ADR-004):
 
@@ -16,9 +16,10 @@ SpecForge has two persistence layers (D2, ADR-004):
 ```
 <workspace>/
 ├── .specforge/
-│   ├── project.yaml          # id, name, schemaVersion, specRoot (default `spec`, D27)
+│   ├── project.yaml          # id, name, schemaVersion, specRoot (default `spec`, D27), createdWith (release marker `R4`, Release 4)
 │   ├── instructions.md       # project instructions & conventions (FR-050)
-│   └── skills/<name>/SKILL.md  # project skills (Release 3, ADR-027)
+│   ├── skills/<name>/SKILL.md  # project skills (Release 3, ADR-027)
+│   └── pipeline.yaml         # story pipeline (Release 4, ADR-032; missing = default or Classic pipeline)
 └── spec/                     # = specRoot; e.g. docs/spec/ for an adopted repository (ADR-024)
     ├── 01_intent/intent.md            # main intent
     ├── 01_intent/FI-xxx-<slug>.md     # feature intents (beside the main intent)
@@ -56,6 +57,7 @@ id: US-005
 title: Session handling for logged-in users
 approval: approved          # draft | approved
 status: ready               # backlog | ready | in_progress | review | done
+stage: build                # Release 4: work stage id of the project pipeline, only while status is in_progress
 size: M
 epic: EP-001                # optional, at most one epic
 requirements: [FR-003, FR-007]
@@ -78,6 +80,7 @@ Rules:
 - `status` and `approval` are written only by SpecForge on human actions or system transitions. An externally made change to `status` is accepted only if it is a legal *human* transition (user editing the file manually) (FR-023).
 - Story status, approval, epic and dependencies are read **only from the main workspace** (FR-116a): run worktrees are never indexed, implementation runs cannot write `spec/**` or `.specforge/**` (built-in deny, ADR-013), and "Commit spec changes" (FR-072) commits on the current branch of the main workspace.
 - Execution sub-states (queued, running, failed …) are **not** written to files — they are DB-only and volatile per machine.
+- `stage` (Release 4, ADR-032) is written by SpecForge together with `status` and only while `status` is `in_progress`; `in_progress` means "in one of the pipeline's work stages" (Classic pipeline: the single stage `in_progress`). A missing `stage` on an `in_progress` story means the first stage of the story's pinned pass (files written before R4). An external change of `stage` is accepted only if it is a legal human move (`moveToStage`).
 
 ### 1.4 Epic file
 
@@ -147,7 +150,7 @@ Optional note text.
 ---
 name: stories                 # Claude skill fields
 description: Format and rules for user stories
-artifact: stories             # intent | requirements | design | epics | stories | test_concepts | implementation | quality_check | analyze
+artifact: stories             # intent | requirements | design | epics | stories | test_concepts | implementation | quality_check | analyze | stage (Release 4)
 mode: extend                  # extend (default) | replace
 requiredSections: [Business Value, Acceptance Criteria]
 requiredFields: [size, epic]
@@ -159,11 +162,59 @@ dod:
 checks:
   - {id: test, label: Tests, argv: [pnpm, test], timeoutSec: 600}
   - {id: cov, label: Coverage, argv: [pnpm, coverage], passCondition: {pattern: "All files\\s*\\|\\s*([\\d.]+)", min: 75}}
+# Release 4 — all skills:
+rules:                        # cited by id in decisions and questions (ADR-035)
+  - {id: IMP-1, text: Write a failing test for every acceptance criterion before the code}
+# stage and implementation skills (Release 4):
+questions: blocking           # blocking (default) | non_blocking — default kind of the skill's questions (ADR-034)
+writeScope: code              # hint for the pipeline editor: none | code (the pipeline decides)
 ---
 Every story has … (Markdown rules appended to / replacing the base skill)
 ```
 
-Base skills use the same format (no `mode`) and ship with SpecForge. List fields of an `extend` skill are merged with the base lists; `checks` and `dod` ids must be unique.
+Base skills use the same format (no `mode`) and ship with SpecForge. List fields of an `extend` skill are merged with the base lists; `checks`, `dod` and `rules` ids must be unique (Release 4: a project rule with the id of a base rule replaces it). Skills of artifact `stage` are identified by `name` (several per project); an `extend` stage skill extends the base stage skill of the same name.
+
+### 1.8 Pipeline file (`.specforge/pipeline.yaml`, Release 4)
+
+```yaml
+# Default pipeline (new projects; equals a missing file when project.yaml has createdWith ≥ R4)
+version: 1
+stages:
+  - id: design
+    name: Design
+    description: Plan the story without changing code; ask what is unclear
+    skill: design-story        # skill name (artifact stage or implementation)
+    gate: human                # human | auto — the first stage is always human
+    writeScope: none           # none | code
+  - id: build
+    name: Build
+    skill: implementation
+    gate: auto                 # starts after Design completed, checks passed, no blocking question open
+    writeScope: code
+  - id: test
+    name: Test
+    skill: test
+    gate: auto
+    writeScope: code
+    maxDurationS: 3600         # optional override of the project's maximum run duration
+```
+
+```yaml
+# Classic pipeline (projects created before R4; equals a missing file when project.yaml has no createdWith)
+version: 1
+stages:
+  - {id: in_progress, name: In Progress, skill: implementation, gate: human, writeScope: code}
+```
+
+Rules (validated by `validatePipeline`, ADR-032):
+- 1–8 stages.
+- `id`: kebab-case or snake_case, unique, not `backlog` / `ready` / `review` / `done`.
+- `skill`: must resolve to an effective skill of artifact `stage` or `implementation`.
+- `gate`: the first stage's gate must be `human`.
+- `writeScope`: only `none` / `code`; no path lists, so the specification root and `.specforge/**` can never be granted (NFR-037).
+- The last stage → *Review* is always automatic, and *Review* → *Done* is always the human approval; neither is configurable.
+- Unknown keys are reported as issues.
+- Only SpecForge writes the file: Settings → Pipeline or a template. Agent runs are denied by the built-in rule on `.specforge/**`.
 
 ## 2. Database schema (SQLite)
 
@@ -305,13 +356,14 @@ Indexes: `(project_id, source_ref)`, `(project_id, target_ref)` — bidirectiona
 | approval_state | TEXT | from file |
 | title | TEXT | from file |
 | branch | TEXT | from file |
+| stage_id | TEXT NULL | from file (`stage:`, Release 4); only with board_status `in_progress` |
 Indexes: `(project_id, board_status)`, `(project_id, epic_id, board_status)` — board rendering and lanes.
 
 **story_state** (DB-only, **not** part of the rebuildable index — survives "Rebuild index"; US-007)
 | Column | Type | Notes |
 |---|---|---|
 | project_id, story_id | TEXT | PK |
-| exec_substate | TEXT | FR-021: none/queued/blocked_conflict/preparing/running/awaiting_permission/failed/interrupted |
+| exec_substate | TEXT | FR-021: none/queued/blocked_conflict/preparing/running/awaiting_permission/checking/failed/interrupted; `awaiting_answer` from Release 4 (FR-146) |
 | board_order | REAL | fractional ordering |
 | rejected_branches | TEXT (JSON array) | branches marked rejected |
 | merged_at | TEXT NULL | detected via `git merge-base --is-ancestor` (FR-115) |
@@ -355,6 +407,11 @@ PK `(project_id, from_story, to_story, type)`; Index `(project_id, to_story)` �
 | story_id | TEXT NULL | NULL for specification runs |
 | kind | TEXT | clarify/generate/refine/quality_check/feature_review/impact/decision_options/analyze/chat/workshop/connection_test/implement/correct (identical to domain Run.kind; `workshop` from Release 3) |
 | start_kind | TEXT NULL | implement / correct / retry / resume for scheduler-launched runs |
+| stage_id | TEXT NULL | Release 4: pipeline stage of a stage run (Classic: `in_progress`) |
+| pass_id | TEXT FK→pipeline_pass NULL | Release 4 |
+| stage_seq | INTEGER NULL | Release 4: 1-based position of the stage in the pass |
+| stage_transition | TEXT NULL | Release 4: `start` (first stage) / `advance` (later stage) / `return` (back to an earlier stage) |
+| stage_commit | TEXT NULL | Release 4: the commit the stage run made on the story branch (`<story>: <stage>`); NULL without changes, in non-git mode and for runs outside a pass — shown and diffed by the stage timeline (US-171) |
 | created_at | TEXT | row creation (queue → run); `started_at` is set when the agent starts |
 | feature_id | TEXT NULL | feature runs (Release 2) |
 | chat_thread_id | TEXT FK→chat_thread NULL | chat runs |
@@ -362,15 +419,15 @@ PK `(project_id, from_story, to_story, type)`; Index `(project_id, to_story)` �
 | runtime_id | TEXT FK | |
 | config_snapshot | TEXT (JSON) | effective AgentConfig (secrets as refs) |
 | agent_session_id | TEXT | for resume (D5) |
-| status | TEXT | preparing/running/awaiting_approval/completed/completed_no_result/failed/cancelled/interrupted (waiting is a `queue_entry`, not a run status) |
+| status | TEXT | preparing/running/awaiting_approval/awaiting_answer (Release 4)/completed/completed_no_result/failed/cancelled/interrupted (waiting is a `queue_entry`, not a run status) |
 | failure_reason | TEXT | |
-| start_trigger | TEXT | |
+| start_trigger | TEXT | e.g. `human_move`, `queue`; Release 4: `auto_gate`, `continue_anyway`, `return_to_stage` |
 | authorised_by, authorised_at | TEXT | |
 | started_at, ended_at | TEXT | |
 | pid | INTEGER | process registry for orphan cleanup |
 | context_digest | TEXT | assembled prompt/context (FR-037) |
 | last_event_seq | INTEGER | |
-Indexes: `(project_id, status)` — slot counting and startup recovery; `(project_id, story_id, started_at)` — story history.
+Indexes: `(project_id, status)` — slot counting and startup recovery; `(project_id, story_id, started_at)` — story history; `(pass_id)` — runs of a pass (handover, Release 4).
 
 **execution_space**
 | Column | Type | Notes |
@@ -383,7 +440,8 @@ Indexes: `(project_id, status)` — slot counting and startup recovery; `(projec
 | stacked_on | TEXT (JSON array) | predecessor branches |
 | integration_ref | TEXT | temp merge commit (multi-predecessor) |
 | snapshot_id | TEXT | non-git |
-| shared_with_run | TEXT NULL | |
+| shared_with_run | TEXT NULL | Release 4: later stage runs of a pass reference the first stage run's space |
+| stage_base_ref | TEXT NULL | Release 4: commit a stage run started from (its diff and restore base; the first stage: `base_ref`) |
 | cleaned_up | INTEGER | |
 
 **run_event** (append-only, high volume)
@@ -425,6 +483,8 @@ Index: `(decision) WHERE decision IS NULL` (partial) — pending prompts; `(run_
 | open_issues | TEXT (JSON) | |
 | usage | TEXT (JSON) | cost/tokens if reported (not filled: usage is read from the run's latest `usage` event, US-109) |
 | dod_items | TEXT (JSON) | `[{itemId, status, note}]` — DoD item reports (Release 3, FR-129) |
+| plan | TEXT NULL | plan of a planning stage (Release 4, FR-141) |
+| needs_correction | INTEGER DEFAULT 0 | set when an assumption is overridden (Release 4, FR-148) |
 | raw_result | TEXT | original structured payload |
 
 **review_decision**
@@ -445,6 +505,7 @@ Index: `(decision) WHERE decision IS NULL` (partial) — pending prompts; `(run_
 | priority | INTEGER | 0 = correction / resume, 1 = normal (incl. retry) |
 | start_kind | TEXT | implement / correct / retry / resume — all launched via the Scheduler (FR-027) |
 | parent_run_id | TEXT NULL | run being corrected / retried / resumed |
+| stage_id | TEXT NULL | Release 4: stage to launch (automatic gate, human move, return to stage) |
 | reason | TEXT | dependency / slot / workspace / conflict (`conflict` = *Blocked (conflict)*; `workspace` = non-git mode with a write-capable chat/spec run active, FR-116b) |
 | waiting_for | TEXT (JSON array) | |
 Index: `(project_id, priority, queued_at)` — scheduler FIFO.
@@ -683,6 +744,7 @@ Feature columns on `story` (`feature_id`, `reworks`), `epic` (`feature_id`) and 
 | mode | TEXT NULL | `extend` / `replace` (project) |
 | content_hash | TEXT | SHA-256 of the effective skill text |
 | base_version | TEXT | SpecForge version of the base skill |
+| rules_json | TEXT (JSON) | Release 4: `[{id, text}]` snapshot of the effective rules of the version used (NFR-040) |
 
 **check_confirmation**
 | Column | Type | Notes |
@@ -739,6 +801,71 @@ Feature columns on `story` (`feature_id`, `reworks`), `epic` (`feature_id`) and 
 | reverted_at | TEXT NULL | |
 | created_at | TEXT | |
 
+### 2.7 Pipeline, agent questions and decision logs (Release 4)
+
+**project_pipeline** (cache of the validated pipeline file; workflow state, not index)
+| Column | Type | Notes |
+|---|---|---|
+| project_id | TEXT PK FK→project | |
+| source | TEXT | `file` / `default` / `classic` (no file) |
+| hash | TEXT | SHA-256 of the file content (null source: of the template) |
+| pipeline_json | TEXT (JSON) | parsed pipeline as read |
+| valid | INTEGER (bool) | |
+| issues_json | TEXT (JSON) | `[{path, message}]` validation issues |
+| last_valid_json | TEXT (JSON) | pipeline in force while the file is invalid |
+| last_valid_hash | TEXT | |
+| updated_at | TEXT | |
+
+**pipeline_pass** (a story's journey from leaving *Ready* to *Review* or back to *Ready*)
+| Column | Type | Notes |
+|---|---|---|
+| id | TEXT PK | |
+| project_id | TEXT FK→project | |
+| story_id | TEXT | |
+| pipeline_hash | TEXT | pipeline in force when the pass started |
+| stages_json | TEXT (JSON) | pinned `[{id, name}]` in order (FR-145) |
+| started_at | TEXT | |
+| ended_at | TEXT NULL | |
+| outcome | TEXT NULL | `review` / `ready` / `cancelled` |
+Index: `(project_id, story_id) WHERE ended_at IS NULL` (partial, unique) — at most one open pass per story. A correction from *Review* (return to stage) reopens the story's last pass (`ended_at` cleared); approval or rejection closes it for good.
+
+**agent_question** (questions and assumptions, FR-146–FR-148)
+| Column | Type | Notes |
+|---|---|---|
+| id | TEXT PK | |
+| run_id | TEXT FK→run | |
+| batch_id | TEXT | questions of one run within 3 s or before the batch was opened (ADR-034) |
+| seq | INTEGER | order within the run |
+| text | TEXT | redacted |
+| why | TEXT NULL | reason given by the agent |
+| rule_ids | TEXT (JSON array) | cited skill rules |
+| options_json | TEXT (JSON) | `[{id, label, tradeoffs?}]` (2–4) |
+| recommended_option_id | TEXT NULL | |
+| allow_own | INTEGER (bool) | |
+| blocking | INTEGER (bool) | 0 = assumption |
+| status | TEXT | open / answered / assumed / confirmed / overridden / cancelled (run aborted) |
+| answer_json | TEXT (JSON) NULL | `{optionId}` or `{text}` (redacted); for assumptions the agent's chosen option |
+| override_json | TEXT (JSON) NULL | assumptions: the reviewer's override `{optionId}` or `{text}` (redacted); the agent's choice in `answer_json` is kept (US-162) |
+| rationale | TEXT NULL | assumptions: the agent's rationale |
+| transport | TEXT | `tool` (adapter question tool) / `block` (`specforge-question`) / `result` (assumption) |
+| asked_at | TEXT | |
+| answered_at | TEXT NULL | |
+| answered_by | TEXT NULL | `user` (only the UI command resolves questions, NFR-037) |
+Indexes: `(run_id, seq)`; `(status) WHERE status IN ('open', 'assumed')` (partial) — pending queue and card counters.
+
+**run_decision** (decision log, FR-150)
+| Column | Type | Notes |
+|---|---|---|
+| run_id | TEXT FK→run | PK (run_id, seq) |
+| seq | INTEGER | |
+| text | TEXT | what was decided |
+| rule_ids | TEXT (JSON array) | cited rules |
+| unknown_rule_ids | TEXT (JSON array) | cited ids not in the run's skill snapshot |
+| rationale | TEXT | |
+| deviation | INTEGER (bool) | declared deviation from a cited rule |
+| deviation_reason | TEXT NULL | |
+Rule texts are read from `run_skill.rules_json` of the same run, so later skill edits do not change the log (NFR-040).
+
 ## 3. ERD
 
 ```
@@ -768,6 +895,7 @@ project 1──n decision_item · project 1──n activity
 (Release 2) feature_intent 1──n change_set 1──n change_item · feature_intent 1──n impact_item · in_flight_decision n──1 story
 app_setup (1 row) · permission_rule (global | project) ──n project_rule_override
 (Release 3) run 1──n run_skill · run 1──n check_result · project 1──0..1 check_confirmation · project 1──n workshop_session 1──n workshop_turn ──0..1 run
+(Release 4) project 1──0..1 project_pipeline · story 1──n pipeline_pass 1──n run (pass_id) · run 1──n agent_question · run 1──n run_decision
 ```
 
 ## 4. Domain ↔ data mapping
@@ -803,6 +931,11 @@ app_setup (1 row) · permission_rule (global | project) ──n project_rule_ove
 | DodItemReport | run_result.dod_items | DB |
 | WorkshopSession, WorkshopTurn | workshop_session, workshop_turn | DB (workflow state, ADR-025) |
 | SetupChecklist | computed (ADR-017) + project_settings.setup_checklist_dismissed | derived |
+| Pipeline, Stage | `.specforge/pipeline.yaml`; project_pipeline (cache, last valid) | WS (DB = cache) |
+| PipelinePass | pipeline_pass | DB (workflow state, ADR-025) |
+| Story.stage | `stage:` front matter; story.stage_id (index) | WS |
+| AgentQuestion (incl. assumptions) | agent_question | DB |
+| RunDecision | run_decision; rule texts from run_skill.rules_json | DB |
 
 ## 5. Migration notes
 
@@ -811,3 +944,5 @@ No predecessor system — no data migration. Schema evolution via numbered SQL m
 **Release 2 migrations** (R1 databases upgrade in place): add `project.spec_root` (default `spec`; `project.yaml` without `specRoot` means `spec`); drop the index columns `element.impact_flag` / `impact_source` (R1 never set them persistently — flags start empty) and add `element.content_hash`; create `impact_flag`, `feature_wizard`, `chat_change`, `chat_message.baseline_ref`, `impact_item`, `change_set`, `change_item`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `epic_review_state`, `artifact_revision`, `decision_item` and the index tables `feature_intent` / `idea`; add `feature_id` / `reworks` to the index tables (filled by the next indexing). Workflow-state tables (`impact_flag`, `feature_wizard`, `impact_item`, `change_*`, `in_flight_decision`, `feature_epic_choice`, `feature_event`, `baseline`, `epic_review_state`, `artifact_revision`, `decision_item`) are never touched by *Rebuild index*.
 
 **Release 3 migrations**: create `run_skill`, `check_confirmation`, `check_result`, `workshop_session`, `workshop_turn`; add `run_result.dod_items` and `project_settings.setup_checklist_dismissed`. All are workflow/execution state and never touched by *Rebuild index*.
+
+**Release 4 migrations** (after migration 41 `artifact_file_stamp`; numbered in the delivery order of D42): **42 `run_skill_rules`** — add `run_skill.rules_json` (US-149). **43 `run_decision`** — create `run_decision` (US-151). **44 `agent_question`** — create `agent_question`; extend the `run.status` and `story_state.exec_substate` checks by `awaiting_answer` (SQLite: table rebuild of the check constraint inside the migration transaction) (US-156). **45 `assumption_review`** — add `agent_question.override_json` and `run_result.needs_correction` (US-162). **46 `story_stage`** — add the index column `story.stage_id` (US-164; also in the rebuild DDL). **47 `project_pipeline`** — create `project_pipeline` (US-165). **48 `pipeline`** — create `pipeline_pass` (partial unique index `pipeline_pass_open`); add `run.stage_id`, `run.pass_id`, `run.stage_seq`, `run.stage_transition` (index `run_pass`), `queue_entry.stage_id`, `queue_entry.stage_transition`, `run_result.plan`, `execution_space.stage_base_ref` (US-166). **49 `stage_commit`** — add `run.stage_commit` (US-171). Existing runs keep `stage_id` NULL and are shown as Classic (`in_progress`); no `pipeline_pass` rows are back-filled — stories in flight at the upgrade finish their current run as Classic. `project.yaml` files without `createdWith` are treated as pre-R4 (Classic pipeline); SpecForge writes `createdWith` only when creating or adopting a project, as the release marker `R4` (format `R<n>`; a missing, earlier or unrecognised marker means Classic). All new tables are workflow/execution state and never touched by *Rebuild index*; `story.stage_id` is index data refilled from the files.

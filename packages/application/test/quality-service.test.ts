@@ -262,3 +262,13 @@ describe('US-113 AC-3: quality criteria for test concepts', () => {
     expect(adapter.requests[0]!.prompt).toContain('Every scenario has a verifiable expected outcome');
   });
 });
+
+describe('US-160 AC-1: quality checks can ask questions', () => {
+  it('relays questions of the quality check to the question broker', async () => {
+    const asked: unknown[] = [];
+    const { service, adapter } = setup({ questions: { ask: async (ctx) => (asked.push(ctx), []), cancelRun: () => undefined } });
+    await service.check('p1', PATH);
+    await adapter.hooks.onQuestion!({ questions: [] });
+    expect(asked).toEqual([expect.objectContaining({ runId: 'run-1', projectId: 'p1', storyId: null })]);
+  });
+});

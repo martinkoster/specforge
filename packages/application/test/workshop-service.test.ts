@@ -515,3 +515,17 @@ describe('US-136 AC-5 (NFR-035): the workshop view learns about an applied turn 
     expect(order.at(-1)).toBe('updated covered');
   });
 });
+
+describe('US-160 AC-3: workshop runs keep their own question card', () => {
+  it('workshop turns get no question hook even with a question broker', async () => {
+    let hook: unknown = 'unset';
+    const s = setup({ deps: { questions: { ask: async () => [], cancelRun: () => undefined } } });
+    s.agent.steps.push(async (_request, hooks) => {
+      hook = hooks.onQuestion;
+      return turn('What problem do you solve?', 'problem', []);
+    });
+    await s.service.start('p1');
+    await s.service.idle();
+    expect(hook).toBeUndefined();
+  });
+});

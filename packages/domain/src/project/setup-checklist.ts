@@ -3,8 +3,9 @@
 // each item done / recommended / missing with a link to the place where it is configured.
 
 export type SetupItemStatus = 'done' | 'recommended' | 'missing';
-export type SetupItemId = 'spec_root' | 'intent' | 'skills' | 'dod' | 'checks' | 'approval_rules' | 'provider';
-export type SetupItemTarget = { area: 'intent' } | { area: 'setup' } | { area: 'settings'; section: 'project' | 'skills' | 'rules' };
+export type SetupItemId = 'spec_root' | 'intent' | 'skills' | 'dod' | 'checks' | 'pipeline' | 'approval_rules' | 'provider';
+export type SetupItemTarget =
+  { area: 'intent' } | { area: 'setup' } | { area: 'settings'; section: 'project' | 'skills' | 'pipeline' | 'rules' };
 
 export interface SetupChecklistInput {
   /** The project's specification folder exists. */
@@ -21,6 +22,8 @@ export interface SetupChecklistInput {
   /** Effective approval rules (global defaults + project overrides). */
   approvalRules: number;
   aiAvailable: boolean;
+  /** US-174 AC-4: the project pipeline — `source` file or the built-in pipeline without a file. */
+  pipeline: { source: 'file' | 'default' | 'classic'; valid: boolean; issues: number; template: 'default' | 'classic' | 'custom' };
 }
 
 export interface SetupItem {
@@ -85,6 +88,7 @@ export function setupChecklist(i: SetupChecklistInput): SetupItem[] {
       action: i.checks === 'none' ? 'Define' : i.checks === 'confirmed' ? 'Open' : 'Review',
       target: skills,
     },
+    pipelineItem(i.pipeline),
     {
       id: 'approval_rules',
       label: 'Approval rules',
@@ -102,4 +106,32 @@ export function setupChecklist(i: SetupChecklistInput): SetupItem[] {
       target: { area: 'setup' },
     },
   ];
+}
+
+const TEMPLATE_NAMES = { default: 'Design / Build / Test', classic: 'Classic (In Progress)', custom: 'Custom pipeline' } as const;
+
+/** US-174 AC-4: done when valid; a new project on the built-in Default pipeline is recommended to review it once. */
+function pipelineItem(p: SetupChecklistInput['pipeline']): SetupItem {
+  const target: SetupItemTarget = { area: 'settings', section: 'pipeline' };
+  if (!p.valid) {
+    return {
+      id: 'pipeline',
+      label: 'Pipeline',
+      status: 'missing',
+      detail: `${plural(p.issues, 'problem', 'problems')} — new stage starts are blocked`,
+      action: 'Fix',
+      target,
+    };
+  }
+  if (p.source === 'default') {
+    return {
+      id: 'pipeline',
+      label: 'Pipeline',
+      status: 'recommended',
+      detail: `${TEMPLATE_NAMES.default} (built in) — review it once`,
+      action: 'Review',
+      target,
+    };
+  }
+  return { id: 'pipeline', label: 'Pipeline', status: 'done', detail: TEMPLATE_NAMES[p.template], action: 'Open', target };
 }

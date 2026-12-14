@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Close dialog (US-049 AC-2, FR-041): closing with active runs lists them; confirming stops them (Interrupted).
+// Runs awaiting an answer are listed too; their questions stay open for Resume (US-159 AC-4).
 import { Dialog } from '../components/index.js';
 import { useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -33,6 +34,7 @@ export function CloseGuard({ session, bridge }: { session: CoreSession; bridge: 
   }, [session, bridge]);
 
   if (!runs) return null;
+  const asking = runs.some((r) => r.awaitingAnswer);
   const keepRunning = () => {
     setRuns(null);
     bridge.cancel();
@@ -51,9 +53,12 @@ export function CloseGuard({ session, bridge }: { session: CoreSession; bridge: 
         {runs.map((r) => (
           <li key={r.runId}>
             {r.storyId} {r.title}
+            {r.awaitingAnswer ? ' · awaiting your answer' : ''}
           </li>
         ))}
       </ul>
+      {/* US-159 AC-4: unanswered questions survive the restart. */}
+      {asking && <p className="hint">Their open questions are kept: Resume asks them again after the restart.</p>}
       <div className="dialog-footer">
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={keepRunning}>
           Keep running

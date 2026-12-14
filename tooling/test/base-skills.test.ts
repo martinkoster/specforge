@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-116 AC-1: the base skills are authored as SKILL.md files; the generated module the packages import must match them.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +9,14 @@ import { GENERATED_MODULE, SKILLS_DIR, renderBaseSkillsModule } from '../src/bas
 describe('US-116: generated base-skills module', () => {
   it('is in sync with packages/skills/skills/*/SKILL.md (run `pnpm gen:skills` after editing a skill)', () => {
     expect(readFileSync(GENERATED_MODULE, 'utf8')).toBe(renderBaseSkillsModule(SKILLS_DIR));
+  });
+
+  it('US-153 AC-2: no base skill names a literal spec/ path (use {{specRoot}} / {{folders.*}})', () => {
+    const literal = /(?<![\w.{}-])spec\//;
+    for (const name of readdirSync(SKILLS_DIR)) {
+      const text = readFileSync(join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
+      expect(literal.test(text), `${name}/SKILL.md`).toBe(false);
+    }
   });
 
   it('embeds each skill by folder name and derives the version from the content', () => {

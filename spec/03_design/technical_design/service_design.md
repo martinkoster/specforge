@@ -1,6 +1,6 @@
 # SpecForge — Service Design (Core service components)
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-12-08
 
 All services run inside the Core utilityProcess (ADR-002). "Public interface" = IPC commands/queries/events exposed to the UI (via `ipc-contract`, ADR-015) and internal ports used by other services. Dependency direction is strictly top-down (no cycles): **Application services → Domain ← Infrastructure adapters**; application services may depend on Scheduler, PermissionBroker and infrastructure ports, never on each other except where listed.
 
@@ -10,10 +10,11 @@ ProjectService ───► WorkspaceIndexer, ExecutionSpaceManager, ExecutionSe
 SettingsService ──► AgentAdapter registry, SecretVault (main)
 SetupService ─────► AgentAdapter registry, SettingsService, ExecutionService (connection test), Git port, SecretVault
 SpecService ──────► WorkspaceIndexer, ExecutionService, ContextAssembler, DependencyGraph, SnapshotStore, Git port
-BoardService ─────► WorkspaceIndexer, Scheduler, ExecutionSpaceManager (working-copy status)
-ReviewService ────► BoardService, Scheduler, ExecutionSpaceManager
+BoardService ─────► WorkspaceIndexer, Scheduler, ExecutionSpaceManager (working-copy status), PipelineService (Release 4)
+ReviewService ────► BoardService, Scheduler, ExecutionSpaceManager, QuestionBroker (assumptions, Release 4)
 ExecutionService ─► Scheduler (post), ExecutionSpaceManager, ContextAssembler, PermissionBroker, AgentAdapter registry,
-                    ResultParser, SecretRedactor, ProcessRegistry, SecretVault, CheckRunner (Release 3)
+                    ResultParser, SecretRedactor, ProcessRegistry, SecretVault, CheckRunner (Release 3),
+                    QuestionBroker, PipelineService (Release 4)
 Scheduler ────────► SchedulingPolicy, DependencyGraph, ExecutionSpaceManager, RunLauncher port (implemented by ExecutionService)
 ChatService ──────► ExecutionService, ContextAssembler, PermissionBroker, ExecutionSpaceManager / SnapshotStore, WorkspaceIndexer
 QualityService ───► ExecutionService, ContextAssembler, SpecService
@@ -25,9 +26,12 @@ ImpactService ────► WorkspaceIndexer, ExecutionService                
 SkillService ─────► WorkspaceIndexer (project skill files), bundled base skills           (Release 3)
 WorkshopService ──► ExecutionService, ContextAssembler, SkillService, ExecutionSpaceManager / SnapshotStore (Release 3)
 CheckRunner ──────► ProcessRegistry, SecretRedactor, SkillService                         (Release 3)
+PipelineService ──► WorkspaceIndexer / ArtifactStore (pipeline file), SkillService      (Release 4)
+StageOrchestrator ► PipelineService, Scheduler (post), BoardService, CheckRunner results (Release 4)
+QuestionBroker ───► NotificationHub                                                      (Release 4)
 DashboardService ─► PhaseStatusPolicy, NextStepPolicy, NotificationHub (read models)
 PermissionBroker ─► PermissionPolicy, NotificationHub
-ContextAssembler ─► WorkspaceIndexer, SkillService (Release 3)
+ContextAssembler ─► WorkspaceIndexer, SkillService (Release 3), PipelineService (handover, Release 4)
 WorkspaceIndexer ─► ArtifactStore ─► FileSystem port
 ExecutionSpaceManager ─► Git port, SnapshotStore ─► FileSystem port
 NotificationHub ◄── domain events (subscribe only)
@@ -73,12 +77,13 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Public Interface**: `board.get(projectId, {view: byEpic | flat, epicFilter?})` (lanes with epic header — derived status, progress, derived epic dependencies — and cards with status, sub-state, badges, queue reason, epic tag), `board.move(storyId, toStatus, position)`, `board.reorder`, `board.reorderLanes`, `story.setEpic(storyId, epicId | null)`, `epic.start(epicId)` (Release 2; moves all Ready stories, each as human authorisation), `queue.remove(storyId)` (→ Ready, `StoryDequeued`), `queue.recheck(storyId)` (*Re-check* on *Blocked (conflict)* cards → `ConflictResolved`), `dependency.add/remove(from, to, type)`, `graph.get(projectId, {groupByEpic})`; events `CardUpdated`, `EpicStatusChanged`.
 **Dependencies**: Domain (StoryStateMachine, DependencyGraph), WorkspaceIndexer (front-matter writes), Scheduler (`StoryAuthorised`, `StoryDequeued`, `DependencyChanged`, `ConflictResolved`), ExecutionSpaceManager (working-copy status).
 **Data Owned**: board order, `epic.lane_order` / `epic.colour`; transitions' authorisation records.
+**Release 4**: columns come from the project pipeline (`PipelineService.effective`); `board.move(storyId, toStatus, position, stageId?)` maps a drop to `moveToStage` / `startImplementation` (first stage) against the story's pinned pass, `stories.continueAnyway(storyId)` overrides a stopped automatic gate (recorded with `start_trigger = continue_anyway`), `stories.backToReady(storyId)` ends the pass; cards carry `stageId`, *Stage n of m*, open question and unconfirmed assumption counts, and per target column `allowed` + `reason` for drag feedback (FR-143). Front-matter writes set `status` and `stage` together.
 **Resilience Notes**: Transition validation in domain; illegal moves return explanation (FR-021). A move to In Progress is persisted (status + `authorised_at`) **before** the Scheduler is notified, so a crash between the two is recovered by re-evaluating the queue at startup. In git mode, if the main working copy has uncommitted changes, the move returns a warning that these changes are not part of the run's base (FR-116c).
 
 ## Scheduler
 **Purpose**: Decide when authorised stories, corrections, retries and resumes start, respecting dependencies, the concurrency limit and the shared working copy in non-git mode.
-**Public Interface**: internal `post(event)` (`StoryAuthorised`, `CorrectionRequested`, `RetryRequested`, `ResumeRequested`, `RunFinished`, `StoryApproved`, `DependencyChanged`, `LimitChanged`, `ConflictResolved`, `StoryDequeued`, `WorkspaceWriterChanged`); port `RunLauncher.launch(storyId, {startKind: implement|correct|retry|resume, parentRunId?, feedback?, reuseBranch?}, trigger)`; query `queue.get(projectId)`.
-**Policy**: implementation, correction, retry and resume runs count toward the limit; corrections/resumes first, then FIFO by authorisation time; failed, interrupted and cancelled runs free their slot (FR-027). Non-git mode: an implementation run does not start while a write-capable chat or spec run is active → queued with reason `workspace` ("waiting for workspace", FR-116b); re-evaluated on `WorkspaceWriterChanged`.
+**Public Interface**: internal `post(event)` (`StoryAuthorised`, `CorrectionRequested`, `RetryRequested`, `ResumeRequested`, `RunFinished`, `StoryApproved`, `DependencyChanged`, `LimitChanged`, `ConflictResolved`, `StoryDequeued`, `WorkspaceWriterChanged`, `StageRequested {stageId, transition: start|advance|return, trigger?: auto_gate|continue_anyway}` (Release 4; `CorrectionRequested` / `RetryRequested` / `ResumeRequested` carry an optional `stage {stageId, transition}` for stage runs, US-170)); port `RunLauncher.launch(storyId, {startKind: implement|correct|retry|resume, parentRunId?, feedback?, reuseBranch?}, trigger)`; query `queue.get(projectId)`.
+**Policy**: implementation, correction, retry and resume runs count toward the limit; corrections/resumes first, then FIFO by authorisation time; failed, interrupted and cancelled runs free their slot (FR-027). Non-git mode: an implementation run does not start while a write-capable chat or spec run is active → queued with reason `workspace` ("waiting for workspace", FR-116b); re-evaluated on `WorkspaceWriterChanged`. **Release 4**: every stage run is an implementation-type run; `queue_entry.stage_id` names the stage to launch; `StageRequested` with `advance` (automatic gate, *Continue anyway*) or `return` is queued with priority 0, `start` with priority 1 and the story's authorisation time; an automatic advance is posted right after the finished stage run is marked completed, so the next stage keeps the slot (ADR-033); its `trigger` becomes the run's `start_trigger` when it starts at once; `RunLauncher.launch` carries `stageId` and `passId`.
 **Dependencies**: Domain `SchedulingPolicy`, DependencyGraph, Persistence (`queue_entry`, `run`), RunLauncher (implemented by ExecutionService), ExecutionSpaceManager (conflict pre-check).
 **Data Owned**: `queue_entry`.
 **Scalability Notes**: Evaluation O(queued × predecessors); negligible at 1,000 stories.
@@ -90,11 +95,11 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Dependencies**: Scheduler (`post`), AgentAdapter registry, ExecutionSpaceManager, ContextAssembler, PermissionBroker, ResultParser, SecretRedactor, ProcessRegistry, Persistence, main-process SecretVault (env secrets), CheckRunner (Release 3).
 **Data Owned**: `run`, `run_event`, `run_result`, `execution_space` (with ExecutionSpaceManager), `recommendation`, `file_touch`.
 **Scalability Notes**: One agent process per run; event writes batched in transactions every 100 ms or 200 events; per-run memory ring buffer for live UI.
-**Resilience Notes**: Timeouts (max duration and idle; time in `awaiting_approval` pauses both, FR-042; no permission prompt timeout); persisted log loses at most the last 1 s on crash (FR-040, NFR-015); adapter errors → `failed` with reason (NFR-017); startup: non-terminal runs → `interrupted`, orphan PIDs killed via ProcessRegistry; on app close: abort all, mark `interrupted` (FR-041). **Release 3**: after an implementation/correction run completes, `CheckRunner.run(run)` executes the confirmed checks before the story moves to Review (sub-state `checking`, slot held; ADR-028); `run.checks.runNow(runId)` re-runs them in Review after a confirmation.
+**Resilience Notes**: Timeouts (max duration and idle; time in `awaiting_approval` pauses both, FR-042; no permission prompt timeout); persisted log loses at most the last 1 s on crash (FR-040, NFR-015); adapter errors → `failed` with reason (NFR-017); startup: non-terminal runs → `interrupted`, orphan PIDs killed via ProcessRegistry; on app close: abort all, mark `interrupted` (FR-041). **Release 3**: after an implementation/correction run completes, `CheckRunner.run(run)` executes the confirmed checks before the story moves to Review (sub-state `checking`, slot held; ADR-028); `run.checks.runNow(runId)` re-runs them in Review after a confirmation. **Release 4** (ADR-033, ADR-034): query `runs.decisions(runId)` (decision log grouped by rule with the rule texts of the run's skill snapshot, ADR-035); stage runs share the pass's execution space (`shared_with_run`); the stage's `maxDurationS` overrides the project maximum; the adapter's `onQuestion` hook goes to QuestionBroker (run status `awaiting_answer`, timers paused like `awaiting_approval`; a `specforge-question` block at turn end keeps the run in `awaiting_answer` and resumes the session with the answers); after a completed stage run with changes `ExecutionSpaceManager.commitStage` is called before the checks, then `StageOrchestrator.onStageFinished(run)` decides the next transition (next stage, *Review*, or stop with reason); a write-scope `none` stage with a non-empty diff fails with `write_scope_violation` and its changes are restored. Startup recovery: runs in `awaiting_answer` → `interrupted`, their open questions stay open.
 
 ## ExecutionSpaceManager
 **Purpose**: Provide isolated execution spaces and compute changes.
-**Public Interface**: internal `prepare(run, story) → ExecutionSpace | Conflict` (unmerged predecessors only; merged ones are based on the base branch, FR-115), `diff(space) → ChangedFile[]` + per-file patch, `restore(snapshotId)`, `isMerged(branch, base)` (`git merge-base --is-ancestor`), `workingCopyStatus()` (uncommitted changes in the main workspace, FR-116c), `cleanup(space)`, `markRejected(branch)`; query `diff.file(runId, path)`.
+**Public Interface**: internal `prepare(run, story) → ExecutionSpace | Conflict` (unmerged predecessors only; merged ones are based on the base branch, FR-115), `diff(space) → ChangedFile[]` + per-file patch, `restore(snapshotId)`, `isMerged(branch, base)` (`git merge-base --is-ancestor`), `workingCopyStatus()` (uncommitted changes in the main workspace, FR-116c), `cleanup(space)`, `markRejected(branch)`; query `diff.file(runId, path)`. **Release 4**: `commitStage(space, {storyId, stageName, summary}) → commitSha | null` (git: `add -A` + `commit`, identity fallback via `-c`; non-git: boundary snapshot id), `diff(space, {from, to})` for per-stage diffs (commit range / snapshot pair).
 **Dependencies**: Git port (git CLI via execFile), SnapshotStore, Persistence.
 **Data Owned**: worktrees, integration refs, `execution_space` (with ExecutionService); snapshots via SnapshotStore.
 **Resilience Notes**: Worktree creation failures (locked, path exists) → retry with suffix, else `failed`; `git worktree prune` at startup; integration scratch worktree always removed in `finally`.
@@ -103,27 +108,27 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Purpose**: Build prompts and system-prompt appendices for runs.
 **Public Interface**: internal `forImplementation(story, run) → {prompt, systemAppend, digest}`, `forSpec(kind, inputs)`, `forCorrection(parentRun, feedback)` (feedback pre-filled from `in_flight_decision.pending_feedback` when present, FR-110, Release 2).
 **Dependencies**: WorkspaceIndexer (story, linked elements, instructions), Persistence (predecessor results, concurrent runs, file touches), SkillService (effective skill per run kind, Release 3).
-**Content (implementation)**: story + acceptance criteria; epic goal, epic acceptance criteria and sibling stories (status; summaries and changed files of Done ones) (FR-099); linked requirements/design/ADRs (full text up to a budget, then titles + paths); project instructions; blocking predecessors with summary + changed files; related and concurrently running stories with status + touched files; scope rule ("implement only this story; do not modify `spec/`; report missing dependencies"); test expectation; result schema instruction (ADR-008). **Rework stories** (`reworks:`, FR-109, Release 2): additionally the original story text, its last run summary and changed files. **Skills** (Release 3, ADR-027): the effective skill of the run's artifact type replaces the built-in conventions; implementation runs also get the DoD items and the `dod` part of the result schema; the used skills are returned for `run_skill`.
+**Content (implementation)**: story + acceptance criteria; epic goal, epic acceptance criteria and sibling stories (status; summaries and changed files of Done ones) (FR-099); linked requirements/design/ADRs (full text up to a budget, then titles + paths); project instructions; blocking predecessors with summary + changed files; related and concurrently running stories with status + touched files; scope rule ("implement only this story; do not modify `spec/`; report missing dependencies"); test expectation; result schema instruction (ADR-008). **Rework stories** (`reworks:`, FR-109, Release 2): additionally the original story text, its last run summary and changed files. **Skills** (Release 3, ADR-027): the effective skill of the run's artifact type replaces the built-in conventions; implementation runs also get the DoD items and the `dod` part of the result schema; the used skills are returned for `run_skill`. **Stage runs** (Release 4, ADR-033): the effective stage skill (with rules rendered by id and the citation instruction, ADR-035), the stage's write scope and question conventions (ADR-034), and the **handover** of the completed earlier stages of the pass — summary, plan, decisions, answered questions, assumptions with confirmation state, diff statistics; correction runs of a stage add the feedback, overridden assumptions and failed DoD items. Handover entries are truncated oldest-first to their summaries; the stage skill is never truncated.
 **Resilience Notes**: Size budget with deterministic truncation; digest stored on the run (FR-037).
 
 ## PermissionBroker
 **Purpose**: Single decision point for agent permission requests.
 **Public Interface**: adapter-facing `ask(runId, PermissionAsk) → Promise<PermissionAnswer>`; UI `permission.pending()`, `permission.decide(id, allow|deny, {message, alwaysAllow})`; events `PermissionRequested`, `PermissionDecided`.
-**Built-in denies** (before rules, ADR-013): writes to `spec/**` / `.specforge/**` in implementation runs (FR-116a); in non-git mode chat/spec writes while an implementation run is active (FR-116b); story status changes by agents; all chat writes in Release 1 (FR-089).
+**Built-in denies** (before rules, ADR-013): writes to `spec/**` / `.specforge/**` in implementation runs (FR-116a); in non-git mode chat/spec writes while an implementation run is active (FR-116b); story status changes by agents; all chat writes in Release 1 (FR-089); **Release 4**: in stage runs with write scope `none` every tool except Read, Glob, Grep, LS and the question tool (ADR-033); the question tool never reaches the PermissionBroker (routed to QuestionBroker by the adapter).
 **Dependencies**: Domain `PermissionPolicy`, Persistence (`permission_request`, `permission_rule`), NotificationHub.
 **Data Owned**: `permission_request`.
 **Resilience Notes**: Pending asks survive UI reloads (held in memory + DB); no prompt timeout; run abort cancels its pending asks (→ deny); dismissal/shutdown → deny all pending (`decided_by = default_deny`).
 
 ## ReviewService
 **Purpose**: Review outcomes for implementation runs.
-**Public Interface**: `review.get(storyId)` (result, diff summary, warnings, merge order), `review.approve(storyId)`, `review.correctionOptions(storyId)` (whether the agent session of the last run can be resumed, and why not), `review.requestCorrections(storyId, feedback, fresh?)` (feedback pre-filled from pending in-flight feedback, Release 2; emits `CorrectionRequested` to the Scheduler, which launches via `RunLauncher` with priority *correction*; the correction run reuses the story's branch/worktree and resumes the session unless `fresh`), `review.reject(storyId, {reason, restoreSnapshot})`; epic review (Release 2): `epicReview.get(epicId)` (stories + outcomes, union of changed files with per-story diffs, epic acceptance criteria), `epicReview.aiCheck(epicId)` (`quality_check` run, target epic), `epicReview.confirm(epicId, checklist)`, `epicReview.skip(epicId)`, `epicReview.addFollowUp(epicId, storyDraft)`.
+**Public Interface**: `review.get(storyId)` (result, diff summary, warnings, merge order), `review.approve(storyId)`, `review.correctionOptions(storyId)` (whether the agent session of the last run can be resumed, and why not), `review.requestCorrections(storyId, feedback, fresh?)` (feedback pre-filled from pending in-flight feedback, Release 2; emits `CorrectionRequested` to the Scheduler, which launches via `RunLauncher` with priority *correction*; the correction run reuses the story's branch/worktree and resumes the session unless `fresh`), `review.reject(storyId, {reason, restoreSnapshot})`; **Release 4**: `stories.returnToStage(storyId, stageId, feedback)` (= request corrections with a chosen stage; default the last stage that changed code; `CorrectionRequested` carries `stageId`), `stories.timeline(storyId)` (stage entries of the current pass: skill + hash + *changed since*, outcome, duration, commit, plan, decisions, questions, assumptions, DoD and checks, per-stage diff), `assumptions.confirm({runId | storyId, questionIds?})`, `assumptions.override(questionId, {optionId | text})` (marks the result *needs correction* and adds the override to the pending correction feedback); `review.approve` confirms remaining assumptions; epic review (Release 2): `epicReview.get(epicId)` (stories + outcomes, union of changed files with per-story diffs, epic acceptance criteria), `epicReview.aiCheck(epicId)` (`quality_check` run, target epic), `epicReview.confirm(epicId, checklist)`, `epicReview.skip(epicId)`, `epicReview.addFollowUp(epicId, storyDraft)`.
 **Dependencies**: BoardService (status writes), Scheduler (`StoryApproved`, `CorrectionRequested`), ExecutionSpaceManager (diff, restore, markRejected), Persistence (`review_decision`).
 **Data Owned**: `review_decision`.
 **Resilience Notes**: Approval is a single transaction (decision + status write + event); session not resumable → the user is offered a fresh run on the same branch with feedback and the previous run summary (UC-022 2a); the feedback is kept in `story_state` until the correction run ends.
 
 ## NotificationHub
 **Purpose**: Pending-decisions read model and notifications.
-**Public Interface**: `pending.list(projectId)`, `pending.count()`; events `PendingChanged`, `Notify` (→ main process OS notification when window unfocused).
+**Public Interface**: `pending.list(projectId)`, `pending.count()`; events `PendingChanged`, `Notify` (→ main process OS notification when window unfocused). Release 4: open question batches are pending items of kind `question` (one item per batch, one notification per batch, FR-147).
 **Dependencies**: subscribes to domain events; Persistence view `v_pending_decision`.
 **Data Owned**: none (derived).
 
@@ -136,13 +141,14 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 | start | `query({ prompt, options: { cwd, model, pathToClaudeCodeExecutable, permissionMode: "default", systemPrompt: {type: "preset", preset: "claude_code", append}, resume?, abortController, env, maxTurns? } })` |
 | onEvent | iterate `SDKMessage`: `system/init` → sessionId; `assistant` → output/tool_use; `user` → tool_result; `result` → outcome, usage, cost |
 | onPermission | `canUseTool(toolName, input, {signal, toolUseID})` → `hooks.onPermission` → `{behavior:"allow", updatedInput: input}` / `{behavior:"deny", message}` |
+| onQuestion (Release 4) | `canUseTool('AskUserQuestion', input)` → `hooks.onQuestion(map(input.questions))` → `{behavior:"allow", updatedInput: {...input, answers: {<question>: <label or own text>}}}`; recommended = option labelled `(Recommended)`, else the first; `Why: … [RULE-ID]` line parsed into `why` / `ruleIds`; abort → deny "The run was stopped." (ADR-034) |
 | cancel | `abortController.abort()`; then ProcessRegistry tree-kill if the process remains after 5 s |
 | resume | `options.resume = sessionId` with same `cwd` |
 **Dependencies**: Agent SDK (pinned range), ProcessRegistry.
 **Resilience Notes**: `result.subtype` error variants → failed with reason; SDK exceptions captured; executable version checked at verify; `--bare`-like modes not used.
 
 ## AgentAdapter: MockAdapter
-**Purpose**: Deterministic scripted agent for unit/E2E tests (NFR-022/023): scripted events, permission asks, file edits in cwd, results, failures, hangs.
+**Purpose**: Deterministic scripted agent for unit/E2E tests (NFR-022/023): scripted events, permission asks, file edits in cwd, results, failures, hangs; Release 4: scripted questions (blocking via `onQuestion`, the `specforge-question` fallback block, non-blocking as `assumptions`) and `decisions` citing the skill's rule ids (the scripted test agent uses the first rule id and, for story titles with `deviate`, declares a deviation).
 
 ## SetupService
 **Purpose**: Run the first-start setup wizard, health checks and publish capabilities (limited mode).
@@ -205,7 +211,7 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 
 ## ResultParser
 **Purpose**: Extract and validate the structured `specforge-result` block (FR-036, ADR-008).
-**Public Interface**: internal `parse(kind, finalText) → RunResult | ResultUnavailable` (zod schema per run kind).
+**Public Interface**: internal `parse(kind, finalText) → RunResult | ResultUnavailable` (zod schema per run kind). Release 4 (ADR-035): `decisions`, `assumptions`, `plan`; `validateRules(decisions, skillRules) → unknown ids per decision`; `parseQuestionBlock(finalText)` for the `specforge-question` fallback (ADR-034).
 **Dependencies**: none (pure).
 
 ## SecretRedactor
@@ -224,6 +230,7 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Dependencies**: WorkspaceIndexer / ArtifactStore (files), bundled base skills (`@specforge/skills`).
 **Data Owned**: none (files are the source of truth; parsed skills cached per content hash).
 **Resilience Notes**: Invalid project skill → issue reported, base skill used; skill writes are atomic; `.specforge/**` stays write-protected for agents (FR-116a).
+**Release 4**: artifact type `stage` with several skills per type, resolved by name (`resolveStage(projectId, name)`; `implementation` is also a valid stage skill); base stage skills `design-story` and `test` (ADR-036); `rules` merged like `dod` — an `extend` project skill adds rules and replaces a base rule with the same id (ADR-035); `questions` (`blocking` | `non_blocking`, default for the skill's questions) and `writeScope` hint fields; `RunSkillUse` gains the rule snapshot for `run_skill.rules_json`; `skills.list` returns the stage skills for the pipeline editor's skill picker.
 
 ## WorkshopService (Release 3)
 **Purpose**: Run intent workshop sessions.
@@ -238,3 +245,44 @@ The Scheduler calls back into execution through a `RunLauncher` port implemented
 **Dependencies**: SkillService (declared checks), ProcessRegistry (spawn, tree kill), SecretRedactor, Persistence (`check_confirmation`, `check_result`).
 **Data Owned**: `check_confirmation`, `check_result`.
 **Resilience Notes**: Sequential, one timeout per check; a check that cannot start → `error`; app close during checks → story stays In Progress with `interrupted` checks and *Run checks now* in the recovery path; never runs in the main workspace (ADR-028).
+
+## PipelineService (Release 4)
+**Purpose**: Own the project pipeline: load, validate, save, apply templates and pin the stage list per story pass (ADR-032).
+**Public Interface**:
+- UI: `pipeline.get(projectId)` → `{pipeline, source: file | default | classic, hash, valid, issues, lastValid}`; `pipeline.validate(projectId, pipeline)` → issues (live validation in the editor); `pipeline.save(projectId, {pipeline, expectedHash})` → diff preview / conflict / refusal with the blocking stories (FR-145); `pipeline.applyTemplate(projectId, {template: 'default' | 'classic'})` → the same preview, refused while a story is between *Ready* and *Review*; event `pipeline.changed`.
+- Internal: `effective(projectId)` (last valid pipeline); `startPass(projectId, storyId)` → `pipeline_pass` row with `stages_json` and hash; `endPass(passId, outcome)`; `stageSettings(passId, stageId)` (skill, gate, write scope and `maxDurationS` read at launch).
+**Dependencies**: Domain `validatePipeline` / `pipelineTransitions`, WorkspaceIndexer / ArtifactStore (atomic write of `.specforge/pipeline.yaml`, file watcher), SkillService (existing stage skills for validation), Persistence (`project_pipeline`, `pipeline_pass`).
+**Data Owned**: `project_pipeline` (cache of the validated file and the last valid pipeline), `pipeline_pass`.
+**Resilience Notes**: An invalid or unreadable file keeps the last valid pipeline in force, blocks new stage starts with the issues and lets running stages continue. Saves use optimistic concurrency on the file hash. A missing file resolves to the default or Classic pipeline from `project.yaml` `createdWith`.
+
+## StageOrchestrator (Release 4)
+**Purpose**: Decide what happens after a stage run, applying the transition gates (FR-142).
+**Public Interface**: internal `onStageFinished({runId, stageId, report})`, called by ExecutionService after the checks and the stage commit. It calls domain `nextTransition(stages, stageId, {resultValid, checks, dod, openBlockingQuestions})` (`gateIssues` lists the findings; checks awaiting confirmation were not executed and do not count), which returns one of:
+- `advance(stageId)`: the next gate is `auto` and everything passed → `completeStage` + `advanceStage`, then (once the run is completed) `StageRequested {transition: advance, trigger: auto_gate}`; a refused advance (e.g. invalid pipeline file) stops with that reason.
+- `await_human(stageId)`: the next gate is `human` → the story stays in its stage with *Move to <next>*.
+- `to_review`: the last stage passed → `completeRun`.
+- `stopped(reason)`: the run failed or was interrupted, a DoD item is *not met*, a check failed, or a blocking question is open → the story stays in its stage with the reason.
+
+`stopped` sets the sub-state `failed` with the reason as status notice (the run itself stays `completed`); `await_human` shows the findings as a hint (*Before Build: …*). Board cards of stories in a work stage carry `stage {id, name, seq, total, moveTo, continueAnyway, backToReady}` (US-167). UI: `stories.continueAnyway(storyId)` overrides a `stopped` gate (recorded as a line in the stopped run's log and `start_trigger = continue_anyway`); `stories.backToReady(storyId)` ends the pass (`backToReady`, branch kept as in *Reject*: listed under the rejected branches; *Discard* in the recovery dialog of a stage run is the same).
+Corrections per stage (US-170, FR-144, UC-059): `correctionTargets(storyId)` lists the stages of the pass that brought the story to Review with each stage's latest run; the default is the last stage whose latest run changed files (domain `correctionStage`). `stories.returnToStage {storyId, stageId, feedback, fresh?}` reopens that pass (`PipelineService.reopenPass`: same pass id, pinned stage list and worktree), stores the feedback, applies `returnToStage` and posts `CorrectionRequested {parentRunId: the stage's latest run, stage: {stageId, transition: return}}` — the correction run resumes that stage's session unless `fresh` (a stage without a run in the pass gets a fresh correction run); afterwards the later stages run again according to their gates. `review.correctionOptions` returns the stages (with resumability) and `defaultStageId`; `review.requestCorrections` of such a story returns to the default stage. Retry and Resume of a stopped stage run post `RetryRequested` / `ResumeRequested` with the parent run's stage; they continue in the pass's worktree from the stopped run's stage base (corrections start their own diff at HEAD).
+**Dependencies**: PipelineService (pinned stages, settings at launch), Scheduler (`post`), BoardService (status/stage writes), Persistence (`check_result`, `run_result`, `agent_question`).
+**Data Owned**: none (decisions are recorded on the run as `start_trigger` of the next run and as activity entries).
+**Resilience Notes**: Idempotent per run (a `RunFinished` replayed after a crash does not advance twice: the next stage run is created in the same transaction as the decision). At startup, passes whose last stage run completed without a follow-up are re-evaluated.
+
+## QuestionBroker (Release 4)
+**Purpose**: Single entry point for questions raised by agents (ADR-034).
+**Public Interface**:
+- Adapter-facing: `ask(runId, QuestionAsk) → Promise<QuestionAnswer[]>` (blocking); `recordAssumptions(runId, assumptions[])` (non-blocking, from the result or progress lines).
+- UI: `questions.pending(projectId)` (batches with their questions, grouped by story / run); `questions.answer(questionId, {optionId | text})`; `questions.answerAllRecommended(batchId)`; event `questions.updated`.
+- Assumptions: `assumptions.confirm` / `assumptions.override`, routed via ReviewService.
+**Policy**:
+- **Batching**: a run's questions raised within 3 s, or before the user has opened the batch, share one `batch_id`. One OS notification per batch goes out via NotificationHub.
+- **Blocking**: the run and the story sub-state become `awaiting_answer` (timers paused, FR-042) until every question of the batch is answered; the answers are returned together and the run continues at once.
+- **Non-blocking**: stored with status `assumed`; never waits.
+- **Answers**: an answer is accepted only from the UI command, never from agent output (NFR-037).
+**Dependencies**: NotificationHub, SecretRedactor, Persistence (`agent_question`).
+**Data Owned**: `agent_question`.
+**Resilience Notes**:
+- Pending promises live in memory and the rows in the DB. At startup, runs in `awaiting_answer` are marked `interrupted` and their questions stay `open` (*answer to resume*); `run.resume` launches once they are answered, with the answers as the resume prompt.
+- A run abort resolves its pending questions as `cancelled`.
+- No question timeout.

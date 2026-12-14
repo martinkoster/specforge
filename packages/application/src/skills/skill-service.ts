@@ -11,12 +11,18 @@ import {
   parseSkill,
   renderSkill,
   resolveSkills,
+  resolveStage,
+  skillPrompt,
+  SKILL_ARTIFACTS,
   type CheckCommand,
   type DodItem,
   type EffectiveSkill,
+  type ResolvedSkills,
   type SkillArtifact,
   type SkillIssue,
+  type SkillType,
   type SkillMode,
+  type SkillRule,
 } from './skills.js';
 
 /** Write access to the project's skill files (workspace-relative paths). */
@@ -35,6 +41,8 @@ export interface SkillServiceDeps {
   claudeSkillFiles?(projectId: string): Promise<readonly { path: string; content: string }[]>;
   /** Specification layout for rendering skill texts (default root `spec`). */
   layout?(projectId: string): SpecLayout;
+  /** Base skill texts and their version (default: the shipped `BASE_SKILLS`). */
+  baseSkills?: { skills: Readonly<Record<string, string>>; version: string };
 }
 
 /** Effective skill per artifact type (SkillService or a test double). */
@@ -53,7 +61,9 @@ export function baseSkill(artifact: SkillArtifact): EffectiveSkill {
 }
 
 export interface SkillSummary {
-  artifact: SkillArtifact;
+  artifact: SkillType;
+  /** Skill name; stage skills are addressed by it (US-155). */
+  name: string;
   source: 'base' | 'project';
   mode: SkillMode | null;
   /** The project skill file (also when it is invalid), null without one. */
@@ -62,6 +72,9 @@ export interface SkillSummary {
   status: 'ok' | 'invalid';
   error: string | null;
   modifiedAt: string | null;
+  /** US-173: the front-matter description and write-scope hint (pipeline editor); null for a broken stage skill. */
+  description: string | null;
+  writeScope: 'none' | 'code' | null;
 }
 
 /** The front-matter form of a project skill (UF-21). */
@@ -71,17 +84,31 @@ export interface SkillForm {
   requiredFields: string[];
   dod: DodItem[];
   checks: CheckCommand[];
+  /** The project skill's own rules in file order (US-150). */
+  rules: SkillRule[];
   body: string;
 }
 
+/** A rule of the effective skill with where it comes from (US-150 AC-2). */
+export interface EffectiveRule extends SkillRule {
+  source: 'base' | 'project';
+  /** A project rule that replaces the base rule with the same id. */
+  overridesBase: boolean;
+}
+
 export interface SkillDetail {
-  artifact: SkillArtifact;
+  artifact: SkillType;
+  name: string;
   source: 'base' | 'project';
   mode: SkillMode | null;
-  /** Base skill text, rendered with the project's layout. */
+  /** Base skill prompt (text and rules), rendered with the project's layout. */
   base: string;
-  /** Effective text, rendered with the project's layout (what runs receive). */
+  /** Effective prompt (text and rules), rendered with the project's layout — what runs receive. */
   effective: string;
+  /** Effective text without the rules, rendered (the Effective view lists the rules separately). */
+  effectiveText: string;
+  /** Effective rules with their source, texts rendered (US-150 AC-2). */
+  rules: EffectiveRule[];
   requiredSections: string[];
   requiredFields: string[];
   dod: DodItem[];
@@ -141,13 +168,29 @@ const LABELS: Readonly<Record<SkillArtifact, string>> = {
   analyze: 'codebase analyses',
 };
 
-const defaultPath = (artifact: SkillArtifact) => `${PROJECT_SKILLS_FOLDER}/${artifact}/SKILL.md`;
+const defaultPath = (folder: string) => `${PROJECT_SKILLS_FOLDER}/${folder}/SKILL.md`;
 
-/** Artifact type a (possibly invalid) skill file is meant for: its `artifact` field, else its folder name. */
-function intendedArtifact(path: string, content: string): string | undefined {
+/** Stage skill names: lower-case words joined by hyphens, as folder names (US-155). */
+const STAGE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** What settings call a skill: its artifact type, or `stage:<name>` for a stage skill. */
+const keyOf = (artifact: SkillType, name?: string) => (artifact === 'stage' ? `stage:${name ?? ''}` : artifact);
+const labelOf = (artifact: SkillType, name?: string) => (artifact === 'stage' ? `the ${name ?? ''} stage` : LABELS[artifact]);
+
+/** Settings key a (possibly invalid) skill file is meant for: its `artifact` field, else its folder name. */
+function intendedKey(path: string, content: string): string | undefined {
   const yaml = SKILL_FRONT_MATTER.exec(content)?.[1];
+  const folder = /([^/]+)\/SKILL\.md$/.exec(path)?.[1];
   const declared = yaml ? /^artifact:\s*["']?(\w+)/m.exec(yaml)?.[1] : undefined;
-  return declared ?? /([^/]+)\/SKILL\.md$/.exec(path)?.[1];
+  if (declared !== 'stage') return declared ?? folder;
+  const name = yaml ? /^name:\s*["']?([\w-]+)/m.exec(yaml)?.[1] : undefined;
+  return keyOf('stage', name ?? folder);
+}
+
+/** The effective skill a settings key names. */
+function pick(resolved: Pick<ResolvedSkills, 'skills' | 'stages'>, artifact: SkillType, name?: string): EffectiveSkill | undefined {
+  if (artifact !== 'stage') return resolved.skills[artifact];
+  return name === undefined ? undefined : resolved.stages[name];
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -155,58 +198,109 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export class SkillService implements SkillSource {
   constructor(private readonly deps: SkillServiceDeps) {}
 
-  async all(projectId: string): Promise<{ skills: Record<SkillArtifact, EffectiveSkill>; issues: SkillIssue[] }> {
-    return resolveSkills({ base: BASE_SKILLS, baseVersion: BASE_SKILLS_VERSION, projectFiles: await this.deps.skillFiles(projectId) });
+  async all(projectId: string): Promise<ResolvedSkills> {
+    return this.resolveFiles(await this.deps.skillFiles(projectId));
+  }
+
+  /** US-155 AC-1: a stage skill by name (`implementation` included); undefined for an unknown name. */
+  async resolveStage(projectId: string, name: string): Promise<EffectiveSkill | undefined> {
+    return resolveStage(await this.all(projectId), name);
   }
 
   async resolve(projectId: string, artifact: SkillArtifact): Promise<EffectiveSkill> {
     return (await this.all(projectId)).skills[artifact];
   }
 
-  /** US-119 AC-1: every artifact type with effective source, validation status and last change. */
+  /** US-119 AC-1: every artifact type, then the stage skills (US-155), with source, validation status and last change. */
   async list(projectId: string): Promise<{ skills: SkillSummary[]; issues: SkillIssue[] }> {
     const files = await this.deps.skillFiles(projectId);
-    const { skills, issues } = resolveSkills({ base: BASE_SKILLS, baseVersion: BASE_SKILLS_VERSION, projectFiles: files });
+    const { skills, stages, issues } = this.resolveFiles(files);
     const invalid = this.invalidFiles(files, issues);
+    // Invalid stage skill files without a usable skill of their name still appear (to fix or reset them).
+    const brokenStages = [...invalid.keys()].filter((k) => k.startsWith('stage:') && !(k.slice(6) in stages));
+    const entries = [...SKILL_ARTIFACTS.map((a) => skills[a]), ...Object.values(stages)];
     return {
-      skills: Object.values(skills).map((s) => {
-        const broken = invalid.get(s.artifact);
-        const path = s.path ?? broken?.path ?? null;
-        return {
-          artifact: s.artifact,
-          source: s.uses.source,
-          mode: s.uses.mode,
-          path,
-          contentHash: s.uses.contentHash,
-          status: broken ? 'invalid' : 'ok',
-          error: broken?.message ?? null,
-          modifiedAt: files.find((f) => f.path === path)?.modifiedAt ?? null,
-        };
-      }),
+      skills: [
+        ...entries.map((s) => {
+          const broken = invalid.get(keyOf(s.artifact, s.name));
+          const path = s.path ?? broken?.path ?? null;
+          return {
+            artifact: s.artifact,
+            name: s.name,
+            source: s.uses.source,
+            mode: s.uses.mode,
+            path,
+            contentHash: s.uses.contentHash,
+            status: broken ? ('invalid' as const) : ('ok' as const),
+            error: broken?.message ?? null,
+            modifiedAt: files.find((f) => f.path === path)?.modifiedAt ?? null,
+            description: s.description,
+            writeScope: s.writeScope,
+          };
+        }),
+        ...brokenStages.map((key) => {
+          const broken = invalid.get(key)!;
+          return {
+            artifact: 'stage' as const,
+            name: key.slice(6),
+            source: 'project' as const,
+            mode: null,
+            path: broken.path,
+            contentHash: '',
+            status: 'invalid' as const,
+            error: broken.message,
+            modifiedAt: files.find((f) => f.path === broken.path)?.modifiedAt ?? null,
+            description: null,
+            writeScope: null,
+          };
+        }),
+      ].sort(
+        (a, b) =>
+          Number(a.artifact === 'stage') - Number(b.artifact === 'stage') || (a.artifact === 'stage' ? a.name.localeCompare(b.name) : 0),
+      ),
       issues,
     };
   }
 
-  /** US-119 AC-2/AC-3: base and effective text, the project skill file and its form. */
-  async detail(projectId: string, artifact: SkillArtifact): Promise<SkillDetail> {
+  /**
+   * US-119 AC-2/AC-3: base and effective text, the project skill file and its form; stage skills by `name` (US-155).
+   * A stage skill without a base stage skill of its name has an empty base text.
+   */
+  async detail(projectId: string, artifact: SkillType, name?: string): Promise<SkillDetail> {
     const files = await this.deps.skillFiles(projectId);
-    const { skills, issues } = resolveSkills({ base: BASE_SKILLS, baseVersion: BASE_SKILLS_VERSION, projectFiles: files });
-    const skill = skills[artifact];
+    const resolved = this.resolveFiles(files);
+    const base = pick(this.resolveFiles([]), artifact, name);
     const layout = this.deps.layout?.(projectId) ?? specLayout();
-    const broken = this.invalidFiles(files, issues).get(artifact);
-    const path = skill.path ?? broken?.path ?? null;
+    const broken = this.invalidFiles(files, resolved.issues).get(keyOf(artifact, name));
+    const skill = pick(resolved, artifact, name);
+    if (!skill && !broken) throw new Error(`No skill "${keyOf(artifact, name)}".`);
+    const path = skill?.path ?? broken?.path ?? null;
     const file = path ? await this.files(projectId).read(path) : undefined;
     const parsed = file ? parseSkill(file.content, path!) : undefined;
+    const own = skill?.uses.source === 'project' && parsed?.ok ? parsed.skill.rules : [];
+    const baseIds = new Set(skill?.uses.mode === 'replace' || !base ? [] : base.rules.map((r) => r.id));
+    const effectiveSkill = skill ?? { text: '', rules: [], requiredSections: [], requiredFields: [], dod: [], checks: [] };
     return {
       artifact,
-      source: skill.uses.source,
-      mode: skill.uses.mode,
-      base: renderSkill(baseSkill(artifact).text, layout),
-      effective: renderSkill(skill.text, layout),
-      requiredSections: skill.requiredSections,
-      requiredFields: skill.requiredFields,
-      dod: skill.dod,
-      checks: skill.checks,
+      name: skill?.name ?? name ?? artifact,
+      source: skill?.uses.source ?? 'project',
+      mode: skill?.uses.mode ?? null,
+      base: base ? skillPrompt(base, layout) : '',
+      effective: skillPrompt(effectiveSkill, layout),
+      effectiveText: renderSkill(effectiveSkill.text, layout),
+      rules: effectiveSkill.rules.map((r) => {
+        const project = own.some((o) => o.id === r.id);
+        return {
+          id: r.id,
+          text: renderSkill(r.text, layout),
+          source: project ? 'project' : 'base',
+          overridesBase: project && baseIds.has(r.id),
+        };
+      }),
+      requiredSections: effectiveSkill.requiredSections,
+      requiredFields: effectiveSkill.requiredFields,
+      dod: effectiveSkill.dod,
+      checks: effectiveSkill.checks,
       project:
         path && file
           ? {
@@ -220,6 +314,7 @@ export class SkillService implements SkillSource {
                     requiredFields: parsed.skill.requiredFields,
                     dod: parsed.skill.dod,
                     checks: parsed.skill.checks,
+                    rules: parsed.skill.rules,
                     body: parsed.skill.body,
                   }
                 : null,
@@ -229,23 +324,70 @@ export class SkillService implements SkillSource {
     };
   }
 
-  /** US-119 AC-2: creates `.specforge/skills/<artifact>/SKILL.md` from a template (mode extend). */
-  async customize(projectId: string, artifact: SkillArtifact): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
-    const existing = (await this.list(projectId)).skills.find((s) => s.artifact === artifact)!;
+  /**
+   * US-119 AC-2: creates `.specforge/skills/<artifact>/SKILL.md` from a template (mode extend); a base stage skill
+   * (US-155) is customized as `.specforge/skills/<name>/SKILL.md`.
+   */
+  async customize(
+    projectId: string,
+    artifact: SkillType,
+    name?: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+    const existing = (await this.list(projectId)).skills.find((s) => keyOf(s.artifact, s.name) === keyOf(artifact, name));
+    if (!existing) return { ok: false, error: `There is no base skill for ${labelOf(artifact, name)}.` };
     const files = this.files(projectId);
-    const path = defaultPath(artifact);
+    const path = defaultPath(artifact === 'stage' ? existing.name : artifact);
+    const label = labelOf(artifact, existing.name);
     if (existing.path || (await files.read(path)))
-      return { ok: false, error: `${LABELS[artifact]} already has a project skill (${existing.path ?? path}).` };
+      return { ok: false, error: `${label} already has a project skill (${existing.path ?? path}).` };
     const front: Record<string, unknown> = {
-      name: artifact,
-      description: `Project rules for ${LABELS[artifact]}.`,
+      name: artifact === 'stage' ? existing.name : artifact,
+      description: `Project rules for ${label}.`,
       artifact,
       mode: 'extend',
       requiredSections: [],
       requiredFields: [],
-      ...(artifact === 'implementation' ? { dod: [], checks: [] } : {}),
+      ...(artifact === 'implementation' || artifact === 'stage' ? { dod: [], checks: [] } : {}),
     };
-    const content = `---\n${stringifyYaml(front)}---\n- Add this project's rules for ${LABELS[artifact]} here.\n`;
+    return this.create(files, path, `---\n${stringifyYaml(front)}---\n- Add this project's rules for ${label} here.\n`);
+  }
+
+  /** US-155 AC-4: a new project stage skill from a template (mode replace, blocking questions, write scope code). */
+  async createStage(projectId: string, name: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+    if (!STAGE_NAME.test(name))
+      return { ok: false, error: 'Use lower-case letters, digits and hyphens for the stage skill name (e.g. security-scan).' };
+    if (name === 'implementation' || (SKILL_ARTIFACTS as readonly string[]).includes(name))
+      return { ok: false, error: `"${name}" is the name of an artifact skill; choose another name.` };
+    const { skills } = await this.list(projectId);
+    const files = this.files(projectId);
+    const path = defaultPath(name);
+    if (skills.some((s) => s.artifact === 'stage' && s.name === name) || (await files.read(path)))
+      return { ok: false, error: `A stage skill named "${name}" already exists.` };
+    const front = {
+      name,
+      description: `What the ${name} stage does.`,
+      artifact: 'stage',
+      mode: 'replace',
+      questions: 'blocking',
+      writeScope: 'code',
+      rules: [{ id: 'STG-1', text: 'Describe the first rule of this stage.' }],
+      dod: [],
+      checks: [],
+    };
+    const body = [
+      `# ${name}`,
+      '',
+      'You are working on one user story in an isolated workspace managed by SpecForge.',
+      'Describe what this stage does, which files it may change and what it reports in its final message.',
+    ].join('\n');
+    return this.create(files, path, `---\n${stringifyYaml(front)}---\n${body}\n`);
+  }
+
+  private async create(
+    files: SkillFiles,
+    path: string,
+    content: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
     try {
       await files.writeAtomic(path, content, { expectedHash: null });
     } catch (e) {
@@ -257,12 +399,15 @@ export class SkillService implements SkillSource {
   /** US-119 AC-2: writes the form into the project skill; name, description and other fields stay. */
   async save(
     projectId: string,
-    artifact: SkillArtifact,
+    artifact: SkillType,
     form: SkillForm,
     expectedHash: string | null,
+    name?: string,
   ): Promise<{ ok: true; hash: string } | { ok: false; error: string }> {
+    if (artifact === 'stage' && name === undefined) return { ok: false, error: 'A stage skill is saved by its name.' };
     const files = this.files(projectId);
-    const path = (await this.list(projectId)).skills.find((s) => s.artifact === artifact)!.path ?? defaultPath(artifact);
+    const listed = (await this.list(projectId)).skills.find((s) => keyOf(s.artifact, s.name) === keyOf(artifact, name));
+    const path = listed?.path ?? defaultPath(artifact === 'stage' ? name! : artifact);
     const current = await files.read(path);
     let front: Record<string, unknown> = {};
     try {
@@ -274,17 +419,21 @@ export class SkillService implements SkillSource {
     }
     const next: Record<string, unknown> = {
       name: artifact,
-      description: `Project rules for ${LABELS[artifact]}.`,
+      description: `Project rules for ${labelOf(artifact, name)}.`,
       ...front,
+      // A stage skill keeps its name: it is how pipelines refer to it.
+      ...(artifact === 'stage' ? { name } : {}),
       artifact,
       mode: form.mode,
       requiredSections: form.requiredSections,
       requiredFields: form.requiredFields,
     };
     for (const key of ['dod', 'checks'] as const) {
-      if (form[key].length > 0 || artifact === 'implementation') next[key] = form[key];
+      if (form[key].length > 0 || artifact === 'implementation' || artifact === 'stage') next[key] = form[key];
       else delete next[key];
     }
+    if (form.rules.length > 0) next.rules = form.rules;
+    else delete next.rules;
     const content = `---\n${stringifyYaml(next)}---\n${form.body.trim()}\n`;
     const parsed = parseSkill(content, path);
     if (!parsed.ok) return { ok: false, error: parsed.error };
@@ -295,16 +444,18 @@ export class SkillService implements SkillSource {
     }
   }
 
-  /** US-119 AC-4: deletes the project skill (also an invalid one); the base skill applies again. */
-  async reset(projectId: string, artifact: SkillArtifact): Promise<SkillChange> {
+  /** US-119 AC-4: deletes the project skill (also an invalid one); the base skill applies again (a stage skill by name). */
+  async reset(projectId: string, artifact: SkillType, name?: string): Promise<SkillChange> {
     const files = await this.deps.skillFiles(projectId);
+    const key = keyOf(artifact, name);
     const paths = files
       .filter((f) => {
         const parsed = parseSkill(f.content, f.path);
-        return /\/SKILL\.md$/.test(f.path) && (parsed.ok ? parsed.skill.artifact : intendedArtifact(f.path, f.content)) === artifact;
+        const own = parsed.ok ? keyOf(parsed.skill.artifact, parsed.skill.name) : intendedKey(f.path, f.content);
+        return /\/SKILL\.md$/.test(f.path) && own === key;
       })
       .map((f) => f.path);
-    if (paths.length === 0) return { ok: false, error: `${LABELS[artifact]} has no project skill.` };
+    if (paths.length === 0) return { ok: false, error: `${labelOf(artifact, name)} has no project skill.` };
     for (const path of paths) await this.files(projectId).remove(path);
     return { ok: true };
   }
@@ -339,7 +490,7 @@ export class SkillService implements SkillSource {
     const existing = await this.deps.skillFiles(projectId);
     const ownerOf = (f: { path: string; content: string }) => {
       const parsed = parseSkill(f.content, f.path);
-      return parsed.ok ? parsed.skill.artifact : intendedArtifact(f.path, f.content);
+      return parsed.ok ? keyOf(parsed.skill.artifact, parsed.skill.name) : intendedKey(f.path, f.content);
     };
     const targets = items.map((i) => ({ ...i, target: `${PROJECT_SKILLS_FOLDER}/${CLAUDE_SKILL.exec(i.path)![1]}/SKILL.md` }));
     const replaced = existing.filter(
@@ -373,12 +524,17 @@ export class SkillService implements SkillSource {
     return { ok: true, imported: contents.map((c) => c.target) };
   }
 
+  private resolveFiles(projectFiles: readonly { path: string; content: string }[]) {
+    const base = this.deps.baseSkills ?? { skills: BASE_SKILLS, version: BASE_SKILLS_VERSION };
+    return resolveSkills({ base: base.skills, baseVersion: base.version, projectFiles });
+  }
+
   private files(projectId: string): SkillFiles {
     if (!this.deps.files) throw new Error('Project skills cannot be changed here.');
     return this.deps.files(projectId);
   }
 
-  /** Invalid or conflicting skill files by the artifact type they are meant for. */
+  /** Invalid or conflicting skill files by the settings key they are meant for (artifact type or `stage:<name>`). */
   private invalidFiles(
     files: readonly { path: string; content: string }[],
     issues: readonly SkillIssue[],
@@ -386,8 +542,8 @@ export class SkillService implements SkillSource {
     const out = new Map<string, { path: string; message: string }>();
     for (const issue of issues) {
       const file = files.find((f) => f.path === issue.path);
-      const artifact = file && intendedArtifact(file.path, file.content);
-      if (artifact && !out.has(artifact)) out.set(artifact, { path: issue.path, message: issue.message });
+      const key = file && intendedKey(file.path, file.content);
+      if (key && !out.has(key)) out.set(key, { path: issue.path, message: issue.message });
     }
     return out;
   }

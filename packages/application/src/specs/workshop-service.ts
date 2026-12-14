@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { AgentAdapter } from '../ports/agent-adapter.js';
 import type { NewRun, RunStatus } from '../scheduling/ports.js';
 import type { SkillSource } from '../skills/skill-service.js';
-import { renderSkill } from '../skills/skills.js';
+import { skillPrompt } from '../skills/skills.js';
 import { editFrontMatter } from '../stories/front-matter.js';
 import { runAgent, type AgentRunDeps, type AgentRunStore } from './agent-run.js';
 
@@ -551,7 +551,7 @@ export class WorkshopService {
           ]
         : []),
       '',
-      renderSkill(skill.text, layout),
+      skillPrompt(skill, layout),
       '',
       'Key points and their coverage:',
       coverageLines(session.keyPoints),

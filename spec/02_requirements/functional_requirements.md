@@ -148,7 +148,7 @@ Each requirement has a **Release** (R1 = MVP per intent §8, R2, R3, Later) and 
 ## 4. Kanban-based execution
 
 ### FR-019: Kanban board with five states
-**Description**: The project has a Kanban board with columns *Backlog*, *Ready*, *In Progress*, *Review*, *Done*, showing each story as a card with ID, title, execution indicator, and dependency indicators (FR-064). Queued stories (FR-065) are shown in *In Progress* with a distinct *Queued* sub-state.
+**Description**: The project has a Kanban board with columns *Backlog*, *Ready*, *In Progress*, *Review*, *Done*, showing each story as a card with ID, title, execution indicator, and dependency indicators (FR-064). Queued stories (FR-065) are shown in *In Progress* with a distinct *Queued* sub-state. From R4 the columns between *Ready* and *Review* are the work stages of the project pipeline (FR-137, FR-143); the five columns above are the *Classic* pipeline (FR-138).
 **Source**: §5.4 table of states; §4.4.
 **Priority**: Must Have
 **Release**: R1
@@ -190,14 +190,14 @@ Any other transition is rejected with an explanation. Backlog → Ready requires
 | Failed | Run could not complete (agent error, timeout, agent crash) | → Queued (human: Retry / Resume, via Scheduler, FR-035); → Ready (human: discard) |
 | Interrupted | Run stopped by app close/crash (FR-041) | same as Failed |
 
-Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → Preparing → Running) in the same execution space.
+Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → Preparing → Running) in the same execution space. From R4 *In Progress* stands for the work stages of the project pipeline (FR-137): the rows *Ready → In Progress* and *In Progress → Review* apply to the first and last stage, transitions between stages follow their gates (FR-142), *Review → In Progress* returns to a chosen stage (FR-144), and the sub-states apply per stage, extended by *Awaiting answer* (a blocking agent question, FR-146; exits like *Awaiting permission*).
 **Source**: §5.4; §4.4; D5; D11.
 **Priority**: Must Have
 **Release**: R1
 **Acceptance**: Dragging a card from Backlog directly to In Progress is refused with a message; each permitted transition succeeds only via its designated initiator.
 
 ### FR-022: Start execution when a story is moved to In Progress
-**Description**: When a human moves a story from *Ready* to *In Progress*, SpecForge starts a background run of the configured coding agent for that story in the project workspace (git: dedicated branch/worktree; non-git: workspace directly) — provided all blocking predecessors are *Done* and a run slot is free (FR-027). Otherwise the story is queued (FR-065).
+**Description**: When a human moves a story from *Ready* to *In Progress*, SpecForge starts a background run of the configured coding agent for that story in the project workspace (git: dedicated branch/worktree; non-git: workspace directly) — provided all blocking predecessors are *Done* and a run slot is free (FR-027). Otherwise the story is queued (FR-065). From R4 the move starts the first work stage of the project pipeline with the skill of that transition (FR-140, FR-141).
 **Source**: §5.4 "Moving a story from Ready to In Progress shall initiate execution through the configured AI coding agent."; Goal 4; §8; D10; D11.
 **Priority**: Must Have
 **Release**: R1
@@ -278,7 +278,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: When the agent attempts to run a shell command, a permission prompt appears in SpecForge; choosing Deny prevents the command and the agent receives a denial; both decisions are recorded in the run log.
 
 ### FR-033: Pending-decisions queue and notifications
-**Description**: SpecForge shows a global, always-visible indicator and list of pending human decisions (permission requests, stories in Review, failed runs, queue blockages such as conflicts in stacked branches), grouped by story/run when several runs are active. New permission requests raise an in-app notification and, if the window is not focused, an OS notification.
+**Description**: SpecForge shows a global, always-visible indicator and list of pending human decisions (permission requests, stories in Review, failed runs, queue blockages such as conflicts in stacked branches), grouped by story/run when several runs are active. New permission requests raise an in-app notification and, if the window is not focused, an OS notification. From R4 the queue also holds the agents' open questions as batched question cards (FR-147).
 **Source**: D3 "the UI needs a pending-approvals queue and clear notifications."; §6 "clear feedback about … pending human decisions".
 **Priority**: Must Have
 **Release**: R1
@@ -299,7 +299,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Retrying a failed story creates a new run record linked to the same story; prior runs remain in its history.
 
 ### FR-036: Structured run result
-**Description**: Implementation runs instruct the agent to finish with a structured result conforming to a SpecForge-defined schema (at least: outcome, summary, tests run/passed/failed, coverage if available, changed files, open issues). SpecForge validates and stores it; if missing or invalid, the run is shown as completed with *result unavailable* and the raw log remains the reference. From R3 the result also carries the definition-of-done item reports (FR-129).
+**Description**: Implementation runs instruct the agent to finish with a structured result conforming to a SpecForge-defined schema (at least: outcome, summary, tests run/passed/failed, coverage if available, changed files, open issues). SpecForge validates and stores it; if missing or invalid, the run is shown as completed with *result unavailable* and the raw log remains the reference. From R3 the result also carries the definition-of-done item reports (FR-129). From R4 the result also carries the run's decisions with cited skill rules (FR-150), its assumptions (FR-148) and, for planning stages, the plan (FR-141).
 **Source**: D7; §5.6 "present the generated changes and available test results."
 **Priority**: Must Have
 **Release**: R1
@@ -341,7 +341,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Closing during a run shows the warning; after confirming and relaunching, the run shows *Interrupted* with its log and the Retry/Resume/Cancel actions; no agent process from the previous session is still running.
 
 ### FR-042: Run timeouts
-**Description**: Each run is subject to a configurable maximum duration and maximum idle time (no output). Exceeding either terminates the run and marks it *Failed (timeout)*. Time spent awaiting a human permission decision pauses both the idle timeout and the maximum-duration timeout. Permission prompts themselves have no timeout; dismissal or shutdown counts as deny (NFR-007).
+**Description**: Each run is subject to a configurable maximum duration and maximum idle time (no output). Exceeding either terminates the run and marks it *Failed (timeout)*. Time spent awaiting a human permission decision pauses both the idle timeout and the maximum-duration timeout. Permission prompts themselves have no timeout; dismissal or shutdown counts as deny (NFR-007). From R4 the same applies to time spent awaiting an answer to a blocking agent question (FR-146).
 **Source**: §5.7 "Execution timeouts".
 **Priority**: Must Have
 **Release**: R1
@@ -366,7 +366,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Approving moves the card to Done; the story detail shows the branch to merge; the base branch is unchanged by SpecForge.
 
 ### FR-045: Request corrections
-**Description**: The user can request corrections by entering feedback. The story returns to *In Progress* and the agent resumes the same session on the same branch/worktree with the feedback as input. The correction round is recorded as part of the story's run history.
+**Description**: The user can request corrections by entering feedback. The story returns to *In Progress* and the agent resumes the same session on the same branch/worktree with the feedback as input. The correction round is recorded as part of the story's run history. From R4 the user chooses the pipeline stage the story returns to (FR-144).
 **Source**: §5.6 "request corrections"; D5.
 **Priority**: Must Have
 **Release**: R1
@@ -380,7 +380,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Rejecting moves the card to Ready, the run history shows *Rejected* with the reason, and the branch still exists (git mode).
 
 ### FR-047: Show execution results in review
-**Description**: The review view shows the structured result (FR-036): outcome, summary, test counts, coverage, open issues; plus access to the full log and permission decisions.
+**Description**: The review view shows the structured result (FR-036): outcome, summary, test counts, coverage, open issues; plus access to the full log and permission decisions. From R4 the review adds the stage timeline with decision logs, questions and assumptions (FR-151).
 **Source**: §5.6 "present the generated changes and available test results"; Success criterion 6.
 **Priority**: Must Have
 **Release**: R1
@@ -923,7 +923,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: In a new project the checklist shows *Definition of done* as recommended with a link to the implementation skill; after adapting the skill the item shows done; after dismissing it, it can be re-opened from the project overview.
 
 ### FR-123: Base skills per artifact type
-**Description**: Every artifact-producing run uses a skill — a prompt recording the standards the artifact must meet (format, sections, conventions). SpecForge ships read-only base skills for intent, requirements, design, epics, stories, test concepts, implementation, quality check and codebase analysis; they replace the conventions currently built into the run prompts. The resolved skill (FR-124) is included in the prompt of the run by SpecForge; FR-050 project instructions continue to apply in addition.
+**Description**: Every artifact-producing run uses a skill — a prompt recording the standards the artifact must meet (format, sections, conventions). SpecForge ships read-only base skills for intent, requirements, design, epics, stories, test concepts, implementation, quality check and codebase analysis; they replace the conventions currently built into the run prompts. The resolved skill (FR-124) is included in the prompt of the run by SpecForge; FR-050 project instructions continue to apply in addition. From R4 base skills also exist for the artifact type `stage` (pipeline stage skills, FR-140) and their content is adopted from SpecForge's own spec-driven skills (FR-152).
 **Source**: D29 "SpecForge ships base skills per artifact type … they replace the conventions currently built into the prompts".
 **Priority**: Must Have
 **Release**: R3
@@ -1007,7 +1007,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: On a machine with a configured AWS profile, the Bedrock guide shows the profile as detected; entering the region and running the test reports success or the missing model access.
 
 ### FR-135: Focused dashboard and chat area
-**Description**: The dashboard (FR-085) is arranged for overview: below the header and phase stepper a **focus zone** shows the recommended next step (FR-086) and compact chips for items waiting on the user — pending decisions (FR-033), an open intent workshop (FR-120), draft features (FR-110) and open setup checklist items (FR-123); below it a **progress column** (stories with Kanban link, active features, epics, runs) and a **context column** (project chat card, idea inbox, usage, spec baselines); artifacts and recent activity follow at the bottom. Below 1280 px window width the columns stack in this order. The project chat (FR-089) is a navigation area *Chat* of its own with the thread list and the conversation at full width; the dashboard shows a chat card with the latest thread (title, last used, start of the last answer) and *Open chat* / *New question*.
+**Description**: The dashboard (FR-085) is arranged for overview: below the header and phase stepper a **focus zone** shows the recommended next step (FR-086) and compact chips for items waiting on the user — pending decisions (FR-033), an open intent workshop (FR-120), draft features (FR-110) and open setup checklist items (FR-122); below it a **progress column** (stories with Kanban link, active features, epics, runs) and a **context column** (project chat card, idea inbox, usage, spec baselines); artifacts and recent activity follow at the bottom. Below 1280 px window width the columns stack in this order. The project chat (FR-089) is a navigation area *Chat* of its own with the thread list and the conversation at full width; the dashboard shows a chat card with the latest thread (title, last used, start of the last answer) and *Open chat* / *New question*.
 **Source**: D34 "rearranged for overview … the project chat moves out of the dashboard into its own navigation area".
 **Priority**: Should Have
 **Release**: R3
@@ -1022,7 +1022,123 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 
 ---
 
-## 15. Deferred capabilities (traceability only)
+## 15. Configurable story pipeline (Release 4)
+
+### FR-137: Project-specific story pipeline
+**Description**: The story lifecycle on the board is defined per project by a **pipeline**: the fixed states *Backlog*, *Ready*, *Review* and *Done* plus an ordered list of one to eight **work stages** between *Ready* and *Review* (id, name, optional description). The **transitions** are derived from the order — *Ready* → first stage, stage → next stage, last stage → *Review* — and each transition into a work stage names the **skill** it executes (FR-140), its **gate** (FR-142) and its **write scope** (*none* / *code*). Backward moves (Review → a stage for corrections, a stopped stage → *Ready*) follow FR-021 and FR-144. The pipeline is stored in the repository as `.specforge/pipeline.yaml` (versioned and shared like project skills; no agent run may write it, NFR-037); a missing file means the default pipeline (FR-138). SpecForge validates the file on every change (unique ids, 1–8 stages, existing stage skills, allowed gates and write scopes) and shows problems in Settings → Pipeline; an invalid file keeps the last valid pipeline in force and blocks new stage starts with an explanation, while running stages continue.
+**Source**: D36 "between the fixed states … the user configures work stages … every transition into a work stage names a skill that is executed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A pipeline with the stages *Spec check*, *Build* and *Verify* shows these columns between *Ready* and *Review*; deleting the skill used by *Verify* marks the pipeline invalid in Settings → Pipeline, the board keeps the previous pipeline and starting a story explains the problem.
+
+### FR-138: Default and Classic pipelines
+**Description**: SpecForge needs no pipeline configuration. New projects are created with the **default pipeline** *Design → Build → Test* (gates as in D40, shipped stage skills of FR-152): *Design* (write scope *none*; produces a plan and raises questions), *Build* (write scope *code*; implementation skill, test-first), *Test* (write scope *code*; verifies the acceptance criteria, coverage and check commands). Projects that existed before R4 keep the **Classic pipeline** — one stage *In Progress* with the implementation skill, i.e. the behaviour of FR-021/FR-022 — until the user switches. Settings → Pipeline offers both as templates; applying a template writes `.specforge/pipeline.yaml` after a preview of the change.
+**Source**: D40 "SpecForge works without any pipeline configuration … Existing projects keep the Classic pipeline".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A newly created project shows the columns *Backlog, Ready, Design, Build, Test, Review, Done* without any configuration, and moving an approved story to *Design* starts a run with the *design-story* skill; a project opened from R3 shows *In Progress* as before; applying *Design / Build / Test* in its settings changes the board after the preview is confirmed.
+
+### FR-139: Pipeline editor in the settings
+**Description**: Settings → Project → Pipeline shows the pipeline as a horizontal flow (fixed states muted, work stages as cards, transitions as arrows labelled with gate and skill). The user can add, rename, describe, reorder (drag and drop and keyboard) and remove stages, and per transition choose the skill (effective stage skills with source, a link to open it in Settings → Skills, *Create skill* from the stage template), the gate, the write scope and an optional maximum-duration override. Changes are validated live (FR-137) and saved after a diff preview of `.specforge/pipeline.yaml`; *Reset to template* restores the default or Classic pipeline. Removing a stage that holds stories is refused with those stories listed (FR-145).
+**Source**: D36 "the user configures work stages … and the transitions between them in Settings → Pipeline".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Using only the keyboard, the user adds a stage *Security review* between *Build* and *Test*, assigns a project skill and the gate *human*, sees the file diff and saves; the board shows the new column; removing *Build* while a story is in it is refused with that story listed.
+
+### FR-140: A skill per transition
+**Description**: Every transition into a work stage executes the skill configured for it as one agent run for the story (FR-141). Stage skills are skills of the artifact type `stage` (FR-123, FR-124) — base stage skills (FR-152) or project skills in `.specforge/skills/<name>/SKILL.md` — and may declare rules (FR-149), a definition of done (FR-129) and check commands (FR-130, FR-131), which apply to that stage's runs. The run prompt contains the resolved stage skill, the story context (FR-037) and the handover (FR-141); FR-050 project instructions apply in addition. The run record stores the stage, the transition and the skill version used (FR-128).
+**Source**: D36 "Every transition into a work stage names a skill that is executed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With *Build → Test* configured to the project skill *test-e2e*, the run panel of the story's Test run lists *test-e2e (project)* with its hash, its DoD items and its check commands — and no other stage skill.
+
+### FR-141: Stage runs on a shared story branch
+**Description**: All stage runs of a story use the same execution space: one worktree and branch (git) or the workspace with snapshots (non-git), created by the first stage run with stacked bases as in FR-067. Each stage run is a separate run with a fresh agent session; its prompt contains a **handover** from the completed earlier stages of the current pass — summaries, decisions (FR-150), answered questions (FR-146), assumptions with their confirmation state (FR-148), the design plan if any, and diff statistics. Stages with write scope *none* may only read (built-in deny for every write); stages with *code* follow the implementation write rules (no writes to the specification root or `.specforge/**`). After a completed stage with changes SpecForge commits them on the story branch with the stage name in the message. Stage runs are implementation-type runs for slots, queue and priorities (FR-027, FR-065); an automatic next stage that starts immediately keeps the slot.
+**Source**: D37 "All stages of a story work on the same worktree and branch … Each stage is its own run with a fresh agent session … handover".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: For a story passing *Design → Build → Test*, the story branch holds one commit per stage that changed files, the Build run's context shows the Design plan and the answered questions in its handover, and a Design run's attempt to write a file is denied without a permission prompt.
+
+### FR-142: Transition gates
+**Description**: Each transition into a work stage has a gate: **human** — the user moves the card (drag and drop, card action or keyboard) and the move authorises the run — or **automatic after success** — the next stage is queued as soon as the previous stage run completed with a valid result, every confirmed check command passed, no DoD item is *not met* and no blocking question is open. The transition out of *Ready* is always human (D11), the transition from the last stage to *Review* is automatic, and the transition to *Done* is always the human approval (FR-025). When an automatic transition does not start, the story stays in its stage with the reason and the actions *Retry*, *Resume*, *Continue anyway* (human override, recorded) and *Back to Ready*. Agents can never trigger a transition (FR-023).
+**Source**: D36 "each transition has a gate — human … or automatic after success"; D11; FR-025.
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With *Design → Build* automatic and *Build → Test* human, a successful Design run queues Build without user action; after Build the story waits in *Build* with *Move to Test*; a Build run with a failed `pnpm test` check stays in *Build* with the reason and *Continue anyway*.
+
+### FR-143: Board with configured stages
+**Description**: The Kanban board (FR-019) shows one column per state of the project pipeline in order, with epic swimlanes, dependency badges and the queue as before. Cards in a work stage show the execution sub-state (FR-021, extended by **awaiting answer**), the stage progress of the story (e.g. *Stage 2 of 3*) and the number of open questions and unconfirmed assumptions. While dragging, allowed drop targets are highlighted and disallowed ones explain why on hover/focus (e.g. *Build starts automatically after Design*). Columns narrower than their minimum width collapse to a strip with the column name and count. With more than five work stages the board can show them grouped as one *In Progress* column with stage chips (toggle, remembered per project).
+**Source**: D36; §6 "clear feedback"; D25.
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With the default pipeline, a story waiting for an answer in *Design* shows *Awaiting answer · 2 questions* on its card; dragging a Ready story highlights only *Design* and a drop on *Build* shows the explanation; with eight stages the grouped view shows one *In Progress* column with stage chips.
+
+### FR-144: Corrections and retries per stage
+**Description**: *Request corrections* in *Review* (FR-045) lets the user choose the stage to return to (default: the last stage that changed code); the correction run of that stage resumes its agent session where possible and receives the feedback, overridden assumptions (FR-148) and failed DoD items; the later stages then run again according to their gates. A failed or interrupted stage run can be retried (fresh session) or resumed in its stage; *Back to Ready* ends the pass and keeps the branch as in FR-046 *Reject*.
+**Source**: D37 "Corrections from Review return to a stage chosen by the user … later stages run again".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Requesting corrections for a story in *Review* with *Build* selected resumes the Build session with the feedback; after it completes, the *Test* stage runs again before the story returns to *Review*.
+
+### FR-145: Pipeline changes with stories in flight
+**Description**: A story keeps the stage list that was in force when it left *Ready* (stored with the story's pass) until it reaches *Review* or returns to *Ready*; a correction from *Review* (FR-144) continues that pass with the same stage list. Saving a pipeline that removes or reorders stages holding stories is refused with those stories listed; renaming a stage or changing a transition's skill, gate or write scope is allowed and takes effect from that transition's next run. Switching the template (FR-138) is allowed only while no story is between *Ready* and *Review*.
+**Source**: D36; D40 "No migration of stories in flight".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: While a story is in *Build*, changing the skill of *Build → Test* takes effect for that story's Test run, whereas removing *Test* is refused naming the story; switching from Classic to the default pipeline is refused while a story is *In Progress*.
+
+### FR-146: Questions from the agent during a run
+**Description**: Every agent run except the chat (FR-089, which asks within the conversation) can raise questions — through Claude Code's question tool (relayed by the adapter instead of a permission prompt) or a SpecForge question block for adapters without such a tool. A question has a text, why it is asked (optionally citing a skill rule, FR-149), two to four options with trade-offs and one recommended option, whether an own answer is allowed, and whether it is **blocking** (default from the skill; non-blocking ones follow FR-148). A blocking question puts the story into the sub-state *awaiting answer* (other runs: run status *awaiting answer*), keeps the slot and pauses the idle and duration timeouts (as FR-042); the answer — an option or own text — is returned into the same agent session. Questions have no timeout. Unanswered questions survive a restart: the run is *interrupted* (FR-026 recovery) and *Resume* asks them again with their stored context. Questions and answers are stored with the run (FR-040) and redacted like logs.
+**Source**: D38 "Agents may raise questions in every agent run … A blocking question pauses the run … The answer goes back into the same agent session".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A Design run asking a blocking question with three options shows the story *awaiting answer*; choosing the second option continues the run and its log shows the answer received; when SpecForge is closed and reopened before answering, the run is interrupted and *Resume* shows the same question again.
+
+### FR-147: Efficient question cards
+**Description**: Open questions appear in the pending-decisions queue (FR-033) grouped by story and run, on the board card, in the run panel and — when the window is not focused — as an OS notification; the dashboard focus zone counts them (FR-135). Questions of one run raised within a short window (3 s) or before the user opens them are **batched into one card** that shows them one at a time with progress (*question 1 of 3*): context, why (with the cited rule and a link to it), options with the recommended one pre-selected and its trade-offs, own answer, and the actions *Answer*, *Answer all recommended* and *Later*. Cards are fully keyboard-operable (number keys select an option, Enter answers, Ctrl/Cmd+Enter answers all remaining with the recommended options). Answering the last question of a blocking batch continues the run immediately. The run panel keeps the answered history.
+**Source**: D38 "shown as a question card … several questions of one run are batched into one card with Answer all recommended".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A run raising three questions within one second produces one OS notification and one card *question 1 of 3*; pressing Ctrl+Enter answers all three with the recommended options and the run continues; the pending counter drops by one.
+
+### FR-148: Non-blocking questions as assumptions
+**Description**: For a non-blocking question the agent continues with its recommended option and records an **assumption** (question, chosen option, rationale, cited rule). Assumptions are shown live in the run panel and, when the stage completes, in the review (FR-151) as a list with **Confirm all**, confirm individually or **Override** with another option or own text. An override marks the result *needs correction* and pre-fills the feedback of a correction run (FR-144); confirmed assumptions are passed on in the handover (FR-141). Unconfirmed assumptions do not block automatic gates but are counted on the card and in the review; approving a story confirms its remaining assumptions.
+**Source**: D38 "A non-blocking question does not stop the run … recorded as an assumption … confirmed or overridden at once in the review".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A Build run recording two assumptions completes and the next automatic stage starts; in *Review* the list shows both with *Confirm all*; overriding one and requesting corrections pre-fills the feedback with the overridden assumption.
+
+### FR-149: Skill rules
+**Description**: A skill may declare numbered **rules** in its front matter (`rules: [{id, text}]`, ids unique within the skill, e.g. `IMP-1`). Rules are rendered into the prompt with their ids, and the agent is instructed to cite them for its decisions (FR-150) and questions (FR-146). Settings → Skills shows and edits the rules in the front-matter form (FR-126); the effective skill of an *extend* project skill contains the base rules plus the project rules, and a project rule with the id of a base rule replaces it. Invalid rule declarations are reported as skill issues.
+**Source**: D39 "skills declare numbered rules (front-matter rules, like the DoD items)".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A project skill extending *implementation* with the rule `IMP-9 No new runtime dependencies without an ADR` shows the base rules and IMP-9 in the effective view; the context of the next Build run lists IMP-9 with its id.
+
+### FR-150: Decision log per run
+**Description**: The structured result (FR-036) of every skill-driven run carries a list of **decisions** — what was decided, the cited rule ids, the rationale and whether it is a **deviation** from a cited rule (with reason). SpecForge validates the rule ids against the run's skill version and flags unknown ids. The review and run panel show the decision log **grouped by rule** (rule text from the skill version used), then *no rule cited*; deviations, unknown rules and decisions without a rule are highlighted. A result without decisions shows *no decisions reported*.
+**Source**: D39 "Every stage run reports its decisions … each citing the rule(s) it followed … declaring any deviation … decision log grouped by rule".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A Build run reporting three decisions — two citing `IMP-1`, one a deviation from `IMP-4` — shows *IMP-1 · 2 decisions* and *IMP-4 · deviation* (highlighted) in the review; a decision citing `IMP-77` is shown as *unknown rule*.
+
+### FR-151: Stage timeline in the review
+**Description**: The review screen (FR-047) and the story drawer show the story's **stage timeline** of the current pass: one entry per stage with skill and version, outcome, duration and commit, and expandable sections for the plan (Design-type stages), the decision log (FR-150), questions and answers (FR-146), assumptions (FR-148), the DoD checklist and check results (FR-132) and the diff of that stage. The overall diff (base … story branch) stays the default view. An entry whose skill changed since the run shows *skill changed since this run* (FR-128).
+**Source**: D37; D39 "The review shows a decision log"; §5.6.
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: For a story that passed three stages, the review shows three timeline entries; expanding *Design* shows its plan, two answered questions and its decisions; selecting *Build* shows only the Build commit's diff.
+
+### FR-152: Shipped base skills from SpecForge's spec-driven workflow
+**Description**: The base skills for requirements, design, stories and implementation adopt the method of the skills SpecForge is developed with (`.claude/skills/` of the SpecForge repository) in a SpecForge edition (D41): layout placeholders instead of fixed `spec/` paths, one story per implementation run, no writes to the specification root or `.specforge/**`, no story status changes, questions through FR-146 instead of interactive prompts, rules (FR-149), and definition of done and check-command templates in the front matter. The implementation skill (strict TDD — failing tests per acceptance criterion first, then the implementation, then refactoring; coverage target ≥ 75 % for changed code) is the *Build* stage skill. New base stage skills: *design-story* (plan of components, files, tests and risks for one story; questions for unclear acceptance criteria; write scope *none*) and *test* (every acceptance criterion verified by a test, regression run, coverage, check commands; may change tests and fix defects). The base skill version is raised; projects with *extend* skills receive the new base content (FR-124).
+**Source**: D41 "The base skills shipped with SpecForge adopt the method of the skills SpecForge itself is built with … in a SpecForge edition".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A new project's Settings → Skills lists *design-story*, *implementation* and *test* as base stage skills; the base *implementation* skill contains the red–green–refactor rules with rule ids and the coverage DoD item; no base skill contains a literal `spec/` path or an instruction to change a story status.
+
+---
+
+## 16. Deferred capabilities (traceability only)
 
 ### FR-059: Additional agent adapters (OpenCode, Cline, others)
 **Description**: Adapters for further agent runtimes, selectable through configuration without changes to the application core.

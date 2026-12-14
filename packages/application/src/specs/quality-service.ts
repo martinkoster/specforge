@@ -7,7 +7,8 @@ import type { AgentAdapter } from '../ports/agent-adapter.js';
 import { runAgent, type AgentRunDeps, type AgentRunStore } from './agent-run.js';
 import type { RefineRequest, StartResult } from './spec-run-service.js';
 import { BASE_SKILL_SOURCE, type SkillSource } from '../skills/skill-service.js';
-import { renderSkill } from '../skills/skills.js';
+import { DECISIONS_INSTRUCTION, DECISIONS_RESULT_FIELD } from '../execution/result-parser.js';
+import { skillPrompt } from '../skills/skills.js';
 import { specLayout } from '@specforge/domain';
 
 export type FindingSeverity = 'critical' | 'major' | 'minor' | 'info';
@@ -107,18 +108,21 @@ export class QualityService {
     const prompt = [
       `Review ${artifactPath} for quality. Do not change any file.`,
       '',
-      renderSkill(skill.text, specLayout(space.specRoot)),
+      skillPrompt(skill, specLayout(space.specRoot)),
       ...(instructions ? ['', '## Project instructions & conventions', instructions] : []),
       '',
       'Report every finding in a final fenced block:',
       '```specforge-result',
-      '{"findings":[{"severity":"critical|major|minor|info","element":"FR-003 (optional heading ID)","category":"…","explanation":"…","suggestedFix":"…"}]}',
+      '{"findings":[{"severity":"critical|major|minor|info","element":"FR-003 (optional heading ID)","category":"…","explanation":"…","suggestedFix":"…"}],',
+      ` ${DECISIONS_RESULT_FIELD}}`,
       '```',
+      DECISIONS_INSTRUCTION,
     ].join('\n');
     const run = runAgent(adapter, deps, {
       runId,
       projectId,
       kind: 'quality_check',
+      questions: true,
       cwd: space.root,
       nonGit: space.nonGit,
       prompt,

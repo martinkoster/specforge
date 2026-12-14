@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessageChannel, type MessagePort } from 'node:worker_threads';
-import { MockAdapter, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
+import { MockAdapter, decisionReport, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
 import { connectClient, serveContract, type PortLike } from '@specforge/ipc-contract';
 import { checkFingerprint, type RunRequest } from '@specforge/application';
 import { ExecutionStore, openDatabase } from '@specforge/sqlite';
@@ -63,11 +63,11 @@ async function boot(script: (prompt: string, request: RunRequest) => MockStep[])
     path: join(mkdtempSync(join(tmpdir(), 'sf-skill-ws-')), 'skills'),
     initGit: false,
   });
-  const skill = (name: string, artifact: string, body: string) => {
+  const skill = (name: string, artifact: string, body: string, frontMatter = '') => {
     mkdirSync(join(project.path, '.specforge', 'skills', name), { recursive: true });
     writeFileSync(
       join(project.path, '.specforge', 'skills', name, 'SKILL.md'),
-      `---\nname: ${name}\ndescription: Project rules\nartifact: ${artifact}\n---\n${body}\n`,
+      `---\nname: ${name}\ndescription: Project rules\nartifact: ${artifact}\n${frontMatter ? `${frontMatter}\n` : ''}---\n${body}\n`,
     );
   };
   const db = () => {
@@ -88,7 +88,7 @@ describe('US-117 over IPC', () => {
           ]
         : [],
     );
-    skill('impl', 'implementation', ALLOW_ALL);
+    skill('impl', 'implementation', ALLOW_ALL, 'rules: [{id: IMP-9, text: No new runtime dependencies}]');
     mkdirSync(join(project.path, '.claude'), { recursive: true });
     writeFileSync(
       join(project.path, '.claude', 'settings.json'),
@@ -123,10 +123,14 @@ describe('US-117 over IPC', () => {
     // US-121 AC-1/AC-2: the run panel lists the used skill and marks it once the effective skill changed.
     const used = await client.query('runs.skills', { runId: run.id });
     expect(used).toEqual([expect.objectContaining({ artifact: 'implementation', source: 'project', mode: 'extend', changed: false })]);
-    skill('impl', 'implementation', `${ALLOW_ALL} Prefer small commits.`);
+    skill('impl', 'implementation', `${ALLOW_ALL} Prefer small commits.`, 'rules: [{id: IMP-9, text: Changed later}]');
     expect(await client.query('runs.skills', { runId: run.id })).toEqual([
       expect.objectContaining({ artifact: 'implementation', changed: true }),
     ]);
+    // US-149 AC-3/AC-4 (NFR-040): the prompt cites the rule by id; the run keeps the rule texts of the version it used.
+    expect(context).toContain('- IMP-9: No new runtime dependencies');
+    const rules = (await client.query('runs.skills', { runId: run.id }))[0]!.rules;
+    expect(rules.find((r) => r.id === 'IMP-9')).toEqual({ id: 'IMP-9', text: 'No new runtime dependencies' });
   });
 
   it('AC-2/AC-3: a story generation run follows the project stories skill and records it', async () => {
@@ -177,11 +181,80 @@ describe('US-117 over IPC', () => {
     expect(context).toContain('- docs: README updated');
     const result = await client.query('runs.result', { runId: run.id });
     expect(result?.dodItems).toEqual([
-      { itemId: 'acceptance', text: expect.any(String), status: 'met', note: 'Done by the scripted agent.' },
-      { itemId: 'tests', text: expect.any(String), status: 'met', note: 'Done by the scripted agent.' },
+      ...['acceptance', 'tests', 'coverage', 'regressions', 'placeholders'].map((itemId) => ({
+        itemId,
+        text: expect.any(String),
+        status: 'met',
+        note: 'Done by the scripted agent.',
+      })),
       // US-125: the item text as the skill stated it at run start.
       { itemId: 'docs', text: 'README updated', status: 'not_reported', note: null },
     ]);
+  });
+});
+
+describe('US-151 over IPC: decision log', () => {
+  const STORY =
+    '---\nkind: story\nid: US-001\ntitle: Story US-001\napproval: approved\nstatus: ready\n---\n## Acceptance Criteria\n- [ ] AC-1: Works.\n';
+
+  it('AC-1/AC-2/AC-5: an implementation run stores its decisions; runs.decisions returns them with the rule snapshot', async () => {
+    const { client, project, skill } = await boot((prompt, request) =>
+      /user story US-001/.test(prompt)
+        ? [
+            {
+              type: 'result',
+              text: structuredResult({
+                outcome: 'success',
+                summary: 'Done.',
+                decisions: decisionReport(request, { deviate: true, unknownRule: true }),
+              }),
+            },
+          ]
+        : [],
+    );
+    skill('impl', 'implementation', 'Keep it small.', 'rules: [{id: IMP-9, text: No new runtime dependencies}]');
+    writeFileSync(join(project.path, 'spec', '04_user_stories', 'US-001.md'), STORY);
+    await client.command('projects.openById', { projectId: project.id });
+    await client.command('board.move', { projectId: project.id, storyId: 'US-001', to: 'in_progress', beforeStoryId: null });
+    const run = await waitFor(async () =>
+      (await client.query('runs.list', { projectId: project.id })).find(
+        (r) => r.storyId === 'US-001' && ['completed', 'completed_no_result', 'failed'].includes(r.status),
+      ),
+    );
+    expect(run.status).toBe('completed');
+    const log = await client.query('runs.decisions', { runId: run.id });
+    expect(log.decisions).toEqual([
+      expect.objectContaining({
+        seq: 1,
+        ruleIds: [expect.any(String)],
+        unknownRuleIds: [],
+        deviation: true,
+        deviationReason: expect.any(String),
+      }),
+      expect.objectContaining({ seq: 2, ruleIds: ['ZZ-404'], unknownRuleIds: ['ZZ-404'], deviation: false }),
+    ]);
+    expect(log.rules).toContainEqual({ artifact: 'implementation', id: 'IMP-9', text: 'No new runtime dependencies' });
+    const events = await client.query('runs.events', { runId: run.id });
+    expect(JSON.stringify(events)).toContain('Decision 2 cites unknown rule ZZ-404.');
+    // NFR-040: later skill edits do not change the rule texts of the log.
+    skill('impl', 'implementation', 'Keep it small.', 'rules: [{id: IMP-9, text: Changed later}]');
+    expect((await client.query('runs.decisions', { runId: run.id })).rules).toContainEqual(
+      expect.objectContaining({ id: 'IMP-9', text: 'No new runtime dependencies' }),
+    );
+  });
+
+  it('AC-3/AC-4: a specification run is asked for decisions; one without decisions stores none', async () => {
+    const prompts: string[] = [];
+    const { client, project } = await boot((prompt) => {
+      prompts.push(prompt);
+      return [{ type: 'result', text: 'Generated.' }];
+    });
+    await client.command('projects.openById', { projectId: project.id });
+    const started = await client.command('specs.generate', { projectId: project.id, target: 'stories', instruction: 'Generate stories.' });
+    const runId = (started as { runId: string }).runId;
+    await waitFor(async () => ((await client.query('specs.review', { runId }))?.state === 'open' ? true : undefined));
+    expect(prompts.join('\n')).toContain('"decisions"');
+    expect((await client.query('runs.decisions', { runId })).decisions).toEqual([]);
   });
 });
 

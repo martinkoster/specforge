@@ -274,3 +274,24 @@ describe('US-097 AC-1/AC-4: chat writes are relayed; overlaps with stories are s
     expect(pending.at(-1)).not.toHaveProperty('overlaps');
   });
 });
+
+describe('US-166 AC-4: a read-only stage denies writes by built-in rule, without a prompt', () => {
+  it('Write in a write-scope-none stage is denied even with an allow rule; Read follows the rules', async () => {
+    const allowWrite: EffectiveRule = {
+      rule: { id: 'r-w', scope: 'global', effect: 'allow', toolName: 'Write', appliesTo: 'all', createdFrom: 'setup' },
+      origin: 'global',
+      disabled: false,
+    };
+    const { broker, records, events } = setup([allowRead, allowWrite]);
+    const denied = await broker.ask(run({ stageWriteScope: 'none' }), ask('Write', { file_path: '/wt/US-001/src/a.ts', content: 'x' }));
+    expect(denied).toEqual({ behavior: 'deny', message: expect.stringMatching(/read-only stage/) });
+    expect(records.get('req-1')).toMatchObject({ decision: 'deny', decidedBy: 'built_in' });
+    expect(events.some((e) => e.startsWith('requested'))).toBe(false);
+    expect(await broker.ask(run({ stageWriteScope: 'none' }), ask('Read', { file_path: '/wt/US-001/src/a.ts' }))).toEqual({
+      behavior: 'allow',
+    });
+    expect(await broker.ask(run({ stageWriteScope: 'code' }), ask('Write', { file_path: '/wt/US-001/src/a.ts', content: 'x' }))).toEqual({
+      behavior: 'allow',
+    });
+  });
+});

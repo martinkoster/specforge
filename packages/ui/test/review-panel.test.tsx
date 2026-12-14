@@ -276,6 +276,60 @@ describe('US-059: request corrections', () => {
   });
 });
 
+describe('US-170 AC-1: Request corrections returns to a stage', () => {
+  const stages = [
+    { id: 'design', name: 'Design', writeScope: 'none' as const, resumable: true, reason: null },
+    { id: 'build', name: 'Build', writeScope: 'code' as const, resumable: true, reason: null },
+    { id: 'test', name: 'Test', writeScope: 'code' as const, resumable: false, reason: 'The previous run has no agent session.' },
+  ];
+  async function renderStages() {
+    const returned = vi.fn(async () => ({ ok: true as const }));
+    const requested = vi.fn(async () => ({ ok: true as const }));
+    const decided = vi.fn();
+    const session = await fakeCore({
+      'review.get': async () => ({ runId: 'r1', overlaps: [], gitMode: true }),
+      'runs.result': async () => result,
+      'review.correctionOptions': async () => ({ resumable: true, reason: null, stages, defaultStageId: 'build' }),
+      'review.requestCorrections': requested,
+      'stories.returnToStage': returned,
+    });
+    render(<ReviewPanel session={session} projectId="p1" storyId="US-001" onDecided={decided} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Request corrections…' }));
+    return { returned, requested, decided };
+  }
+
+  it('offers the stages of the pass, pre-selects the last stage that changed code and says which stages run again', async () => {
+    const { returned, requested, decided } = await renderStages();
+    const picker = await screen.findByRole('combobox', { name: 'Return to stage' });
+    expect(picker).toHaveValue('build');
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Design (read-only)', 'Build', 'Test']);
+    expect(screen.getByRole('note', { name: 'Stages after the correction' })).toHaveTextContent('Test will run again afterwards.');
+    await userEvent.selectOptions(picker, 'design');
+    expect(screen.getByRole('note', { name: 'Stages after the correction' })).toHaveTextContent(
+      'Build and Test will run again afterwards.',
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Feedback for the agent' }), 'Split the module.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to the agent' }));
+    expect(returned).toHaveBeenCalledWith({ projectId: 'p1', storyId: 'US-001', stageId: 'design', feedback: 'Split the module.' });
+    expect(requested).not.toHaveBeenCalled();
+    expect(decided).toHaveBeenCalled();
+  });
+
+  it('a stage whose session cannot be resumed gets a fresh run of the stage; the last stage has nothing after it', async () => {
+    const { returned } = await renderStages();
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Return to stage' }), 'test');
+    expect(screen.queryByRole('note', { name: 'Stages after the correction' })).toBeNull();
+    expect(screen.getByText(/The agent session of Test cannot be resumed \(The previous run has no agent session\.\)/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Feedback for the agent' }), 'Add a test.');
+    await userEvent.click(screen.getByRole('button', { name: 'Start a fresh run of Test' }));
+    expect(returned).toHaveBeenCalledWith(expect.objectContaining({ stageId: 'test', fresh: true }));
+  });
+});
+
 describe('US-091 AC-4: pending in-flight feedback pre-fills Request corrections', () => {
   it('fills the feedback from an Apply in corrections decision; the user still sends it', async () => {
     const requested = vi.fn(async () => ({ ok: true as const }));
@@ -290,5 +344,49 @@ describe('US-091 AC-4: pending in-flight feedback pre-fills Request corrections'
     expect(requested).not.toHaveBeenCalled();
     await userEvent.click(within(panel).getByRole('button', { name: 'Send to the agent' }));
     expect(requested).toHaveBeenCalledWith(expect.objectContaining({ feedback: 'FI-001 changed the specifications: changed FR-020.' }));
+  });
+});
+
+describe('US-162: assumptions in the review', () => {
+  const assumption = {
+    id: 'q1',
+    text: 'Which date format?',
+    chosen: 'ISO 8601',
+    rationale: 'Matches the API.',
+    ruleIds: [],
+    options: [],
+    status: 'assumed' as const,
+    override: null,
+    decidedAt: null,
+  };
+
+  it('AC-3: overridden assumptions pre-fill Request corrections', async () => {
+    const panel = await renderPanel({
+      'assumptions.list': async () => ({
+        assumptions: [{ ...assumption, status: 'overridden' as const, override: 'RFC 2822' }],
+        needsCorrection: true,
+        feedback: 'These assumptions were overridden:\n- Which date format?: assumed "ISO 8601"; use "RFC 2822" instead.',
+      }),
+      'review.correctionOptions': async () => ({ resumable: true, reason: null }),
+    });
+    expect(await within(panel).findByText('Needs correction')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Request corrections…' }));
+    const box = await within(panel).findByRole('textbox', { name: 'Feedback for the agent' });
+    await vi.waitFor(() => expect((box as HTMLTextAreaElement).value).toContain('use "RFC 2822" instead.'));
+  });
+
+  it('AC-1: approving with open assumptions asks first and says they are confirmed', async () => {
+    const approve = vi.fn(async () => ({ ok: true as const, merge: { baseBranch: 'main', order: [] } }));
+    const panel = await renderPanel({
+      'assumptions.list': async () => ({ assumptions: [assumption], needsCorrection: false, feedback: '' }),
+      'review.approve': approve,
+    });
+    await within(panel).findByRole('region', { name: 'Assumptions' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve and confirm the assumptions?' });
+    expect(dialog).toHaveTextContent('Approving confirms the remaining assumption of this run.');
+    expect(approve).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(approve).toHaveBeenCalled();
   });
 });

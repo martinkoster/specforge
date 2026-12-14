@@ -1,8 +1,8 @@
 # SpecForge — UI Design Concept
 
-**Last updated:** 2026-11-18  
+**Last updated:** 2026-12-08  
 **Status:** Approved direction (intent D25); implemented by US-069 – US-077  
-**Related:** NFR-020 (accessibility), NFR-033 (visual design system), FR-117 (theme), ADR-023 (styling technique), `user_flows.md` UF-00 – UF-19
+**Related:** NFR-020 (accessibility), NFR-033 (visual design system), FR-117 (theme), ADR-023 (styling technique), `user_flows.md` UF-00 – UF-28; §8 Release 4 patterns (D36–D39)
 
 ## 1. Goals and direction
 
@@ -173,3 +173,54 @@ packages/ui/src/styles/
 - Status = icon + text; colour only reinforces.
 - Hit targets ≥ 24 × 24 px; keyboard paths unchanged or improved (US-065 keyboard workflow stays green).
 - Respects OS scaling (rem-based), reduced motion, high-contrast mode (`forced-colors: active` keeps borders and focus visible).
+
+## 8. Release 4 patterns — pipeline, questions, decisions
+
+Principles for all R4 surfaces: **progressive disclosure** (counts and chips first, details on expand), **one place per concern** (the same `QuestionCard`, `StageTimeline` and `DecisionLog` components everywhere they appear), **keyboard first** (every action has a shortcut or is reachable in tab order; shortcuts shown with `Kbd`), and **status = icon + text** (§2.1 mapping; no new colour tokens — waiting states use `--warning`, running `--info`, done `--success`, deviations `--warning`, refusals `--danger`). Light and dark are covered by the existing tokens; the axe contrast check runs on the new areas in both themes.
+
+### 8.1 Pipeline editor (Settings → Project → Pipeline, UF-26)
+
+- **Flow canvas**: one horizontal row on `--bg-subtle`, scrolls horizontally when wider than the content area; fixed states (*Backlog*, *Ready*, *Review*, *Done*) are compact pills in `--text-muted` with a `Lock` icon tooltip "Fixed state"; work stages are **stage cards** (`Card`, 200 px min width): stage number (mono, muted), name (medium), skill chip (neutral tag: name · *base* / *project*), write-scope icon (`Eye` read-only / `Pencil` code, with text in the tooltip), validation marker (`TriangleAlert` + `--danger` border when invalid).
+- **Transition arrows** between items carry a gate chip: *You start it* (into the first stage, not editable), *You move it* (`Hand`), *Automatic* (`Zap`), *You approve* (into Done). Hover/focus on an arrow reveals a ghost **+** button "Add stage here".
+- **Selection** opens a right-hand **side panel** (`Drawer` variant docked, 360 px): form per §4.2 (one column) — Name, Description, Skill (combobox with source badge and description; *Open skill* link; *Create skill…* secondary), Gate (segmented control, disabled with hint for the first stage), Write scope (segmented control; hint "The skill suggests *Read only*"), Max duration. Below a read-only **skill summary** (rules n · DoD n · checks n with confirmation status badge).
+- **Reorder**: drag a card (`--shadow-md`, scale 1.02, drop slot as `--accent-subtle` gap) or Alt+←/→ with focus; live region announces "Build moved to position 2".
+- **Save** opens a `Dialog` with the CodeMirror merge diff of `.specforge/pipeline.yaml`, an info `Callout` about stories in flight, and a danger `Callout` listing refused changes with links. Header badges: template (*Design / Build / Test*, *Classic*, *Custom*) and validation (*Valid* success / *n problems* danger).
+- Templates menu (`Dropdown menu`) shows each template with a mini-flow (pills and arrows, non-interactive).
+
+### 8.2 Board with pipeline columns (FR-143)
+
+- Columns are generated from the pipeline in order; work-stage column headers show name, count pill and a small gate icon on the left edge (`Hand` / `Zap`) with tooltip "Stories move here automatically after Design" / "You move stories here".
+- **Card additions**: stage progress as a segmented mini-bar (*Stage 2 of 3*, text in the tooltip and for screen readers); sub-state badge *Awaiting answer* (`MessageCircleQuestion`, warning) with question count; *n assumptions* neutral pill when unconfirmed assumptions exist; waiting at a human gate shows a ghost button *Move to Test*; a failed automatic gate shows a warning badge with the reason and the card menu actions (*Retry*, *Continue anyway*, *Back to Ready*).
+- **Drag feedback**: allowed targets get `--accent-subtle` background and an accent dashed border; disallowed columns dim and show the reason on hover/focus as a tooltip-styled label at the column top ("Build starts automatically after Design"); a refused drop snaps back with a toast carrying the same reason. Keyboard moves (US-065 path) list only allowed targets.
+- **Narrow windows**: a column below its minimum width (180 px) collapses to a 40 px vertical strip (rotated name + count, click expands); the emptiest columns collapse first.
+- **Grouped view** (> 5 work stages, toolbar segmented *Stages / Grouped*, remembered per project): one *In Progress* column; each card shows a stage chip; a filter row of stage chips with counts on top of the column (a pressed chip shows only that stage); a drop from another column opens a small menu with the allowed stages (the others disabled with the reason).
+
+### 8.3 QuestionCard (FR-147, UF-27)
+
+- Shared React component used in the pending drawer, board card popover, run panel (*Questions* tab), dashboard (opened from the focus chip) and as the target of the OS notification. Width 480–640 px; `--surface`, `--radius-lg`, `--shadow-md` when floating.
+- **Header**: story/run title, stage chip, *Question 1 of 3* with progress dots, *Blocking* warning badge ("The run waits for you") — non-blocking questions never open a card.
+- **Body**: question text (`--text-lg`, medium), *Why* line (`--text-muted`) with a **rule chip** (mono id + truncated text; click opens the rule in Settings → Skills in a new tab of the settings area), options as **radio cards** (label medium, trade-offs muted; recommended option pre-selected with a *Recommended* accent badge), *Own answer* textarea (auto-grows) when allowed.
+- **Footer**: **Answer** (primary, `Enter`), *Answer all recommended* (secondary, `Ctrl/Cmd+Enter`, shows the remaining count), *Later* (ghost, `L`); number keys `1`–`4` select options. Focus starts on the recommended option; after answering, focus moves to the next question; the final state "Answers sent — the run continues" (success, 2 s) closes the card and returns focus to the trigger.
+- Batched questions keep earlier answers editable until *Answer* on the last question is pressed (back arrow / `Shift+Tab` to the dots).
+
+### 8.4 StageTimeline (FR-151, UF-28)
+
+- Horizontal stepper variant of the phase stepper: one step per stage of the pass — status icon (done / failed / running spinner / waiting), name, duration, and a counter row (decisions · deviations · questions · assumptions · DoD x/y) as small pills; warnings counted in `--warning`.
+- First item *Overall diff* (selected by default). Selecting a step loads that stage into the tab set below (**Decisions**, **Questions**, **Assumptions**, **Definition of done**, **Plan**, **Diff**); empty tabs are hidden, not disabled.
+- Compact variant in the story drawer: vertical list, current stage pulsing (respects reduced motion: static accent dot), human-gate action button inline.
+- A step whose skill changed since the run shows an info badge *skill changed*.
+
+### 8.5 DecisionLog (FR-150)
+
+- Grouped list: groups ordered **attention first** — *Deviation* (warning, `TriangleAlert`), *Unknown rule* (danger, `CircleX`), *No rule cited* (warning, `CircleHelp`) — then rules in skill order. Group header: rule id (mono), rule text (from the skill version used), count pill; collapsed by default when ≥ 6 decisions, attention groups always expanded.
+- Row: decision text, rationale (muted), cited rule chips; deviation rows add "Deviation: <reason>" in a warning-subtle inset.
+- Empty: `EmptyState` "No decisions reported" (neutral, with a hint that the skill asks for them).
+
+### 8.6 AssumptionList (FR-148)
+
+- Callout (warning) above the stage timeline when unconfirmed assumptions exist: "2 assumptions made by the AI — please confirm", **Confirm all** (primary inside the callout).
+- Rows: question (medium), *Assumed: <option>* with rationale and rule chip, status badge (*Assumed* warning, *Confirmed* success, *Overridden* danger) and row actions *Confirm* / *Override…*; *Override…* expands the row inline into the radio cards of §8.3 plus own answer, then *Save override*. An override puts *Needs correction* on the stage step and pre-fills *Request corrections*.
+
+### 8.7 Request corrections with stage choice (FR-144)
+
+- Dialog: feedback textarea (pre-filled with failed DoD items and overridden assumptions as a bullet list), **Return to stage** select (stage name + write-scope icon; default the last stage that changed code), a muted note listing the stages that will run again ("Test will run again afterwards"), actions *Cancel* · **Request corrections**.

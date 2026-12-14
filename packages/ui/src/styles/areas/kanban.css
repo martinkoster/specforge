@@ -5,11 +5,21 @@
     position: relative;
   }
 
+  /* One row of columns (US-168: one per pipeline state); narrow columns collapse to 40 px strips, see KanbanBoard. */
   .kanban-columns {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(14rem, 1fr));
+    display: flex;
     gap: var(--space-3);
-    align-items: start;
+    align-items: flex-start;
+    overflow-x: auto;
+  }
+
+  .kanban-columns > .column {
+    flex: 1 1 0;
+    min-width: calc(180px - var(--space-3));
+  }
+
+  .kanban-columns > .column-strip {
+    flex: none;
   }
 
   .column {
@@ -26,6 +36,56 @@
   .column-over {
     border-color: var(--accent);
     background: var(--accent-subtle);
+  }
+
+  /* US-168 (FR-143): drag feedback — allowed targets highlighted, disallowed ones dimmed with the reason. */
+  .column-allowed {
+    border: 1px dashed var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  .column-disallowed {
+    opacity: 0.6;
+  }
+
+  .column-reason {
+    margin: 0 0 var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .column-gate {
+    display: inline-flex;
+    color: var(--text-subtle);
+  }
+
+  /* A column narrower than its minimum width collapses to a strip with name and count (click expands). */
+  .column-strip {
+    display: flex;
+    justify-content: center;
+    width: 40px;
+    min-height: 12rem;
+    padding: var(--space-2) 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .column-strip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .column-strip-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
   }
 
   .column h2 {
@@ -119,6 +179,38 @@
 
   .card-execution {
     color: var(--text-muted);
+  }
+
+  /* US-167: Stage n of m and the stage actions (Move to <next>, Continue anyway, Back to Ready). */
+  .card-stage {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .stage-bar {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .stage-bar-segment {
+    width: 12px;
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--border);
+  }
+
+  .stage-bar-segment-done {
+    background: var(--accent);
+  }
+
+  .card-stage-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
   }
 
   .card-notice {
@@ -285,5 +377,80 @@
     display: inline-flex;
     gap: var(--space-1);
     margin-left: var(--space-1);
+  }
+
+  /* US-169: grouped view � stage chip on cards, chip filter on top of the column, drop menu for the stage. */
+  .card-stage:has(.stage-chip) {
+    flex-wrap: wrap;
+  }
+
+  .stage-chip {
+    flex: none;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-full);
+    background: var(--accent-subtle);
+    color: var(--accent-text);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .stage-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+
+  .stage-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .stage-filter-chip-active {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+    color: var(--accent-text);
+  }
+
+  .stage-filter-chip:focus-visible,
+  .stage-menu-item:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .stage-menu {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .stage-menu-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .stage-menu-item:hover:not(:disabled) {
+    background: var(--accent-subtle);
+  }
+
+  .stage-menu-item:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
   }
 }

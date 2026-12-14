@@ -196,6 +196,8 @@ describe('US-117 AC-3: every run stores its skill use', () => {
         mode: 'extend',
         contentHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         baseVersion: expect.any(String),
+        // US-153: the base stories skill brings its rules; the snapshot keeps them.
+        rules: expect.arrayContaining([expect.objectContaining({ id: 'ST-1' })]),
       },
     ]);
   });
@@ -255,9 +257,10 @@ describe('US-117 AC-5: the skill counts towards the context budget and is never 
     });
     const skill = await service.resolve('p', 'implementation');
     const linked = [{ id: 'FR-001', title: 'Big', path: 'spec/02_requirements/fr.md', text: `### FR-001: Big\n${'x'.repeat(1500)}` }];
-    const withoutSkill = assembleContext(contextInput({ budget: 5000, linked }));
+    const budget = assembleContext(contextInput()).systemAppend.length + 2500;
+    const withoutSkill = assembleContext(contextInput({ budget, linked }));
     expect(withoutSkill.truncated).toBe(false);
-    const assembled = assembleContext(contextInput({ budget: 5000, linked, skill }));
+    const assembled = assembleContext(contextInput({ budget, linked, skill }));
     expect(assembled.truncated).toBe(true);
     expect(assembled.systemAppend).toContain(rules);
     expect(assembled.prompt).toContain('FR-001: Big (spec/02_requirements/fr.md) — not included in full (context budget)');

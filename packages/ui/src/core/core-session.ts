@@ -8,6 +8,15 @@ export interface CoreSessionOptions {
   handshakeTimeoutMs?: number;
 }
 
+const notConnected = () => Promise.reject(new Error('The SpecForge core is not connected.'));
+
+/** Stand-in client while no core is connected. */
+const DISCONNECTED: ContractClient = {
+  command: notConnected,
+  query: notConnected,
+  subscribe: () => () => undefined,
+};
+
 export class CoreSession {
   private current: ContractClient | undefined;
   private status: CoreStatus = 'connecting';
@@ -47,9 +56,21 @@ export class CoreSession {
     for (const listener of this.listeners) listener(status);
   }
 
-  client(): ContractClient {
-    if (!this.current) throw new Error('The SpecForge core is not connected.');
+  /**
+   * The client while the link is up, else undefined. Effects that subscribe use it: the link drops before React
+   * re-renders with the new status, so an effect may run once more with a stale "connected" status.
+   */
+  connectedClient(): ContractClient | undefined {
     return this.current;
+  }
+
+  /**
+   * The client. While the link is down it returns one whose calls reject with "not connected" and whose subscriptions
+   * do nothing: it never throws synchronously, so effects that still run with a stale "connected" status (the link
+   * drops before React re-renders) fall into their callers' error handling instead of crashing the renderer.
+   */
+  client(): ContractClient {
+    return this.current ?? DISCONNECTED;
   }
 
   ping(): Promise<CommandOutput<'system.ping'>> {

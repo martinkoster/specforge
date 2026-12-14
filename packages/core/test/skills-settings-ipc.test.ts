@@ -60,7 +60,7 @@ describe('US-119 over IPC', () => {
     const { client, project, changed } = await boot(false);
     const projectId = project.id;
     const row = async () => (await client.query('skills.list', { projectId })).skills.find((s) => s.artifact === 'stories')!;
-    expect((await client.query('skills.list', { projectId })).skills).toHaveLength(9);
+    expect((await client.query('skills.list', { projectId })).skills.filter((s) => s.artifact !== 'stage')).toHaveLength(9);
     expect(await row()).toMatchObject({ source: 'base', status: 'ok', path: null });
 
     expect(await client.command('skills.customize', { projectId, artifact: 'stories' })).toEqual({
@@ -75,11 +75,20 @@ describe('US-119 over IPC', () => {
     const saved = await client.command('skills.save', {
       projectId,
       artifact: 'stories',
-      form: { ...detail.project!.form!, requiredSections: ['Definition of Ready'], body: 'Every story names its persona.' },
+      form: {
+        ...detail.project!.form!,
+        requiredSections: ['Definition of Ready'],
+        rules: [{ id: 'PRJ-1', text: 'Name the persona.' }],
+        body: 'Every story names its persona.',
+      },
       expectedHash: detail.project!.hash,
     });
     expect(saved.ok).toBe(true);
     const after = await client.query('skills.get', { projectId, artifact: 'stories' });
+    // US-150 AC-2/AC-3: the saved rule is effective, from the project, and part of the text the diff compares.
+    expect(after.rules).toContainEqual({ id: 'PRJ-1', text: 'Name the persona.', source: 'project', overridesBase: false });
+    expect(after.project?.form?.rules).toEqual([{ id: 'PRJ-1', text: 'Name the persona.' }]);
+    expect(after.effective).toContain('- PRJ-1: Name the persona.');
     expect(after.base).toContain('spec/04_user_stories/US-001-<slug>.md');
     expect(after.effective).toContain('## Project rules\n\nEvery story names its persona.');
     expect(after.requiredSections).toContain('Definition of Ready');
@@ -143,5 +152,30 @@ describe('US-120 over IPC', () => {
     expect(existsSync(join(project.path, '.specforge', 'skills', 'stories', 'SKILL.md'))).toBe(false);
     const stories = (await client.query('skills.list', { projectId })).skills.find((s) => s.artifact === 'stories');
     expect(stories).toMatchObject({ source: 'project', mode: 'replace', path: '.specforge/skills/user-stories/SKILL.md' });
+  });
+});
+
+describe('US-155 over IPC', () => {
+  it('AC-4: lists the stage skills, creates one from a template and addresses it by name', async () => {
+    const { client, project } = await boot(false);
+    const projectId = project.id;
+    const stages = async () =>
+      (await client.query('skills.list', { projectId })).skills.filter((s) => s.artifact === 'stage').map((s) => s.name);
+    expect(await stages()).toEqual(['design-story', 'test']);
+
+    expect(await client.command('skills.createStage', { projectId, name: 'security-scan' })).toEqual({
+      ok: true,
+      path: '.specforge/skills/security-scan/SKILL.md',
+    });
+    expect(await client.command('skills.createStage', { projectId, name: 'security-scan' })).toMatchObject({ ok: false });
+    expect(await stages()).toEqual(['design-story', 'security-scan', 'test']);
+
+    const detail = await client.query('skills.get', { projectId, artifact: 'stage', name: 'security-scan' });
+    expect(detail).toMatchObject({ artifact: 'stage', name: 'security-scan', base: '' });
+    expect(detail.project?.form?.mode).toBe('replace');
+    expect(readFileSync(join(project.path, '.specforge', 'skills', 'security-scan', 'SKILL.md'), 'utf8')).toMatch(/^questions: blocking$/m);
+
+    expect(await client.command('skills.reset', { projectId, artifact: 'stage', name: 'security-scan' })).toMatchObject({ ok: true });
+    expect(await stages()).toEqual(['design-story', 'test']);
   });
 });

@@ -30,9 +30,14 @@ export class ProjectFolderProbe implements ProjectFolders, ProjectWorkspace {
   async createStructure(path: string, descriptor: ProjectDescriptor): Promise<void> {
     await mkdir(join(path, '.specforge'), { recursive: true });
     const specRoot = descriptor.specRoot ?? DEFAULT_SPEC_ROOT;
-    await writeFile(join(path, DESCRIPTOR), stringify({ id: descriptor.id, name: descriptor.name, schemaVersion: 1, specRoot }), {
-      flag: 'wx',
-    });
+    const createdWith = descriptor.createdWith !== undefined ? { createdWith: descriptor.createdWith } : {};
+    await writeFile(
+      join(path, DESCRIPTOR),
+      stringify({ id: descriptor.id, name: descriptor.name, schemaVersion: 1, specRoot, ...createdWith }),
+      {
+        flag: 'wx',
+      },
+    );
     for (const folder of SPEC_FOLDERS) {
       await mkdir(join(path, ...specRoot.split('/'), folder), { recursive: true });
       // Keeps the empty folders in Git.
@@ -47,13 +52,15 @@ export class ProjectFolderProbe implements ProjectFolders, ProjectWorkspace {
   async readDescriptor(path: string): Promise<ProjectDescriptor | undefined> {
     const content = await readFile(join(path, DESCRIPTOR), 'utf8').catch(() => undefined);
     if (content === undefined) return undefined;
-    const data = parse(content) as { id?: unknown; name?: unknown; specRoot?: unknown } | null;
+    const data = parse(content) as { id?: unknown; name?: unknown; specRoot?: unknown; createdWith?: unknown } | null;
     if (typeof data?.id !== 'string' || data.id === '') return undefined;
     return {
       id: data.id,
       name: typeof data.name === 'string' && data.name.trim() !== '' ? data.name : data.id,
       // Validated by the ProjectService when the project is opened (US-078).
       ...(data.specRoot !== undefined ? { specRoot: String(data.specRoot) } : {}),
+      // US-165: the release the project was created with chooses the pipeline without a pipeline file.
+      ...(data.createdWith !== undefined && data.createdWith !== null ? { createdWith: String(data.createdWith) } : {}),
     };
   }
 }

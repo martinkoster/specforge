@@ -135,6 +135,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Priority**: Must Have
 **Release**: R3
 
+### NFR-037: Pipeline configuration cannot weaken the product rules
+**Category**: Security
+**Description**: The project pipeline (D36) is configuration from the repository and can shape the workflow but never weaken SpecForge's rules: no pipeline, gate or stage skill can let an agent move a story, start a stage without the human authorisation out of *Ready*, move a story to *Done*, widen a stage's write scope beyond the implementation rules (never the specification root or `.specforge/**`), or bypass the permission relay. Agent answers to questions are never treated as human answers, and no agent run can write `.specforge/pipeline.yaml`.
+**Source**: D36 "agents still only recommend … no agent run may write it"; D3; FR-023; FR-025.
+**Measure**: Automated tests: (1) a pipeline file declaring an automatic gate out of *Ready*, an automatic gate to *Done* or a write scope covering the specification root is rejected as invalid; (2) a stage run attempting to write `.specforge/pipeline.yaml` is denied by the built-in rules; (3) a structured result or question block that asks to move the story leaves the story state unchanged; (4) a write-scope *none* stage gets every write denied without a permission prompt.
+**Priority**: Must Have
+**Release**: R4
+
 ---
 
 ## Scalability
@@ -259,6 +267,22 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Priority**: Should Have
 **Release**: R3
 
+### NFR-038: Question handling effort
+**Category**: Usability
+**Description**: Questions raised by the AI (D38) cost the user as little attention as possible: they arrive in one place, batched per run, with a recommendation the user can accept in one action, and a waiting run is never missed.
+**Source**: D38; §6 "clear feedback about … pending human decisions".
+**Measure**: Answering a batch of three questions with the recommended options takes one action (Ctrl/Cmd+Enter or *Answer all recommended*); a blocking question raises the OS notification and the pending counter update within 1 s; the run continues within 2 s after the last answer; in a usability check ≥ 4 of 5 developers find and answer a waiting question without help in ≤ 30 s from any screen.
+**Priority**: Should Have
+**Release**: R4
+
+### NFR-039: Zero-configuration pipeline start
+**Category**: Usability
+**Description**: A new project can be developed through the default pipeline (D40) without opening the pipeline or skill settings.
+**Source**: D40 "SpecForge works without any pipeline configuration".
+**Measure**: E2E journey with the scripted test agent: create project → approved story → move to *Design* → answer a question → *Review*, with no settings opened and no pipeline or skill file written by the user; the board of the new project shows the default pipeline at first open.
+**Priority**: Should Have
+**Release**: R4
+
 ---
 
 ## Maintainability
@@ -294,6 +318,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Measure**: Every implemented user story references its requirement IDs, and every architecture decision is recorded as an ADR.
 **Priority**: Should Have
 **Release**: R1
+
+### NFR-040: Traceability of stage decisions
+**Category**: Maintainability
+**Description**: Every AI decision in a stage run can be traced to the skill version and rule it followed (D39), and the record survives restarts and later skill changes.
+**Source**: D39 "decisions by AI understood as following the skill definitions"; NFR-024.
+**Measure**: For every stage run the run record holds the stage, transition, skill hash, rule ids and texts of that skill version, the decision log, questions with answers and assumptions with their confirmation; after editing the skill and restarting SpecForge the review still shows the rule texts of the version used; automated tests cover unknown rule ids and missing decision lists.
+**Priority**: Should Have
+**Release**: R4
 
 ---
 

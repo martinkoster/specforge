@@ -1,6 +1,6 @@
 # SpecForge — User Flows
 
-**Last updated:** 2026-10-14
+**Last updated:** 2026-12-08
 
 ## UF-00: Application shell (always visible)
 
@@ -69,6 +69,7 @@ Centered start screen with three large cards and a recent-projects list:
    ```
    Lane header: ID, title, derived status, progress, derived dependency (Release 2), *Start epic* (Release 2), *Open epic*. Cards show the epic colour tag in both views; toolbar *Epic filter* (multi-select). Dragging a card across lanes asks "Move US-009 to EP-002?". Lanes reorder by dragging their header.
 7. (Release 2) An epic in *Ready for epic review* shows a highlighted header with *Review epic*.
+8. (Release 4) The columns between *Ready* and *Review* are the project's pipeline stages (default *Design · Build · Test*; Classic *In Progress*); see UF-26 and `ui_design_concept.md` §8.2.
 
 ## UF-04: Starting work, parallel runs and the queue
 
@@ -80,6 +81,7 @@ Centered start screen with three large cards and a recent-projects list:
 6. In non-git projects: dragging to In Progress opens a confirmation "The agent will change files directly in your workspace. A snapshot is taken so you can review and restore. Continue?" and only one story can run. While a chat or specification run that may write is active, the card shows ⏳ "Queued — waiting for workspace" (FR-116b).
 6b. In git projects with uncommitted changes in the main working copy: the move shows a warning "Your uncommitted changes are not part of this run's base" (FR-116c).
 7. When US-002 is approved later, US-005's card switches to "Running" automatically with a small note "Started after US-002 was approved".
+7b. (Release 4) With the default pipeline the user drags to *Design* (the only highlighted column); after Design the card moves on to *Build* automatically, or waits with *Move to <stage>* at a human gate; a card waiting for an answer shows *Awaiting answer · 2* (UF-27).
 8. If US-005 depends on two unmerged stories whose branches conflict: card shows ⚠ "Blocked — predecessor branches conflict" with *Details* (files), the hint "Merge US-002 and US-003 into main, then click Re-check", and the actions *Re-check* (re-queues the story, `ConflictResolved`; merged predecessors are detected and the base branch is used) and *Remove from queue* (→ Ready).
 
 ## UF-05: Watching runs and answering permission prompts
@@ -102,6 +104,7 @@ Centered start screen with three large cards and a recent-projects list:
    - *Approve* → confirmation shows "Merge `specforge/US-003` into `main`. Merge after: US-002 (stacked)". Card → Done.
    - *Request corrections* → text box (pre-filled with pending feature feedback, if any — Release 2); card → In Progress, the correction is started via the queue (ahead of normal stories) and the same run thread continues.
    - *Reject* → reason box; card → Ready, history shows "Rejected"; in non-git projects a checkbox "Restore files from snapshot" (default on).
+4. (Release 4) The review adds the stage timeline, decision log and assumptions, and *Request corrections* asks for the stage to return to (UF-28).
 
 ## UF-07: Recovering
 
@@ -303,3 +306,37 @@ Shown in the main window from its first frame until the first screen is interact
 
 - Dashboard card *Set up this project* (after create/adopt, while items are open): items with status icon and action link — *Specification folder* ✓, *Intent* (Write / Develop with AI), *Skills* (Using base skills — Customize), *Definition of done* (Recommended — Define), *Check commands* (2 awaiting confirmation — Review), *Approval rules*, *AI provider*.
 - *Dismiss* hides the card; the project overview (Projects area) keeps a *Setup checklist* entry.
+
+## UF-26: Edit the pipeline (Release 4)
+
+Entry: Settings → Project → **Pipeline** (sidebar entry under *Skills*), the setup checklist item *Pipeline*, or *Edit pipeline…* in the board's column header menu.
+
+1. Header: title *Pipeline*, template badge (*Design / Build / Test* · *Classic* · *Custom*), validation badge (*Valid* ✓ / *2 problems*), actions *Templates ▾* and *Reset to template*.
+2. Flow (horizontal, scrolls when wide): `Backlog → Ready` (muted, fixed, lock icon on hover: "Fixed state") → stage cards → `Review → Done` (muted, fixed). Each stage card: name, skill chip (*design-story · base*), write-scope icon (eye = read-only / pencil = code), stage number. Each arrow into a stage carries a gate chip (*You move it* / *Automatic after success*); the arrow out of *Ready* shows *You start it* and has no gate choice; the arrow into *Done* shows *You approve*.
+3. Hovering or focusing an arrow shows a **+** button: *Add stage here*. Cards are drag handles; with keyboard focus Alt+←/→ moves a card, Delete removes it (confirmation if a skill-specific setting would be lost).
+4. Selecting a card opens the **side panel** (right): *Name*, *Description*, *Skill* (combobox of effective stage skills with source badge and one-line description; *Open skill* and *Create skill…*), *Gate into this stage* (segmented: *You move it* · *Automatic after success*; disabled with explanation for the first stage), *Write scope* (segmented: *Read only* · *Code*; hint from the skill's `writeScope`), *Max duration* (optional, placeholder = project default). Below: read-only summary of the skill — rules count, DoD items, check commands (with confirmation state).
+5. Validation is live: a problem outlines the card and shows the message under the field (e.g. "Skill *test-e2e* does not exist"); the header badge lists all problems.
+6. **Save** (primary, disabled while invalid or unchanged) opens the preview dialog: diff of `.specforge/pipeline.yaml` (CodeMirror merge view) and, if stories are in flight, the callout "US-012 (Build) keeps its current stages; changed skills apply from its next stage run." Refused changes show "Remove *Build* is not possible while US-012 and US-014 are in it" with links to the cards.
+7. *Templates ▾*: *Design / Build / Test (recommended)*, *Classic (single In Progress stage)* — each with a mini-flow preview; applying shows the same diff preview; disabled with explanation while stories are between Ready and Review.
+
+Empty/default state: for a project without a pipeline file a callout says "Using the default pipeline — no configuration needed. Changes are saved to `.specforge/pipeline.yaml`."
+
+## UF-27: Answer a question batch (Release 4)
+
+Entry points (all open the same **question card**): the pending-decisions drawer (group *US-012 · Design*), the board card chip *Awaiting answer · 2*, the run panel tab *Questions*, the dashboard focus chip *2 questions waiting*, and the OS notification ("US-012 · Design has 2 questions").
+
+1. Card header: story/run title, stage chip, *Question 1 of 2*, progress dots; *Blocking* badge ("The run waits for your answer").
+2. Body: the question (large text), *Why* line with a rule chip (*DES-3 No new infrastructure without an ADR* — click opens the rule in the skill), options as radio cards (label + trade-offs, the recommended one pre-selected with a *Recommended* badge), *Own answer* text field (if allowed).
+3. Footer: **Answer** (primary, Enter), *Answer all recommended* (Ctrl/Cmd+Enter; shows how many), *Later* (L). Number keys 1–4 select options; Tab reaches the own-answer field.
+4. After *Answer*: the next question slides in; after the last one the card shows "Answers sent — the run continues" for 2 s and closes; the board card returns to *Running*.
+5. Non-blocking questions do not open a card: the run panel shows them live in *Assumptions* ("Assumed: DB table (recommended) — confirm in review").
+6. Run panel *Questions* tab keeps the history: question, answer (or *own answer*), time.
+
+## UF-28: Review a story's stage timeline (Release 4)
+
+1. Review screen (story in *Review*): above the diff a **stage timeline** — horizontal steps `Design ✓ · Build ✓ · Test ✓` with duration and counters (e.g. Build: *3 decisions · 1 deviation · 2 assumptions · DoD 5/6*); *Overall diff* is selected by default.
+2. Selecting a stage step switches the panel below to that stage: tabs **Decisions** (decision log grouped by rule — rule id + text as group header, decisions as rows with rationale; groups *Deviation*, *Unknown rule*, *No rule cited* highlighted with warning style and listed first), **Questions** (answered questions), **Assumptions**, **Definition of done** (UF-22), **Plan** (planning stages) and **Diff** (only this stage's commit).
+3. **Assumptions** callout above the timeline when unconfirmed assumptions exist: "2 assumptions made by the AI — please confirm" with **Confirm all** and per row *Override…* (opens the options of the original question plus own answer). An override shows "Needs correction" on the stage step and enables *Request corrections* pre-filled.
+4. *Request corrections* dialog: feedback (pre-filled with failed DoD items and overridden assumptions), **Return to stage** select (stages of the pass, default: last stage that changed code, write-scope icon per option), note "Test will run again afterwards."
+5. *Approve* confirms the remaining assumptions (stated in the confirmation dialog).
+6. The story drawer (any state) shows the same timeline in compact form for running or waiting stories, with the current stage pulsing and a *Move to Test* action when a human gate waits.

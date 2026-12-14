@@ -26,6 +26,11 @@ export interface AgentCapabilities {
   models: string[];
   /** The adapter needs a configured AI provider (default true; false e.g. for the MockAdapter). */
   requiresProvider?: boolean;
+  /**
+   * The agent asks through its own question tool, relayed to `RunHooks.onQuestion` (US-157); without one it is told to
+   * end its turn with a `specforge-question` block instead (ADR-034).
+   */
+  questionTool?: boolean;
 }
 
 export interface RuntimeInfo {
@@ -83,10 +88,41 @@ export interface PermissionAsk {
 
 export type PermissionAnswer = { behavior: 'allow' } | { behavior: 'deny'; message: string };
 
+export interface QuestionOption {
+  id: string;
+  label: string;
+  tradeoffs?: string;
+}
+
+/** One question of the agent (ADR-034): 2–4 options, a recommendation and whether an own answer is allowed. */
+export interface QuestionAskItem {
+  text: string;
+  why?: string;
+  ruleIds: string[];
+  options: QuestionOption[];
+  recommendedOptionId: string | null;
+  allowOwn: boolean;
+}
+
+export interface QuestionAsk {
+  questions: QuestionAskItem[];
+}
+
+/** The user's answer: the chosen option (with its label as text) or an own text (`optionId` null). */
+export interface QuestionAnswer {
+  optionId: string | null;
+  text: string;
+}
+
 export interface RunHooks {
   onEvent(event: AgentEvent): void;
   /** Resolves when a human (or rule) decides; the run waits without timeout (ADR-013). */
   onPermission(ask: PermissionAsk): Promise<PermissionAnswer>;
+  /**
+   * A blocking question of the agent (US-156, ADR-034): resolves with one answer per question, in order, once the user
+   * has answered them all; rejects when the run is cancelled. Absent for runs that cannot ask (the agent must not wait).
+   */
+  onQuestion?(ask: QuestionAsk): Promise<QuestionAnswer[]>;
 }
 
 export type AgentOutcome =

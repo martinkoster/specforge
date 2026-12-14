@@ -3,7 +3,7 @@
 // effective text and base for the diff, reset to the base skill (FR-126, UF-21).
 import { specLayout } from '@specforge/domain';
 import { describe, expect, it } from 'vitest';
-import { SkillService, baseSkill, parseSkill } from '../src/index.js';
+import { SKILL_ARTIFACTS, SkillService, baseSkill, parseSkill } from '../src/index.js';
 
 function setup(initial: Record<string, string> = {}) {
   const files = new Map(Object.entries(initial));
@@ -42,7 +42,8 @@ describe('US-119 AC-1: every artifact type with effective source, status and las
     });
     const { skills, issues } = await service.list('p');
     const row = (artifact: string) => skills.find((s) => s.artifact === artifact)!;
-    expect(skills).toHaveLength(9);
+    // Nine artifact skills, then the base stage skills design-story and test (US-155).
+    expect(skills.map((s) => s.name)).toEqual([...SKILL_ARTIFACTS, 'design-story', 'test']);
     expect(row('intent')).toMatchObject({ source: 'base', mode: null, path: null, status: 'ok', error: null, modifiedAt: null });
     expect(row('stories')).toMatchObject({
       source: 'project',
@@ -95,6 +96,7 @@ describe('US-119 AC-2: customize creates the project skill from a template and t
         requiredFields: [],
         dod: [{ id: 'tests', text: 'Tests are green.' }],
         checks: [{ id: 'unit', argv: ['pnpm', 'test'], timeoutSec: 600, passCondition: { pattern: 'failed: (\\d+)', max: 0 } }],
+        rules: [],
         body: 'Use conventional commits.',
       },
       detail.project!.hash,
@@ -122,6 +124,7 @@ describe('US-119 AC-2: customize creates the project skill from a template and t
         { id: 'a', text: 'y' },
       ],
       checks: [],
+      rules: [],
       body: 'B',
     };
     expect(await service.save('p', 'stories', form, (await service.detail('p', 'stories')).project!.hash)).toEqual({
@@ -142,7 +145,8 @@ describe('US-119 AC-3: effective text and base text for the diff', () => {
     const detail = await service.detail('p', 'stories');
     expect(detail.base).toContain('docs/spec/04_user_stories/US-001-<slug>.md');
     expect(detail.base).not.toContain('{{folders.stories}}');
-    expect(detail.effective.startsWith(detail.base)).toBe(true);
+    // US-149/US-153: both are full prompts; the effective text starts with the base text (before the rules section).
+    expect(detail.effective.startsWith(detail.base.split('\n\n## Rules')[0]!)).toBe(true);
     expect(detail.effective).toContain('## Project rules\n\nEvery story names its persona.');
     expect(detail.project).toMatchObject({
       path: STORIES,

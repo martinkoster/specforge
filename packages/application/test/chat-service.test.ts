@@ -395,3 +395,13 @@ describe('US-100 AC-1: the agent may suggest new functionality as a feature', ()
     ]);
   });
 });
+
+describe('US-160 AC-2: the chat never raises question cards', () => {
+  it('chat runs get no question hook even with a question broker (the agent asks in the conversation)', async () => {
+    const { service, adapter } = setup({ questions: { ask: async () => [], cancelRun: () => undefined } });
+    const thread = service.createThread('p1', 'Q');
+    await service.send(thread.id, 'Which stories touch the login?');
+    expect(adapter.hooks.onQuestion).toBeUndefined();
+    expect(adapter.requests[0]!.systemAppend).toBeUndefined();
+  });
+});

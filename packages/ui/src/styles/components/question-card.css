@@ -1,0 +1,208 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Question card (US-158, FR-147, ui_design_concept.md §8.3): one question at a time, options as radio cards, the
+   recommendation marked with icon-free text badge; status = icon + text. Tokens only. */
+@layer components {
+  .question-dialog {
+    width: min(40rem, calc(100vw - 2 * var(--space-6)));
+    min-width: min(30rem, calc(100vw - 2 * var(--space-6)));
+  }
+
+  .question-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .question-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .question-card-title {
+    font-weight: var(--weight-medium);
+    color: var(--text);
+  }
+
+  .question-progress {
+    margin-inline-start: auto;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .question-dots {
+    display: inline-flex;
+    gap: var(--space-1);
+  }
+
+  .question-dot {
+    width: 0.625rem;
+    height: 0.625rem;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  .question-dot:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .question-dot-current {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .question-dot:focus-visible,
+  .rule-chip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .question-text {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-lg);
+    font-weight: var(--weight-medium);
+  }
+
+  .question-why {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .rule-chip {
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--bg-subtle);
+    color: var(--accent-text);
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .rule-chip:disabled {
+    color: var(--text-muted);
+    cursor: default;
+  }
+
+  .question-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  label.question-option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  label.question-option:hover {
+    background: var(--surface-hover);
+  }
+
+  label.question-option-selected {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  .question-option-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .question-option-label {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+
+  .question-option-tradeoffs {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.25rem;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  .badge-accent {
+    border-color: var(--accent-subtle);
+    background: var(--accent-subtle);
+    color: var(--accent-text);
+  }
+
+  .question-card-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .question-sent {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--success);
+    font-weight: var(--weight-medium);
+  }
+
+  .question-history {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: var(--space-3) 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .question-history-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .question-history-meta {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* US-161: the agent's rationale for an assumption. */
+  .question-history-rationale {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-style: italic;
+  }
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // AI actions on the selected artifact: *Refine with AI* (US-030, UC-008) and *Quality check* with findings
 // (US-029, UC-032); proposals are reviewed with the Review-changes dialog (US-027).
+import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { StatusBadge, type Tone } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -148,11 +149,18 @@ export function ArtifactAiPanel({
     void loadFindings().catch(() => undefined);
   };
 
-  const decide = (command: 'specs.keep' | 'specs.discard') => async () => {
-    const result = await session.client().command(command, { runId: review!.runId });
-    if (!result.ok) throw new Error(result.reason);
-    closeReview();
-  };
+  // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
+  const decide =
+    (command: 'specs.keep' | 'specs.discard') =>
+    async (options: { withoutAnswers?: boolean } = {}) => {
+      const runId = review!.runId;
+      const result =
+        command === 'specs.keep'
+          ? await session.client().command('specs.keep', { runId, ...(options.withoutAnswers ? { withoutAnswers: true } : {}) })
+          : await session.client().command('specs.discard', { runId });
+      if (!result.ok) throw new Error(result.reason);
+      closeReview();
+    };
 
   const open = findings.filter((f) => f.state === 'open').length;
   useEffect(() => onOpenCount?.(open), [open, onOpenCount]);
@@ -178,7 +186,11 @@ export function ArtifactAiPanel({
       >
         Quality check
       </button>
-      {checking && <p role="status">Quality check running…</p>}
+      {checking && (
+        <p role="status">
+          Quality check running… <RunQuestionsChip runId={checking} />
+        </p>
+      )}
       {findings.length > 0 && (
         <ul aria-label="Findings">
           {findings.map((f) => (
@@ -235,7 +247,11 @@ export function ArtifactAiPanel({
       >
         Refine with AI
       </button>
-      {proposal && !review && <p role="status">The agent is working on a proposal…</p>}
+      {proposal && !review && (
+        <p role="status">
+          The agent is working on a proposal… <RunQuestionsChip runId={proposal} />
+        </p>
+      )}
       {review && (
         <ReviewChangesDialog
           review={review}

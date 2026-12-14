@@ -5,3 +5,4 @@ export const LAYER = 'agent-mock' as const;
 
 export * from './mock-adapter.js';
 export * from './dod-report.js';
+export * from './decision-report.js';

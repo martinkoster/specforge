@@ -51,7 +51,13 @@ describe('US-122 AC-1: DoD items are part of the implementation and correction p
   });
 
   it('the base skill brings its own DoD; a skill without DoD adds no section', () => {
-    expect(assembleContext(input({ skill: undefined })).dod.map((d) => d.id)).toEqual(['acceptance', 'tests']);
+    expect(assembleContext(input({ skill: undefined })).dod.map((d) => d.id)).toEqual([
+      'acceptance',
+      'tests',
+      'coverage',
+      'regressions',
+      'placeholders',
+    ]);
     const plain = resolveSkills({
       base: BASE_SKILLS,
       baseVersion: BASE_SKILLS_VERSION,

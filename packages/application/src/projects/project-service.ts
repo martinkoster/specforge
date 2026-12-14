@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Create and open projects (US-018, US-019, US-068, UC-001, UC-002, UC-029, UC-030): structure, Git, registration, VCS detection, indexing.
-import { DEFAULT_SPEC_ROOT, NON_GIT_PROJECT_WARNING, specLayout, specRootError } from '@specforge/domain';
+import { DEFAULT_SPEC_ROOT, NON_GIT_PROJECT_WARNING, SPECFORGE_RELEASE, specLayout, specRootError } from '@specforge/domain';
 import { ProjectRegistryError } from './project-registry.js';
 
 export interface ProjectDescriptor {
@@ -8,6 +8,8 @@ export interface ProjectDescriptor {
   name: string;
   /** Specification root (US-078, ADR-024); missing in `project.yaml` means `spec`. */
   specRoot?: string;
+  /** Release marker of the SpecForge that created or adopted the project (`R4`, US-165); missing before Release 4. */
+  createdWith?: string;
 }
 
 export type VcsInfo = { mode: 'git'; branch: string | null } | { mode: 'none' };
@@ -126,7 +128,7 @@ export class ProjectService {
       throw new ProjectRegistryError('FOLDER_NOT_EMPTY', `The folder ${path} is not empty. ${ADOPT_HINT}`);
     }
     const descriptor = { id: this.deps.newId(), name, specRoot: DEFAULT_SPEC_ROOT };
-    await this.deps.workspace.createStructure(path, descriptor);
+    await this.deps.workspace.createStructure(path, { ...descriptor, createdWith: SPECFORGE_RELEASE });
     if (input.initGit && (await this.deps.git.available())) {
       await this.deps.git.init(path);
       await this.deps.git.commitAll(path, INITIAL_COMMIT);
@@ -179,7 +181,7 @@ export class ProjectService {
     if (problem) throw new ProjectRegistryError('INVALID_SPEC_ROOT', problem);
     const specRoot = specLayout(input.specRoot).root;
     const descriptor = { id: this.deps.newId(), name, specRoot };
-    await this.deps.workspace.createStructure(path, descriptor);
+    await this.deps.workspace.createStructure(path, { ...descriptor, createdWith: SPECFORGE_RELEASE });
     if (location === 'none' && input.initGit && (await this.deps.git.available())) {
       await this.deps.git.init(path);
       await this.deps.git.commitPaths(path, ['.specforge', specRoot], INITIAL_COMMIT);

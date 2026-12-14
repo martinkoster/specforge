@@ -1,7 +1,7 @@
 # SpecForge — C4 Architecture
 
-**Last updated:** 2026-11-29  
-**Inputs:** intent v0.2 (D1–D22), FR-001 – FR-116, NFR-001 – NFR-032, CON-001 – CON-015
+**Last updated:** 2026-12-08  
+**Inputs:** intent v0.2 (D1–D42), FR-001 – FR-152, NFR-001 – NFR-040, CON-001 – CON-016
 
 ---
 
@@ -92,7 +92,7 @@ SpecForge is a single installable Electron application made of three OS processe
 │  ┌──▼──────────────────────── Application services ─────────────────────────────────────────┐  │
 │  │ ProjectService  SpecService  BoardService  ExecutionService  ReviewService  SettingsService│  │
 │  │ SetupService  DashboardService  QualityService  DecisionService  PlanService  ChatService │  │
-│  │ FeatureService  ImpactService                                                            │  │
+│  │ FeatureService  ImpactService  PipelineService  StageOrchestrator (R4)                   │  │
 │  └──┬─────────────┬────────────┬──────────────┬─────────────────┬──────────────┬─────────────┘  │
 │     │             │            │              │                 │              │                │
 │  ┌──▼─────────────▼────────────▼──────────────▼─────────────────▼──────────────▼─────────────┐  │
@@ -115,6 +115,9 @@ SpecForge is a single installable Electron application made of three OS processe
 │  ┌──────────────────┐ ┌───────────────────┐ ┌────────────────┐                                   │
 │  │ SecretRedactor   │ │ NotificationHub   │ │ SnapshotStore  │  (NotificationHub → main process) │
 │  └──────────────────┘ └───────────────────┘ └────────────────┘                                   │
+│  ┌──────────────────┐                                                                            │
+│  │ QuestionBroker   │  (Release 4: agent questions, batches, assumptions)                        │
+│  └──────────────────┘                                                                            │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -127,16 +130,19 @@ SpecForge is a single installable Electron application made of three OS processe
 | Workspace Indexer / FileWatcher / ArtifactStore | Parse Markdown + front-matter of the main workspace only (run worktrees never indexed, FR-116a), maintain index, atomic writes, external-change reconciliation (FR-018) |
 | ExecutionSpace Manager | Branch/worktree creation incl. stacking and integration merges (ADR-010); snapshots for non-git via SnapshotStore (ADR-011); diff computation (FR-043); merge detection `isMerged` (FR-115, driven by ProjectService); working-copy status (FR-116c); cleanup |
 | SnapshotStore | Content-addressed snapshots and blob store: non-git runs (ADR-011), spec-run target folders (ADR-014), feature delta scratch copies (ADR-021), chat before-content (ADR-016) |
-| AgentAdapter registry | Vendor-neutral `AgentAdapter` port (ADR-008); `ClaudeCodeAdapter` (ADR-006) and `MockAdapter` (tests, NFR-022) |
-| ContextAssembler | Builds the run prompt from story, specs, instructions, dependency and concurrency context (FR-037, FR-068) |
+| AgentAdapter registry | Vendor-neutral `AgentAdapter` port (ADR-008); `ClaudeCodeAdapter` (ADR-006) and `MockAdapter` (tests, NFR-022). From Release 4 the port has an `onQuestion` hook: the Claude Code adapter relays the agent's question tool (`AskUserQuestion`) through it instead of the permission relay; adapters without a question tool use the fenced `specforge-question` block (ADR-034) |
+| ContextAssembler | Builds the run prompt from story, specs, instructions, dependency and concurrency context (FR-037, FR-068); from Release 4 for stage runs also the stage skill with its rules and the **handover** of the earlier stages of the pass (ADR-033) |
 | PermissionBroker | Receives adapter permission callbacks, applies PermissionPolicy, relays to the user, records audit (FR-032, FR-051, NFR-012) |
 | ProcessRegistry | Tracks agent PIDs in DB; cross-platform process-tree termination; orphan cleanup at start (FR-041) |
-| ResultParser | Extracts and validates the structured result (FR-036) |
+| ResultParser | Extracts and validates the structured result (FR-036); from Release 4 also `decisions` (rule ids validated against the run's skill version), `assumptions` and `plan` (ADR-035) |
 | SecretRedactor | Redacts known secret values from every event before persistence/display (NFR-006) |
 | NotificationHub | Pending-decision read model and notification fan-out (FR-033, FR-056) |
 | SkillService (Release 3) | Resolves the effective skill per artifact type from bundled base skills and `.specforge/skills/`, validates, imports Claude skills, computes hashes (ADR-027) |
 | WorkshopService (Release 3) | Intent workshop sessions: turns, per-turn baselines, coverage, pause/resume (ADR-029) |
 | CheckRunner (Release 3) | Runs confirmed check commands in a run's execution space after the agent, evaluates pass conditions (ADR-028) |
+| PipelineService (Release 4) | Loads, validates, saves and caches the project pipeline (`.specforge/pipeline.yaml`, templates *default* / *Classic*), pins the stage list per pipeline pass (ADR-032) |
+| StageOrchestrator (Release 4) | Evaluates the transition gate after each stage run (domain `nextTransition`) and posts automatic stage starts to the Scheduler; handles *Continue anyway*, *Return to stage* and *Back to Ready* (ADR-032, ADR-033) |
+| QuestionBroker (Release 4) | Receives agent questions from the adapters, batches them per run (3 s), holds blocking runs in *awaiting answer*, records non-blocking ones as assumptions, returns answers into the session, recovers open questions after a restart (ADR-034) |
 
 ---
 
@@ -177,6 +183,11 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-029 | Intent workshop as resumable `workshop` runs with a per-turn baseline of the intent file and a structured turn result | Accepted (from intent D28, 2026-11-29) |
 | ADR-030 | Guided provider setup: Console deep link, verification by connection-test run, credential detection by presence only | Accepted (from intent D31, 2026-11-29) |
 | ADR-031 | Staged startup with an in-page splash screen: core ready after the database, background reopen and environment check, start steps relayed to the splash | Accepted (from intent D35, 2026-12-02) |
+| ADR-032 | Project pipeline: work stages between the fixed Ready and Review states in `.specforge/pipeline.yaml`, pure domain validation and generalised state machine, default and Classic templates, stage list pinned per pass | Accepted (from intent D36, D40, 2026-12-08) |
+| ADR-033 | Stage runs share the story's execution space; fresh agent session per stage with a handover; one commit per stage; write scope `none` enforced by built-in deny | Accepted (from intent D37, 2026-12-08) |
+| ADR-034 | Question relay: `onQuestion` adapter hook (Claude Code `AskUserQuestion` via `canUseTool`, answers in `updatedInput`), `specforge-question` fallback block, QuestionBroker with batching, blocking / non-blocking, restart recovery | Accepted (from intent D38, 2026-12-08) |
+| ADR-035 | Skill rules in the front matter; decision log with cited rules and declared deviations in the structured result; rule snapshot per run | Accepted (from intent D39, 2026-12-08) |
+| ADR-036 | Base skills adopted from SpecForge's own `.claude/skills` in a SpecForge edition; new base stage skills `design-story` and `test`; base skill version raised | Accepted (from intent D41, 2026-12-08) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -438,3 +449,108 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 4. **Fast reopen**: index reconciliation skips files whose size and modification time match the index; the file watcher, merge detection and other Git work start after the first screen is interactive. Capabilities from the last start are shown at once (marked as unverified) and re-checked in the background.
 5. **Less to load**: the core imports adapters and rarely used services on demand. The renderer bundle is split by area (`React.lazy`): CodeMirror, React Flow/dagre and dnd-kit are not in the start chunk.
 **Consequences**: (+) feedback from the first frame; SpecForge's own start share is bounded by NFR-036. (−) More start states (reopen in progress, cached capabilities) for the UI and the tests: end-to-end tests wait for the reopened project explicitly instead of relying on `ready`.
+
+### ADR-032: Project pipeline model and storage
+**Status**: Accepted (2026-12-08, implements intent D36 and D40)
+**Context**: The story lifecycle is a fixed five-state machine (`packages/domain/src/story/state-machine.ts`), and every story start runs the implementation skill. D36 asks for project-specific work stages and transitions with one skill per transition, without weakening the product rules: humans start work and accept *Done*, and agents never move stories (NFR-037). D40 requires a ready-to-use default without configuration and unchanged behaviour for existing projects.
+**Decision**:
+1. **File**: the pipeline is `.specforge/pipeline.yaml` (`version: 1`, `stages: [{id, name, description?, skill, gate: human|auto, writeScope: none|code, maxDurationS?}]`, data model §1.8). It lives in the repository, versioned and shared like project skills (ADR-027). The existing built-in deny on `.specforge/**` write-protects it for every agent run. A missing file means the **default pipeline** (design → build → test) for projects whose `project.yaml` carries `createdWith` ≥ the R4 version, and the **Classic pipeline** (one stage `in_progress`, skill `implementation`, gate human) otherwise. *Apply template* writes the file.
+2. **Domain**: `Pipeline`, `Stage`, `validatePipeline(pipeline, skills)` and `pipelineTransitions(pipeline)` are pure functions in `@specforge/domain`. Validation checks 1–8 stages, unique kebab-case ids that are not a fixed state, existing stage skills (artifact `stage` or `implementation`), a `human` gate on the first stage (an `auto` first gate is an error), and only the enumerated gates and write scopes. The state machine is generalised: a position is `status/subState` plus `stageId`. `status` keeps its five values (`in_progress` = in any work stage), so story files, the index and tools stay compatible. The new commands `moveToStage` (human), `advanceStage` (system, automatic gate), `continueAnyway` (human override), `returnToStage` (human, from Review) and `backToReady` (human) are checked against the pinned stage list. The sub-state `awaiting_answer` is added; it is entered from `running` and pauses timers like `awaiting_permission`.
+3. **Story file**: `stage: <id>` in the front matter while `status` is `in_progress`. Only SpecForge writes it (like `status`); it is indexed into `story.stage_id`.
+4. **Pass pinning**: leaving *Ready* creates a `pipeline_pass` row with the stage list and the pipeline hash. That story's transitions are evaluated against the pinned stage ids and order until the pass ends (Review or Ready). Saving a pipeline that removes or reorders stages holding stories is refused (FR-145). A stage's skill, gate and write scope are read when its run launches, so changes apply from that stage's next run.
+5. **Cache and watcher**: on every change of the file (file watcher) PipelineService parses it into `project_pipeline` (hash, json, valid, issues). An invalid file keeps the last valid pipeline in force and blocks new stage starts with the issues (FR-137).
+**Alternatives**:
+- Store the pipeline in the database. Rejected: not versioned with the repository, not shareable (D36).
+- Unify the spec phases and the board in one pipeline. Rejected by the product owner: a much larger change of the stepper, the next-step engine and the feature workflow; the spec phases stay as they are.
+- Freely definable states including Backlog, Ready, Review and Done. Rejected: these fixed anchors carry the human authorisation and approval rules.
+- A new `status` value per stage in the story files. Rejected: breaks existing files and tools; `stage` is an additional field instead.
+**Consequences**:
+- (+) One model for the Classic, default and custom pipelines; the product rules stay in the domain and are property-tested.
+- (+) Existing projects are unchanged.
+- (−) Every board, scheduler and review path becomes stage-aware.
+- (−) A pipeline file edited outside SpecForge can become invalid; the last valid pipeline stays in force until it is fixed.
+
+### ADR-033: Stage runs on one execution space with handover
+**Status**: Accepted (2026-12-08, implements intent D37)
+**Context**: A story passes several stages, each driven by a different skill. Every AI decision must be attributable to the skill that drove it (D39), but each stage builds on the work of the earlier ones. Each Git operation costs about 0.3–0.5 s on Windows.
+**Decision**:
+1. **One execution space per story pass**: the first stage run prepares the worktree and branch (stacked bases as in ADR-010) or the non-git snapshot (ADR-011). Later stage runs reference it via `execution_space.shared_with_run`, as correction runs do today.
+2. **Fresh session per stage**: each stage run is a separate run (kind `implement`, `run.stage_id`, `run.pass_id`, `run.stage_seq`) with a new agent session. The ContextAssembler adds a **handover** from the completed earlier stages of the pass: result summary, plan, decisions, answered questions, assumptions with their confirmation state, and diff statistics. The handover counts towards the context budget. Over budget, the oldest entries are cut to their summaries; the current stage skill is never cut.
+3. **Commit per stage**: after a completed stage with changes, ExecutionSpaceManager commits them on the story branch with `git add -A` and `git commit -m "<story id> <stage name>: <summary>"` (two Git calls, the user's identity; fallback `SpecForge <specforge@localhost>`, passed per command with `-c`). In non-git mode a snapshot marks the stage boundary instead. Per-stage diffs are the commit ranges or snapshot pairs.
+4. **Write scope**: `code` = the implementation write rules (built-in deny on the specification root and `.specforge/**`). `none` = PermissionPolicy denies, without a prompt, every tool except the read-only tools (Read, Glob, Grep, LS) and the question tool. After the run the diff must be empty; otherwise the stage fails with `write_scope_violation` and the changes are restored.
+5. **Slots**: stage runs are implementation-type runs (FR-027). An automatic next stage is launched, with priority 0, in the same Scheduler evaluation that frees the previous run's slot, so the slot is effectively kept.
+6. **Corrections**: *Return to stage* resumes the chosen stage's last session when the adapter can resume it (D5); otherwise it starts a fresh session with the feedback and the previous summary. The later stages then run again in order, according to their gates.
+**Alternatives**:
+- One continuous agent session across all stages. Rejected by the product owner: the context grows, and decisions are not attributable to one skill.
+- A stacked branch per stage. Rejected: many branches and Git calls.
+**Consequences**:
+- (+) Each run is attributable to one skill, and each stage has its own diff; the existing worktree, resume and slot mechanics are reused.
+- (−) Each stage starts a new agent session, which costs start-up time per stage.
+- (−) The handover must be good enough to replace the agent's memory.
+
+### ADR-034: Question relay for agent questions
+**Status**: Accepted (2026-12-08, implements intent D38)
+**Context**: Agents need answers from the user during runs. Today Claude Code's question tool reaches `canUseTool` like any other tool and is shown as a permission prompt. *Allow* returns the input unchanged, so the answer never reaches the agent. Spec runs can only write open questions into artifacts, and implementation runs can only list open issues at the end.
+**Decision**:
+1. **Port**: `RunHooks.onQuestion(QuestionAsk) → Promise<QuestionAnswer[]>` beside `onPermission`, with QuestionAsk = `[{text, why?, ruleIds[], options[{id, label, tradeoffs?}], recommendedOptionId, allowOwn}]`.
+2. **Claude Code**: in `canUseTool`, `toolName === 'AskUserQuestion'` is routed to `hooks.onQuestion` instead of `onPermission`, and these calls always block.
+   - The SDK options become the question's options. The recommendation is the option marked `(Recommended)`, else the first option.
+   - The stage skills instruct the agent to follow this convention and to end the question with a line `Why: … [IMP-3]`. SpecForge parses that line, best-effort, into `why` and `ruleIds`.
+   - The answers go back as `{behavior: 'allow', updatedInput: {...input, answers: {<question text>: <label or own text>}}}`.
+3. **Fallback**: adapters without a question tool, and the MockAdapter, end the agent turn with a fenced `specforge-question` JSON block. ExecutionService keeps the run in `awaiting_answer` (slot held) and resumes the session with the answers as the next prompt.
+4. **Non-blocking questions** never wait: the agent reports them as `assumptions` in the structured result, and may emit them early as progress lines so they show up live. QuestionBroker stores them as `agent_question` rows with status `assumed`.
+5. **QuestionBroker** (application service):
+   - It stores every question (`agent_question`, redacted).
+   - It groups a run's questions raised within 3 s, or before the user opens them, under one `batch_id`.
+   - It sets the run and the story sub-state to `awaiting_answer`; timers pause as for `awaiting_approval` (FR-042).
+   - It publishes `questions.updated`, and NotificationHub raises one OS notification per batch.
+   - Answers (`questions.answer`, `questions.answerAllRecommended`) resolve the pending promise. Questions have no timeout.
+6. **Restart**: open blocking questions stay `open` on the interrupted run (D8 recovery) and appear in the pending queue as *answer to resume*. `run.resume` waits until they are answered, then resumes the agent session with the answers as its prompt.
+7. **Scope**: all runs except the chat, which asks within its conversation.
+**Alternatives**:
+- Always blocking. Rejected by the product owner: runs wait while the user is away.
+- Never blocking. Rejected: rework when a guess is wrong.
+- Keep showing questions as permission prompts. Rejected: no answer path, no options, no recommendation.
+**Consequences**:
+- (+) One question model for every run kind, with a single keyboard-first card.
+- (+) An agent answer can never be mistaken for a human one: only `questions.answer` from the UI resolves a question (NFR-037).
+- (−) The best-effort mapping of `why` and rule ids depends on the agent following the skill's convention; missing parts are shown as *no reason given*.
+
+### ADR-035: Skill rules and decision log in the structured result
+**Status**: Accepted (2026-12-08, implements intent D39)
+**Context**: The user must be able to understand each AI decision as following the skill definitions. The DoD items (ADR-028) already show that front-matter lists with ids work for reporting against a skill.
+**Decision**:
+1. **Rules**: skills declare `rules: [{id, text}]` in the front matter; ids are unique within the effective skill. The SkillResolver merges rules like DoD items: an `extend` project skill keeps the base rules, adds its own, and replaces a base rule that has the same id.
+2. **Prompt**: the rules are rendered with their ids, and the agent is instructed to cite them.
+3. **Result schema**: gains `decisions: [{text, rules: [id], rationale, deviation?: boolean, deviationReason?}]`, `assumptions: [{question, chosen, rationale, rules: [id]}]` and `plan?: string`.
+4. **Validation and storage**: ResultParser validates the ids against the run's effective skill and stores unknown ids per decision (`run_decision.unknown_rule_ids`). `run_skill.rules_json` keeps a snapshot of the rule ids and texts of the version used, so the decision log still shows the original rule text after later skill edits (NFR-040). A missing decision list is stored as an empty list and shown as *no decisions reported*.
+**Alternatives**:
+- Free-text rationale only. Rejected by the product owner: no at-a-glance link to the rules.
+- An additional AI audit run per stage. Rejected: doubles agent time and cost; deterministic evidence stays with the check commands.
+**Consequences**:
+- (+) Decisions are grouped by rule, and deviations are visible.
+- (−) The decision log rests on the agent's report: it shows what the agent says it followed, not a verification. The review shows it next to the deterministic checks.
+
+### ADR-036: Base skills adopted from SpecForge's own skills
+**Status**: Accepted (2026-12-08, implements intent D41)
+**Context**: The shipped base skills (`packages/skills/skills/*/SKILL.md`, 11–40 lines) are short. SpecForge itself is built with richer skills in `.claude/skills/`: generate-requirements, generate-design, generate-userstories, implement-userstories and generate-startscript. These assume fixed `spec/` paths, several stories per invocation and interactive questions, and they write to `spec/**` and set stories to done.
+**Decision**:
+1. **SpecForge edition**: the base skills for requirements, design, stories and implementation are rewritten from those skills:
+   - `{{specRoot}}` / `{{folders.*}}` placeholders instead of fixed paths;
+   - one story per implementation run;
+   - no writes to the specification root or `.specforge/**`, and no status changes;
+   - questions via ADR-034 and rules via ADR-035;
+   - DoD items and commented check-command templates in the front matter.
+2. **Stage skills**:
+   - `design-story` (new, artifact `stage`, write-scope hint `none`): returns its plan in `plan` and asks blocking questions for unclear acceptance criteria.
+   - `test` (new, artifact `stage`): verifies every acceptance criterion by a test, runs regression and coverage, and may change tests and fix defects.
+   - `implementation`: the base skill is the *Build* stage skill (strict TDD, coverage ≥ 75 % for changed code).
+3. **Not shipped**: `generate-startscript` has no artifact type.
+4. **Packaging and guard**: the skills stay in `@specforge/skills` (generated module, `pnpm gen:skills`). A tooling test rejects literal `spec/` paths and status-change instructions in base skills.
+5. **Version**: the base skill version is raised; `extend` project skills receive the new base content, and `run_skill.base_version` records it. `.claude/skills/` of the SpecForge repository remains the developers' own workflow and is not read by the product.
+**Alternatives**:
+- Keep the short base skills and ship the adapted ones as an optional pack. Rejected by the product owner: a weaker zero-configuration start.
+- Ship the repository skills verbatim. Rejected: they conflict with the built-in denies and the human-only Done rule.
+**Consequences**:
+- (+) The default pipeline works with proven, opinionated skills.
+- (−) Prompts of existing projects change with the new base version. The version is recorded per run, and the release notes list the change.

@@ -13,15 +13,16 @@ const input = (over: Partial<SetupChecklistInput> = {}): SetupChecklistInput => 
   checkCount: 2,
   approvalRules: 3,
   aiAvailable: true,
+  pipeline: { source: 'file', valid: true, issues: 0, template: 'custom' },
   ...over,
 });
 
 const item = (i: SetupChecklistInput, id: string) => setupChecklist(i).find((x) => x.id === id)!;
 
 describe('US-132 AC-1: items in UF-24 order with a link each', () => {
-  it('lists all seven items; everything done', () => {
+  it('lists all eight items; everything done', () => {
     const items = setupChecklist(input());
-    expect(items.map((i) => i.id)).toEqual(['spec_root', 'intent', 'skills', 'dod', 'checks', 'approval_rules', 'provider']);
+    expect(items.map((i) => i.id)).toEqual(['spec_root', 'intent', 'skills', 'dod', 'checks', 'pipeline', 'approval_rules', 'provider']);
     expect(items.every((i) => i.status === 'done')).toBe(true);
     expect(items.map((i) => i.target)).toEqual([
       { area: 'settings', section: 'project' },
@@ -29,6 +30,7 @@ describe('US-132 AC-1: items in UF-24 order with a link each', () => {
       { area: 'settings', section: 'skills' },
       { area: 'settings', section: 'skills' },
       { area: 'settings', section: 'skills' },
+      { area: 'settings', section: 'pipeline' },
       { area: 'settings', section: 'rules' },
       { area: 'setup' },
     ]);
@@ -88,5 +90,32 @@ describe('US-132 AC-4: item rules', () => {
   it('AI provider: available done, missing otherwise', () => {
     expect(item(input(), 'provider').status).toBe('done');
     expect(item(input({ aiAvailable: false }), 'provider')).toMatchObject({ status: 'missing', action: 'Set up' });
+  });
+});
+
+describe('US-174 AC-4: the pipeline item', () => {
+  it('is done for a valid pipeline file and for the Classic pipeline of an older project', () => {
+    expect(item(input(), 'pipeline')).toMatchObject({ status: 'done', detail: 'Custom pipeline', action: 'Open' });
+    expect(item(input({ pipeline: { source: 'classic', valid: true, issues: 0, template: 'classic' } }), 'pipeline')).toMatchObject({
+      status: 'done',
+      detail: 'Classic (In Progress)',
+    });
+  });
+
+  it('is recommended for a new project on the built-in Design / Build / Test pipeline: review it once', () => {
+    expect(item(input({ pipeline: { source: 'default', valid: true, issues: 0, template: 'default' } }), 'pipeline')).toMatchObject({
+      status: 'recommended',
+      detail: 'Design / Build / Test (built in) — review it once',
+      action: 'Review',
+      target: { area: 'settings', section: 'pipeline' },
+    });
+  });
+
+  it('is missing while the pipeline file is invalid', () => {
+    expect(item(input({ pipeline: { source: 'file', valid: false, issues: 2, template: 'default' } }), 'pipeline')).toMatchObject({
+      status: 'missing',
+      detail: '2 problems — new stage starts are blocked',
+      action: 'Fix',
+    });
   });
 });

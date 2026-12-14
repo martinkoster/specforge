@@ -45,6 +45,9 @@ import {
   INTENT_TEMPLATE,
   type ClarificationRecord,
   QualityService,
+  PIPELINE_PATH,
+  PipelineService,
+  StageOrchestrator,
   PROJECT_SKILLS_FOLDER,
   CheckRunner,
   CheckService,
@@ -61,6 +64,8 @@ import {
   ProjectSettingsService,
   ExecutionService,
   PermissionBroker,
+  AssumptionService,
+  QuestionBroker,
   alwaysAllowRule,
   pendingCount,
   pendingDecisions,
@@ -77,6 +82,7 @@ import { ExecutionSpaceManager, FileHistory, GitClient, GitVcs, SpecBaselines, S
 import {
   DEFAULT_SPEC_ROOT,
   maintenanceMode,
+  moveTargets,
   nextStep,
   orderQueue,
   phaseStepper,
@@ -105,6 +111,8 @@ import {
   InFlightDecisionRepository,
   IndexRepository,
   PermissionRequestRepository,
+  PipelineRepository,
+  QuestionRepository,
   PermissionRuleRepository,
   ProjectRepository,
   SettingsRepository,
@@ -121,6 +129,7 @@ import { createRuntimeHandlers } from './handlers/runtime-handlers.js';
 import { createSystemHandlers } from './handlers/system-handlers.js';
 import { ProjectContexts } from './project-context.js';
 import { ReviewFiles } from './review.js';
+import { storyTimeline } from './stage-timeline.js';
 import {
   ContextPromptBuilder,
   CoreExecutionSpaces,
@@ -130,7 +139,7 @@ import {
   type ProjectWorkspace,
 } from './execution.js';
 import { pruneLogs } from './log-retention.js';
-import { createScheduler, notifyScheduler } from './scheduling.js';
+import { createScheduler, notifyScheduler, STAGE_RUN_COMMANDS } from './scheduling.js';
 
 export interface CoreOptions {
   appDataDir: string;
@@ -241,7 +250,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       syncFeatures(projectId);
       projectChanged(projectId);
       // US-119 AC-5: external edits of skill files refresh the skills settings.
-      if (paths.some((p) => p.startsWith(`${PROJECT_SKILLS_FOLDER}/`))) skillsChanged(projectId);
+      const skillEdit = paths.some((p) => p.startsWith(`${PROJECT_SKILLS_FOLDER}/`));
+      if (skillEdit) skillsChanged(projectId);
+      // US-165 AC-1: the pipeline is re-validated when its file or the stage skills it names change.
+      if (skillEdit || paths.includes(PIPELINE_PATH)) refreshPipeline(projectId, true);
     },
     onReconcile: (projectId, event) => {
       if (event.type === 'story-added') void epics.storiesAdded(projectId, [event.storyId]).catch(() => undefined);
@@ -275,10 +287,38 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     if (!path) throw new IpcError('NOT_FOUND', `Unknown project ${projectId}.`);
     return path;
   }
+  const pipelineStore = new PipelineRepository(database.sqlite);
+  // US-165 (ADR-032): `.specforge/pipeline.yaml`, validated against the effective stage skills, cached with the last valid one.
+  const pipelines = new PipelineService({
+    files: (projectId) => workspaceFiles(projectId),
+    store: pipelineStore,
+    createdWith: async (projectId) => (await folders.readDescriptor(workspaceRoot(projectId)))?.createdWith,
+    stageSkillNames: async (projectId) => ['implementation', ...Object.keys((await skills.all(projectId)).stages)],
+    now: () => new Date().toISOString(),
+    newId: randomUUID,
+    onChanged: (projectId) => pipelineChanged(projectId),
+  });
+  const pipelineChanged = (projectId: string) => {
+    if (!closing) emit?.('pipeline.changed', { projectId });
+  };
+  /** Re-reads the pipeline (open: no announcement — the views load it; watcher: announce a changed cache). */
+  function refreshPipeline(projectId: string, announce: boolean): void {
+    void pipelines
+      .refresh(projectId)
+      .then(({ changed }) => {
+        if (announce && changed) pipelineChanged(projectId);
+      })
+      .catch(() => undefined);
+  }
   const skillsChanged = (projectId: string) => {
     if (!closing) emit?.('skills.changed', { projectId });
   };
   /** Skill changes made in the settings are announced at once (the watcher ignores SpecForge's own writes). */
+  /** The IPC result of a pipeline save (the refreshed view is announced by `pipeline.changed`). */
+  const pipelineSaved = async (result: ReturnType<PipelineService['save']>) => {
+    const r = await result;
+    return r.ok ? { ok: true as const, hash: r.hash } : r;
+  };
   const changedSkills = async <T extends { ok: boolean }>(projectId: string, result: Promise<T>): Promise<T> => {
     const r = await result;
     if (r.ok) skillsChanged(projectId);
@@ -338,6 +378,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     vcsMode: (id) => vcsModes.get(id),
     limit: (id) => projectSettings.limit(id, vcsModes.get(id) ?? 'git'),
     configSnapshot: (id) => settings.snapshot(id),
+    // US-166: stage runs belong to the story's open pass.
+    stageRun: (projectId, storyId, stageId) => pipelines.stageRun(projectId, storyId, stageId),
     // The ExecutionService is created below; launches happen only after startup has finished wiring.
     launcher: { launch: (request) => runs.launch(request) },
   });
@@ -350,10 +392,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     index,
     // US-107: overlapping file changes of active or unmerged stories.
     overlaps: (projectId) => execution.allOverlaps(projectId),
+    // US-161 AC-3: unconfirmed assumptions per story (the repository is created further down; read at call time).
+    assumptions: (projectId) => questionStore.assumedByStory(projectId),
     files: (projectId) => workspaceFiles(projectId),
     reindex: (projectId, path) => reindexIn(projectId, path),
     now: () => new Date().toISOString(),
     aiDisabledReason: () => setup.aiDisabledReason(),
+    // US-165 AC-3 (FR-137): an invalid pipeline file blocks new stage starts.
+    stageStartBlock: (projectId) => pipelines.startBlock(projectId),
+    // US-166 (ADR-032): a move to In Progress opens a pipeline pass with the pinned stage list; leaving ends it.
+    passes: {
+      start: (projectId, storyId) => pipelines.startPass(projectId, storyId),
+      end: (projectId, storyId, outcome) => pipelines.endPass(projectId, storyId, outcome),
+    },
     epics: (projectId) =>
       index.epics(projectId).map((e) => ({ id: e.id, title: e.title, laneOrder: e.laneOrder, reviewOutcome: e.reviewOutcome })),
     merged: (projectId, storyId) => index.mergedAt(projectId, storyId) !== null,
@@ -363,6 +414,30 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       if (command === 'cancelRun') {
         const active = runs.activeRuns().find((r) => r.projectId === projectId && r.storyId === storyId);
         if (active) await runs.cancel(active.runId);
+      }
+      // US-156 AC-4: discarding a stopped run cancels the questions it left open.
+      if (command === 'discardRun') {
+        const last = execution
+          .runs(projectId)
+          .filter((r) => r.storyId === storyId)
+          .at(-1);
+        if (last) questions.cancelRun(last.id);
+      }
+      // US-166: a stage command that queues a stage run asks the scheduler for it (ADR-033).
+      if (STAGE_RUN_COMMANDS.has(command)) {
+        const story = index.stories(projectId).find((s) => s.storyId === storyId);
+        if (story?.subState === 'queued' && story.stageId) {
+          const transition = pipelines.stageRun(projectId, storyId, story.stageId)?.seq === 1 ? 'start' : 'advance';
+          return scheduler.post({
+            type: 'StageRequested',
+            projectId,
+            storyId,
+            stageId: story.stageId,
+            transition,
+            at: story.authorisedAt ?? new Date().toISOString(),
+          });
+        }
+        return;
       }
       return notifyScheduler(scheduler, execution, index, projectId, storyId, command);
     },
@@ -427,6 +502,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         env: runEnv,
         config: runConfig,
         permissions: broker,
+        questions,
         implementationActive: (projectId: string) => execution.activeImplementationRuns(projectId) > 0,
         aiDisabledReason: () => setup.aiDisabledReason(),
         onUpdated: (projectId: string, featureId: string) => {
@@ -678,6 +754,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         // US-146: the reopen at start defers the watcher until the first screen is interactive.
         await contexts.activate(id, project.workspacePath, project.specRoot, { deferWatch: deferWatchFor === id });
         syncFeatures(id);
+        // US-165 AC-1: validate and cache the pipeline on open (file reads only, no Git: NFR-036).
+        refreshPipeline(id, false);
       },
     },
     newId: randomUUID,
@@ -828,6 +906,46 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       emit?.('pending.changed', { projectId: pending.projectId });
     },
   });
+  // US-156 (ADR-034): blocking agent questions; only `questions.answer` from the renderer answers them (NFR-037).
+  const questionStore = new QuestionRepository(database.sqlite);
+  const questions = new QuestionBroker({
+    store: questionStore,
+    runs: { setAwaitingAnswer: (runId, waiting) => execution.setRunStatus(runId, waiting ? 'awaiting_answer' : 'running') },
+    now: () => new Date().toISOString(),
+    newId: randomUUID,
+    onUpdated: (projectId, runId) => {
+      if (closing) return;
+      emit?.('questions.updated', { projectId, runId });
+      emit?.('pending.changed', { projectId });
+      projectChanged(projectId);
+    },
+    onAsked: (batch) => {
+      if (closing) return;
+      emit?.('questions.asked', { ...batch, notify: settingsStore.execDefaults().notifications });
+    },
+  });
+  // US-162: the user confirms or overrides assumptions in the review.
+  // US-176 (FR-148): the review of a pipeline story covers the assumptions of every stage run of its pass.
+  const passRunsUpTo = (runId: string): string[] => {
+    const passId = execution.run(runId)?.passId;
+    if (!passId) return [runId];
+    const ids = execution.passRuns(passId).map((r) => r.id);
+    return ids.includes(runId) ? ids.slice(0, ids.indexOf(runId) + 1) : [runId];
+  };
+  const assumptions = new AssumptionService({
+    store: questionStore,
+    runs: {
+      setNeedsCorrection: (runId) => execution.setNeedsCorrection(runId),
+      projectOf: (runId) => execution.run(runId)?.projectId,
+      passRunsUpTo,
+    },
+    now: () => new Date().toISOString(),
+    onChanged: (projectId, runId) => {
+      if (closing) return;
+      emit?.('questions.updated', { projectId, runId });
+      projectChanged(projectId);
+    },
+  });
   const pendingOf = (projectId: string) =>
     pendingDecisions({
       stories: index.stories(projectId),
@@ -835,6 +953,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       storyOfRun: (runId) => execution.run(runId)?.storyId ?? null,
       recommendations: execution.openRecommendations(projectId),
       epicsReady: epicReviews.awaitingReview(projectId),
+      questions: questions.pendingBatches(projectId),
     });
   const runEnv = async (projectId: string) => {
     const [provider, agent] = await Promise.all([setup.providerEnv(), settings.resolveEnvWithSecrets(projectId)]);
@@ -865,21 +984,111 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     env: (projectId) => runEnv(projectId),
     now: () => new Date().toISOString(),
   });
+  // US-167 (FR-142, ADR-033): transition gates after stage runs, Continue anyway and Back to Ready.
+  const ACTIVE_RUN_STATUSES = new Set(['preparing', 'running', 'awaiting_approval', 'awaiting_answer']);
+  const stageGates: StageOrchestrator = new StageOrchestrator({
+    stages: (projectId, storyId) => pipelines.passStages(projectId, storyId),
+    board,
+    story: (projectId, storyId) => {
+      const s = index.stories(projectId).find((r) => r.storyId === storyId);
+      return s && { status: s.status, subState: s.subState, approval: s.approval, stageId: s.stageId ?? null };
+    },
+    lastRun: (projectId, storyId) => {
+      const id = execution.lastRunId(projectId, storyId);
+      const run = id ? execution.run(id) : undefined;
+      if (!run) return undefined;
+      return {
+        runId: run.id,
+        stageId: run.stageId ?? null,
+        completed: run.status === 'completed' || run.status === 'completed_no_result',
+        active: ACTIVE_RUN_STATUSES.has(run.status),
+      };
+    },
+    openBlockingQuestions: (runId) => questionStore.forRun(runId).filter((q) => q.blocking && q.status === 'open').length,
+    stop: (projectId, storyId, reason) => {
+      execution.setSubState(projectId, storyId, 'failed');
+      execution.setStatusNotice(projectId, storyId, reason);
+    },
+    notice: (projectId, storyId, text) => execution.setStatusNotice(projectId, storyId, text),
+    log: (runId, text) => {
+      const seq = (execution.run(runId)?.lastEventSeq ?? 0) + 1;
+      execution.appendEvents(runId, [{ seq, ts: new Date().toISOString(), type: 'output', payload: { type: 'output', text } }]);
+    },
+    requestStage: (projectId, storyId, stageId, transition, trigger) =>
+      scheduler.post({
+        type: 'StageRequested',
+        projectId,
+        storyId,
+        stageId,
+        transition,
+        trigger,
+        at: index.stories(projectId).find((s) => s.storyId === storyId)?.authorisedAt ?? new Date().toISOString(),
+      }),
+    cancelRun: async (runId): Promise<void> => {
+      await runs.cancel(runId);
+    },
+    // US-170 AC-3: Back to Ready keeps the story branch like Reject (listed under the rejected branches).
+    keepBranch: (projectId, storyId) => {
+      const runId = execution.lastRunId(projectId, storyId);
+      const space = runId ? execution.executionSpace(runId) : undefined;
+      if (space?.mode === 'worktree' && space.branch) execution.addRejectedBranch(projectId, storyId, space.branch);
+    },
+    // US-170 (FR-144, UC-059): corrections return a story in Review to a stage of the pass that brought it there.
+    corrections: {
+      reviewPass: (projectId, storyId) => pipelines.reviewPass(projectId, storyId) !== undefined,
+      reopenPass: (projectId, storyId) => pipelines.reopenPass(projectId, storyId) !== undefined,
+      endPass: (projectId, storyId) => pipelines.endPass(projectId, storyId, 'review'),
+      passRuns: (projectId, storyId) => {
+        const pass = pipelines.openPass(projectId, storyId) ?? pipelines.reviewPass(projectId, storyId);
+        return pass
+          ? execution
+              .passRuns(pass.id)
+              .filter((r) => r.stageId)
+              .map((r) => ({ runId: r.id, stageId: r.stageId!, changedFiles: execution.runResult(r.id)?.computedFiles.length ?? 0 }))
+          : [];
+      },
+      get: (projectId, storyId) => execution.correction(projectId, storyId) ?? null,
+      set: (projectId, storyId, value) => execution.setCorrection(projectId, storyId, value),
+      request: async (projectId, storyId, stageId, parentRunId) => {
+        const at = new Date().toISOString();
+        execution.setStatusNotice(projectId, storyId, null);
+        // A stage that has not run in this pass has no session to resume: a fresh correction run gets the feedback.
+        const parent = parentRunId ?? execution.lastRunId(projectId, storyId);
+        if (!parentRunId) {
+          const correction = execution.correction(projectId, storyId);
+          if (correction) execution.setCorrection(projectId, storyId, { ...correction, fresh: true });
+        }
+        await scheduler.post(
+          parent
+            ? { type: 'CorrectionRequested', projectId, storyId, at, parentRunId: parent, stage: { stageId, transition: 'return' } }
+            : { type: 'StageRequested', projectId, storyId, stageId, transition: 'return', at },
+        );
+      },
+    },
+  });
+  const coreSpaces = new CoreExecutionSpaces({
+    workspace: workspaceOf,
+    settings: projectSettingsOf,
+    index,
+    store: execution,
+    spaces: spaceManager,
+    snapshots: (projectId) => new SnapshotStore(snapshotRoot(options.appDataDir, projectId)),
+  });
   const runs = new ExecutionService({
     store: execution,
-    spaces: new CoreExecutionSpaces({
-      workspace: workspaceOf,
-      settings: projectSettingsOf,
-      index,
-      store: execution,
-      spaces: spaceManager,
-      snapshots: (projectId) => new SnapshotStore(snapshotRoot(options.appDataDir, projectId)),
+    spaces: coreSpaces,
+    prompts: new ContextPromptBuilder(workspaceOf, index, execution, skills, undefined, {
+      settings: (projectId, stageId) => pipelines.stageSettings(projectId, stageId),
+      skill: (projectId, name) => skills.resolveStage(projectId, name),
+      pass: (passId) => pipelineStore.pass(passId),
+      questions: (runId) => questionStore.forRun(runId),
+      assumptions: (runId) => questionStore.assumptionsForRun(runId),
     }),
-    prompts: new ContextPromptBuilder(workspaceOf, index, execution, skills),
     adapter: agentAdapter,
     env: runEnv,
     config: runConfig,
     permissions: broker,
+    questions,
     resumeSession: (request) => {
       // US-059 AC-3: a correction the user started as a fresh run does not resume.
       if (request.startKind === 'correct' && execution.correction(request.projectId, request.storyId)?.fresh) return undefined;
@@ -894,6 +1103,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const result = await board.system(projectId, storyId, 'completeRun');
         if (!result.ok) throw new Error(result.reason);
       },
+      // US-167 (FR-142): the transition gate after a completed stage run; the next stage is queued after the run ended.
+      stageCompleted: async (projectId, storyId, stage, completion): Promise<(() => Promise<void>) | undefined> =>
+        (
+          await stageGates.onStageFinished({
+            projectId,
+            storyId,
+            runId: completion.runId,
+            stageId: stage.stageId,
+            report: completion.report,
+          })
+        ).after,
     },
     onFinished: (request, outcome) => {
       if (request.startKind === 'correct') execution.setCorrection(request.projectId, request.storyId, null);
@@ -932,6 +1152,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const specSnapshots = (projectId: string) => new SnapshotStore(snapshotRoot(options.appDataDir, projectId));
   const specRuns = new SpecRunService({
     store: execution,
+    // US-160: spec and analysis runs ask blocking questions; open ones gate *Keep* of the ended run.
+    questions: {
+      ask: (run, ask, transport) => questions.ask(run, ask, transport),
+      cancelRun: (runId) => questions.cancelRun(runId),
+      openCount: (runId) => questionStore.forRun(runId).filter((q) => q.status === 'open' && q.blocking).length,
+    },
     snapshots: {
       capture: async (projectId, folder) => {
         const dir = specFolder(projectId, folder);
@@ -1000,6 +1226,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // US-083: AI review and clarification of wizard drafts (read-only feature_review runs).
   const reviews = new FeatureReviewService({
+    questions,
     wizards: wizardStore,
     runs: execution,
     adapter: agentAdapter,
@@ -1049,6 +1276,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   // US-029: AI quality checks (read-only runs) and their findings.
   const quality = new QualityService({
+    questions,
     skills,
     instructions: projectInstructions,
     store: execution,
@@ -1398,10 +1626,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const setupChecklistOf = async (projectId: string) => {
     const layout = specLayout(specRootOf(projectId));
     const intent = index.artifacts(projectId).find((a) => a.path === layout.intentPath);
-    const [skillList, implementation, pendingChecks] = await Promise.all([
+    const [skillList, implementation, pendingChecks, pipeline] = await Promise.all([
       skills.list(projectId),
       skills.resolve(projectId, 'implementation'),
       checks.pending(projectId),
+      pipelines.get(projectId),
     ]);
     const baseDod = baseSkill('implementation').dod;
     return setupChecklist({
@@ -1414,6 +1643,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       checkCount: pendingChecks.checks.length,
       approvalRules: rules.effective(projectId).filter((r) => !r.disabled).length,
       aiAvailable: setup.capabilities()?.aiAvailable ?? false,
+      pipeline: { source: pipeline.source, valid: pipeline.valid, issues: pipeline.issues.length, template: pipeline.template },
     });
   };
 
@@ -1478,6 +1708,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   for (const crashed of execution.interruptActiveRuns()) {
     if (crashed.process) void killOrphan(crashed.process).catch(() => undefined);
   }
+  // US-160 AC-4: open questions of ended runs without a story (spec, analysis, …) can still be answered; those of
+  // story runs are asked again by *Resume* (US-159).
+  questions.restore(
+    questionStore.open().flatMap((q) => {
+      const run = execution.run(q.runId);
+      return run && run.storyId === null ? [{ ...q, projectId: run.projectId, storyId: null }] : [];
+    }),
+  );
+  /** A spec review with the number of its open questions (US-160 AC-4). */
+  const withQuestions = <T extends { runId: string }>(review: T | undefined) =>
+    review ? { ...review, openQuestions: specRuns.openQuestions(review.runId) } : null;
 
   // ADR-009: queues are re-evaluated at startup.
   for (const p of await projects.list()) {
@@ -1488,12 +1729,44 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   await scheduler.post({ type: 'Startup' });
 
   /** Why the agent session of a story's last run cannot be resumed for corrections (US-059), or null. */
-  const correctionBlocker = (projectId: string, storyId: string): string | null => {
+  const correctionBlocker = (projectId: string, storyId: string): string | null => sessionBlocker(execution.lastRunId(projectId, storyId));
+  /** Why the agent session of a run cannot be resumed, or null. */
+  const sessionBlocker = (runId: string | undefined): string | null => {
     const adapter = agentAdapter;
     if (!adapter) return 'No agent adapter is available.';
     if (!adapter.capabilities().resume) return 'The agent cannot resume sessions.';
-    const runId = execution.lastRunId(projectId, storyId);
     return runId && execution.run(runId)?.agentSessionId ? null : 'The previous run has no agent session.';
+  };
+  /** US-170 AC-1: the stages of the story's pass a correction can return to, with the resumability of each session. */
+  const correctionStages = async (projectId: string, storyId: string) => {
+    const targets = await stageGates.correctionTargets(projectId, storyId);
+    if (!targets) return null;
+    return {
+      stages: targets.stages.map((s) => {
+        const reason = s.runId ? sessionBlocker(s.runId) : `${s.name} has not run in this pass.`;
+        return { id: s.id, name: s.name, writeScope: s.writeScope, resumable: reason === null, reason };
+      }),
+      defaultStageId: targets.defaultStageId,
+      /** Stages with a run in the pass (a stage without one starts fresh anyway). */
+      ran: new Set(targets.stages.filter((s) => s.runId).map((s) => s.id)),
+    };
+  };
+  /** US-170 AC-1/AC-4 (UC-059): corrections to a stage; like US-059, a session that cannot be resumed needs `fresh`. */
+  const returnToStage = async (projectId: string, storyId: string, stageId: string, feedback: string, fresh?: boolean) => {
+    if (!fresh) {
+      const options = await correctionStages(projectId, storyId);
+      const stage = options?.stages.find((s) => s.id === stageId);
+      if (stage && !stage.resumable && options!.ran.has(stage.id)) {
+        return {
+          ok: false as const,
+          reason: `The agent session of ${stage.name} cannot be resumed (${stage.reason}). Start a fresh run of the stage instead.`,
+        };
+      }
+    }
+    const moved = await stageGates.returnToStage(projectId, storyId, stageId, feedback, { fresh: fresh ?? false });
+    // US-091: pending in-flight feedback was used for this correction.
+    if (moved.ok) inFlightDecisions.clearFeedback(projectId, storyId);
+    return moved;
   };
   const suggestions = suggestRules(SETUP_COMMANDS);
   const env = systemEnvironment();
@@ -1609,6 +1882,60 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return result;
     },
     'pending.list': async ({ projectId }) => pendingOf(projectId),
+    'questions.pending': async ({ projectId }) => ({
+      questions: questions
+        .pending()
+        .filter((q) => q.projectId === projectId)
+        .map(({ id, runId, storyId, batchId, seq, text, why, ruleIds, options, recommendedOptionId, allowOwn, askedAt }) => ({
+          id,
+          runId,
+          storyId,
+          batchId,
+          seq,
+          text,
+          why,
+          ruleIds,
+          options,
+          recommendedOptionId,
+          allowOwn,
+          askedAt,
+        })),
+    }),
+    'questions.openBatch': async ({ batchId }) => {
+      questions.openBatch(batchId);
+      return { ok: true as const };
+    },
+    'questions.history': async ({ runId }) => ({
+      questions: questionStore.forRun(runId).map((q) => {
+        const option =
+          q.answer && 'optionId' in q.answer ? q.options.find((o) => o.id === (q.answer as { optionId: string }).optionId) : undefined;
+        const own = q.answer !== null && 'text' in q.answer;
+        return {
+          id: q.id,
+          batchId: q.batchId,
+          seq: q.seq,
+          text: q.text,
+          status: q.status,
+          answer: own ? (q.answer as { text: string }).text : (option?.label ?? null),
+          // An assumption's answer is the agent's own choice, not the user's (US-161).
+          ownAnswer: own && q.blocking,
+          rationale: q.rationale,
+          assumption: !q.blocking,
+          askedAt: q.askedAt,
+          answeredAt: q.answeredAt,
+        };
+      }),
+    }),
+    'assumptions.list': async ({ runId }) => ({
+      assumptions: assumptions.list(runId),
+      needsCorrection: passRunsUpTo(runId).some((id) => execution.needsCorrection(id)),
+      feedback: assumptions.correctionFeedback(runId),
+    }),
+    'assumptions.confirm': async ({ runId, questionIds }) => assumptions.confirm({ runId, ...(questionIds ? { questionIds } : {}) }),
+    'assumptions.override': async (input) =>
+      assumptions.override(input.questionId, 'optionId' in input ? { optionId: input.optionId } : { text: input.text }),
+    'questions.answer': async (input) =>
+      questions.answer(input.questionId, 'optionId' in input ? { optionId: input.optionId } : { text: input.text }),
     'permission.decide': async ({ id, decision, message, alwaysAllow }) => {
       const pending = broker.pending().find((p) => p.id === id);
       if (!pending) return { ok: false as const, reason: `No pending permission request ${id}.` };
@@ -1735,17 +2062,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         if (projectId) projectChanged(projectId);
         return saved;
       }),
-    'specs.keep': async ({ runId }) => specRuns.keep(runId),
+    'specs.keep': async ({ runId, withoutAnswers }) => specRuns.keep(runId, withoutAnswers ? { withoutAnswers } : {}),
     'specs.discard': async ({ runId }) => specRuns.discard(runId),
     'specs.fix': async ({ runId }) => specRuns.fix(runId),
-    'specs.review': async ({ runId }) => specRuns.review(runId) ?? null,
-    'specs.openAnalysis': async ({ projectId }) => specRuns.openAnalysis(projectId) ?? null,
+    'specs.review': async ({ runId }) => withQuestions(specRuns.review(runId)),
+    'specs.openAnalysis': async ({ projectId }) => withQuestions(specRuns.openAnalysis(projectId)),
     'specs.analysisAvailable': async ({ projectId }) => {
       const workspace = paths.get(projectId);
       return { available: workspace !== undefined && (await service.hasCode(workspace, specRootOf(projectId))) };
     },
     'specs.openReview': async ({ projectId, target }) =>
-      execution.openSpecReview(projectId, specTargetFolder(target, specRootOf(projectId))) ?? null,
+      withQuestions(execution.openSpecReview(projectId, specTargetFolder(target, specRootOf(projectId)))),
     'specCommit.status': async ({ projectId }) => {
       const workspace = paths.get(projectId);
       if (!workspace || vcsModes.get(projectId) !== 'git') return { files: [], message: '' };
@@ -1766,7 +2093,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const lastRunId = execution.lastRunId(projectId, storyId);
       const space = lastRunId ? execution.executionSpace(lastRunId) : undefined;
       if (action === 'retry') execution.setRetryMode(projectId, storyId, reuseBranch ? 'reuse' : 'fresh');
-      const result = await board.runAction(projectId, storyId, action);
+      // US-170 AC-3: discarding a stopped stage run is Back to Ready — it ends the pass and keeps the branch.
+      const inStage = action === 'discard' && !!index.stories(projectId).find((s) => s.storyId === storyId)?.stageId;
+      const result = inStage ? await stageGates.backToReady(projectId, storyId) : await board.runAction(projectId, storyId, action);
+      // US-159 AC-3: a fresh retry and a discard end the questions the stopped run left open; Resume asks them again.
+      if (result.ok && lastRunId && (action === 'retry' || action === 'discard')) questions.cancelRun(lastRunId);
       // AC-3: discard offers to remove the run's worktree (the branch is kept).
       if (
         result.ok &&
@@ -1784,16 +2115,23 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const lastRunId = execution.lastRunId(projectId, storyId) ?? null;
       const run = lastRunId ? execution.run(lastRunId) : undefined;
       const space = lastRunId ? execution.executionSpace(lastRunId) : undefined;
+      // US-170 AC-3: a stopped stage run is retried or resumed in its stage.
+      const stageId = run?.stageId && index.stories(projectId).find((s) => s.storyId === storyId)?.stageId;
+      const stage = stageId ? (await pipelines.passStages(projectId, storyId)).find((s) => s.id === stageId) : undefined;
       return {
         lastRunId,
         resumable: Boolean(run?.agentSessionId) && (agentAdapter?.capabilities().resume ?? false),
         gitMode: vcsModes.get(projectId) === 'git',
         hasWorktree: Boolean(space?.mode === 'worktree' && space.worktreePath && existsSync(space.worktreePath)),
+        stage: stage ? { id: stage.id, name: stage.name } : null,
       };
     },
     'review.approve': async ({ projectId, storyId }) => {
       const moved = await board.move(projectId, storyId, 'done', null);
       if (!moved.ok) return moved;
+      // US-162 AC-3: approval confirms the assumptions the user left unconfirmed.
+      const approvedRun = execution.lastRunId(projectId, storyId);
+      if (approvedRun) assumptions.confirm({ runId: approvedRun });
       const project = await projects.get(projectId);
       const stories = index.stories(projectId).map((s) => s.storyId);
       const branches = Object.fromEntries(
@@ -1833,9 +2171,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     // US-059: corrections resume the agent session of the reviewed run, or start fresh on the same branch.
     'review.correctionOptions': async ({ projectId, storyId }) => {
       const reason = correctionBlocker(projectId, storyId);
-      return { resumable: reason === null, reason };
+      const options = await correctionStages(projectId, storyId);
+      return {
+        resumable: reason === null,
+        reason,
+        ...(options ? { stages: options.stages, defaultStageId: options.defaultStageId } : {}),
+      };
     },
     'review.requestCorrections': async ({ projectId, storyId, feedback, fresh }) => {
+      // US-170: a story that came through a pipeline pass returns to the default stage of the pass.
+      const stages = await correctionStages(projectId, storyId);
+      if (stages) return returnToStage(projectId, storyId, stages.defaultStageId, feedback, fresh);
       const blocker = fresh ? null : correctionBlocker(projectId, storyId);
       if (blocker) {
         return {
@@ -1856,7 +2202,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       overlaps: execution.overlaps(projectId, storyId),
       gitMode: vcsModes.get(projectId) === 'git',
     }),
-    'review.fileVersions': async ({ projectId, runId, path }) => reviewFiles.versions(projectId, runId, path),
+    'review.fileVersions': async ({ projectId, runId, path, scope }) => reviewFiles.versions(projectId, runId, path, scope),
+    // US-171 (FR-151): the stage timeline of the story's pass and the overall diff of its branch.
+    'stories.timeline': async ({ projectId, storyId }) =>
+      storyTimeline(
+        {
+          store: execution,
+          pass: (p, s) => pipelines.openPass(p, s) ?? pipelines.reviewPass(p, s),
+          stages: (p, s) => pipelines.passStages(p, s),
+          questions: (runId) => questionStore.forRun(runId),
+          skillHash: async (p, name) => (await skills.resolveStage(p, name))?.uses.contentHash,
+          story: (p, s) => {
+            const story = index.stories(p).find((x) => x.storyId === s);
+            return story && { status: story.status, stageId: story.stageId ?? null, subState: story.subState ?? null };
+          },
+          storyChanges: (p, runId) => coreSpaces.storyChanges(p, runId),
+          gitMode: (p) => vcsModes.get(p) === 'git',
+        },
+        projectId,
+        storyId,
+      ),
     'review.openFile': async ({ projectId, runId, path }) => {
       if (!options.openPath) throw new IpcError('UNAVAILABLE', 'Opening files is not available in this process.');
       await options.openPath(reviewFiles.resolve(projectId, runId, path));
@@ -2075,6 +2440,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         projectId: r.projectId,
         storyId: r.storyId,
         title: index.stories(r.projectId).find((s) => s.storyId === r.storyId)?.title ?? r.storyId,
+        // US-159 AC-4: the close dialog names runs waiting for an answer.
+        awaitingAnswer: execution.run(r.runId)?.status === 'awaiting_answer',
       })),
     'runs.interruptAll': async () => {
       await runs.shutdown();
@@ -2086,8 +2453,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const projectId = execution.run(runId)?.projectId;
       if (used.length === 0 || !projectId) return used.map((u) => ({ ...u, changed: false }));
       const current = await skills.all(projectId).catch(() => undefined);
-      return used.map((u) => ({ ...u, changed: !!current && current.skills[u.artifact].uses.contentHash !== u.contentHash }));
+      // Stage runs record their stage skill from US-166 on; `run_skill` rows so far name artifact skills only.
+      return used.map((u) => ({
+        ...u,
+        changed: !!current && u.artifact !== 'stage' && current.skills[u.artifact].uses.contentHash !== u.contentHash,
+      }));
     },
+    'runs.decisions': async ({ runId }) => ({
+      decisions: execution.runDecisions(runId),
+      rules: execution.runSkills(runId).flatMap((u) => u.rules.map((r) => ({ artifact: u.artifact, id: r.id, text: r.text }))),
+    }),
     'runs.result': async ({ runId }) => execution.runResult(runId) ?? null,
     'runs.events': async ({ runId, afterSeq, limit }) => execution.runEvents(runId, afterSeq ?? 0, limit ?? -1),
     'runs.search': async ({ runId, query }) => ({
@@ -2117,15 +2492,27 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         provider: meta.get(r.id)?.provider ?? null,
         model: meta.get(r.id)?.model ?? null,
         usage: meta.get(r.id)?.usage ?? null,
+        stageId: r.stageId ?? null,
+        passId: r.passId ?? null,
+        stageSeq: r.stageSeq ?? null,
+        stageTransition: r.stageTransition ?? null,
       }));
     },
     'projectSettings.get': ({ projectId }) => projectSettings.get(projectId),
+    'pipeline.get': ({ projectId }) => pipelines.get(projectId),
+    'pipeline.validate': ({ projectId, pipeline }) => pipelines.validate(projectId, pipeline),
+    'pipeline.preview': (input) =>
+      pipelines.preview(input.projectId, 'template' in input ? { template: input.template } : { pipeline: input.pipeline }),
+    'pipeline.save': ({ projectId, pipeline, expectedHash }) => pipelineSaved(pipelines.save(projectId, pipeline, expectedHash)),
+    'pipeline.applyTemplate': ({ projectId, template, expectedHash }) =>
+      pipelineSaved(pipelines.applyTemplate(projectId, template, expectedHash)),
     'skills.list': ({ projectId }) => skills.list(projectId),
-    'skills.get': ({ projectId, artifact }) => skills.detail(projectId, artifact),
-    'skills.customize': ({ projectId, artifact }) => changedSkills(projectId, skills.customize(projectId, artifact)),
-    'skills.save': ({ projectId, artifact, form, expectedHash }) =>
-      changedSkills(projectId, skills.save(projectId, artifact, form, expectedHash)),
-    'skills.reset': ({ projectId, artifact }) => changedSkills(projectId, skills.reset(projectId, artifact)),
+    'skills.get': ({ projectId, artifact, name }) => skills.detail(projectId, artifact, name),
+    'skills.customize': ({ projectId, artifact, name }) => changedSkills(projectId, skills.customize(projectId, artifact, name)),
+    'skills.save': ({ projectId, artifact, name, form, expectedHash }) =>
+      changedSkills(projectId, skills.save(projectId, artifact, form, expectedHash, name)),
+    'skills.reset': ({ projectId, artifact, name }) => changedSkills(projectId, skills.reset(projectId, artifact, name)),
+    'skills.createStage': ({ projectId, name }) => changedSkills(projectId, skills.createStage(projectId, name)),
     'skills.importCandidates': ({ projectId }) => skills.importCandidates(projectId),
     'checks.pending': ({ projectId }) => checks.pending(projectId),
     'checks.confirm': async ({ projectId, fingerprint }) => {
@@ -2146,10 +2533,41 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       projectSettings.saveInstructions(projectId, content, expectedHash),
     'board.get': async ({ projectId }) => {
       contexts.require(projectId);
-      return board.board(projectId);
+      const data = await board.board(projectId);
+      // US-168 (FR-143): the board's columns come from the project pipeline; each card knows its allowed targets.
+      const stages = (await pipelines.effective(projectId)).stages;
+      const states = new Map(index.stories(projectId).map((s) => [s.storyId, s]));
+      for (const column of data.columns) {
+        for (const card of column.cards) {
+          const s = states.get(card.storyId);
+          const state = s && { status: s.status, subState: s.subState, approval: s.approval, stageId: s.stageId ?? null };
+          if (state) Object.assign(card, { targets: moveTargets(state, stages) });
+          // US-167: Stage n of m and the stage actions (Move to <next>, Continue anyway, Back to Ready).
+          if (column.status !== 'in_progress') continue;
+          const actions = await stageGates.actions(projectId, card.storyId, state);
+          Object.assign(card, { stage: actions && { ...actions.stage, ...actions, stage: undefined } });
+        }
+      }
+      return { ...data, stages: stages.map((s) => ({ id: s.id, name: s.name, gate: s.gate })) };
     },
     'board.recheck': ({ projectId, storyId }) => board.recheck(projectId, storyId),
-    'board.move': ({ projectId, storyId, to, beforeStoryId }) => board.move(projectId, storyId, to, beforeStoryId),
+    'board.move': async ({ projectId, storyId, to, beforeStoryId, stageId }) => {
+      // US-166: a move to a pipeline stage (In Progress with `stageId`) runs that stage.
+      if (stageId) {
+        return board.stage(projectId, storyId, 'moveToStage', 'human', {
+          stages: await pipelines.passStages(projectId, storyId),
+          targetStageId: stageId,
+        });
+      }
+      // US-168: a card in a work stage dropped on Ready goes Back to Ready (the pass ends).
+      const story = index.stories(projectId).find((s) => s.storyId === storyId);
+      if (to === 'ready' && story?.status === 'in_progress' && story.stageId) return stageGates.backToReady(projectId, storyId);
+      return board.move(projectId, storyId, to, beforeStoryId);
+    },
+    'stories.continueAnyway': ({ projectId, storyId }) => stageGates.continueAnyway(projectId, storyId),
+    'stories.backToReady': ({ projectId, storyId }) => stageGates.backToReady(projectId, storyId),
+    'stories.returnToStage': ({ projectId, storyId, stageId, feedback, fresh }) =>
+      returnToStage(projectId, storyId, stageId, feedback, fresh),
     'board.startEpic': ({ projectId, epicId }) => plans.startEpic(projectId, epicId),
     'plan.startWave': ({ projectId, wave }) => planCall(() => plans.startWave(projectId, wave)),
     'projects.gitAvailable': async () => ({ available: await service.gitAvailable() }),
@@ -2225,6 +2643,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       stopMergeTimer();
       await merges.idle();
       broker.shutdown();
+      questions.shutdown();
       await runs.shutdown();
       await scheduler.idle();
       await Promise.allSettled([specRuns.idle(), quality.idle(), clarifications.idle(), merges.idle(), chat.idle(), workshop.idle()]);

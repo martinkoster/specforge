@@ -199,6 +199,8 @@ describe('US-048: run events and execution spaces', () => {
       baseRef: 'abc',
       stackedOn: ['specforge/US-000'],
       snapshotId: null,
+      sharedWithRun: null,
+      stageBaseRef: null,
     });
   });
 });
@@ -591,13 +593,74 @@ describe('US-117 AC-3: run_skill rows', () => {
         mode: 'extend' as const,
         contentHash: 'a'.repeat(64),
         baseVersion: 'abc123',
+        rules: [],
       },
-      { artifact: 'implementation' as const, source: 'base' as const, mode: null, contentHash: 'b'.repeat(64), baseVersion: 'abc123' },
+      {
+        artifact: 'implementation' as const,
+        source: 'base' as const,
+        mode: null,
+        contentHash: 'b'.repeat(64),
+        baseVersion: 'abc123',
+        rules: [{ id: 'IMP-1', text: 'Tests first' }],
+      },
     ];
     store.saveRunSkills(runId, uses);
     expect(store.runSkills(runId)).toEqual([uses[1], uses[0]]);
     store.saveRunSkills(runId, [uses[0]!]);
     expect(store.runSkills(runId)).toEqual([uses[0]]);
+  });
+});
+
+describe('US-149 AC-4: run_skill.rules_json', () => {
+  it('stores the rule snapshot of the skill version a run used; rows without one read as no rules', async () => {
+    const { store, db } = await setup();
+    const runId = store.createRun('p1', { storyId: null, kind: 'generate', startKind: null, trigger: 'SpecGeneration' });
+    const rules = [
+      { id: 'IMP-1', text: 'Write the failing tests first' },
+      { id: 'IMP-9', text: 'No new deps' },
+    ];
+    const use = {
+      artifact: 'implementation' as const,
+      source: 'project' as const,
+      mode: 'extend' as const,
+      contentHash: 'c'.repeat(64),
+      baseVersion: 'v',
+      rules,
+    };
+    store.saveRunSkills(runId, [use]);
+    expect(store.runSkills(runId)).toEqual([use]);
+    db.sqlite
+      .prepare(
+        "insert into run_skill (run_id, artifact, source, mode, content_hash, base_version) values (?, 'stories', 'base', null, 'h', 'v')",
+      )
+      .run(runId);
+    expect(store.runSkills(runId).find((u) => u.artifact === 'stories')?.rules).toEqual([]);
+  });
+});
+
+describe('US-151 AC-1/AC-3: run_decision', () => {
+  it('stores the decision log of a run in report order, replaces it on a second save, and an empty list stores none', async () => {
+    const { store, db } = await setup();
+    const runId = store.createRun('p1', { storyId: null, kind: 'generate', startKind: null, trigger: 'SpecGeneration' });
+    const decisions = [
+      { seq: 1, text: 'Tests first', ruleIds: ['IMP-1'], unknownRuleIds: [], rationale: 'TDD', deviation: false, deviationReason: null },
+      {
+        seq: 2,
+        text: 'Added zod',
+        ruleIds: ['IMP-4', 'IMP-77'],
+        unknownRuleIds: ['IMP-77'],
+        rationale: 'Validation',
+        deviation: true,
+        deviationReason: 'Already used',
+      },
+    ];
+    store.saveDecisions(runId, decisions);
+    expect(store.runDecisions(runId)).toEqual(decisions);
+    store.saveDecisions(runId, decisions.slice(0, 1));
+    expect(store.runDecisions(runId)).toEqual(decisions.slice(0, 1));
+    store.saveDecisions(runId, []);
+    expect(store.runDecisions(runId)).toEqual([]);
+    expect((db.sqlite.prepare('select count(*) as n from run_decision').get() as { n: number }).n).toBe(0);
   });
 });
 

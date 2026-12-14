@@ -14,6 +14,9 @@
 @import './components/empty.css';
 @import './components/segmented.css';
 @import './components/gallery.css';
+@import './components/decision-log.css';
+@import './components/question-card.css';
+@import './components/stage-timeline.css';
 @import './areas/shell.css';
 @import './areas/start.css';
 @import './areas/projects.css';
@@ -27,5 +30,6 @@
 @import './areas/setup.css';
 @import './areas/executions.css';
 @import './areas/settings.css';
+@import './areas/pipeline.css';
 @import './areas/features.css';
 @import './utilities.css';

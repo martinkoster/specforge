@@ -154,3 +154,32 @@ describe('US-126 AC-5: no agent run may write .specforge/** (skills, project set
     expect(builtInDenial(ctx({ runKind: 'analyze', toolName: 'Read', writes: [] }))).toBeUndefined();
   });
 });
+
+describe('US-165 AC-5: no agent run may write the project pipeline (.specforge/pipeline.yaml)', () => {
+  const kinds = ['implement', 'correct', 'workshop', 'generate', 'refine', 'analyze', 'chat', 'quality_check'];
+  it.each(kinds)('%s runs are denied, whatever the write scope', (runKind) => {
+    for (const toolName of ['Write', 'Edit', 'MultiEdit'])
+      expect(builtInDenial(ctx({ runKind, toolName, writes: ['.specforge/pipeline.yaml'], writeScope: '.specforge' }))).toMatch(
+        /\.specforge/,
+      );
+  });
+});
+
+describe('US-166 AC-4: stage write scopes (ADR-033)', () => {
+  it('write scope none denies every tool except the read-only tools and the question tool, without a prompt', () => {
+    for (const toolName of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'TodoWrite'])
+      expect(builtInDenial(ctx({ toolName, writes: toolName === 'Write' ? ['src/a.ts'] : [], stageWriteScope: 'none' }))).toMatch(
+        /read-only stage/,
+      );
+    for (const toolName of ['Read', 'Glob', 'Grep', 'LS', 'AskUserQuestion'])
+      expect(builtInDenial(ctx({ toolName, writes: [], stageWriteScope: 'none' }))).toBeUndefined();
+  });
+
+  it('write scope code follows the implementation write rules', () => {
+    expect(builtInDenial(ctx({ toolName: 'Write', writes: ['src/a.ts'], stageWriteScope: 'code' }))).toBeUndefined();
+    expect(builtInDenial(ctx({ toolName: 'Write', writes: ['spec/x.md'], stageWriteScope: 'code' }))).toMatch(
+      /may not change specifications/,
+    );
+    expect(builtInDenial(ctx({ toolName: 'Write', writes: ['.specforge/pipeline.yaml'], stageWriteScope: 'code' }))).toMatch(/\.specforge/);
+  });
+});

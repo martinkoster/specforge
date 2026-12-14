@@ -84,8 +84,8 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       insertLink: prepare(`insert into trace_link (project_id, artifact_path, source_ref, target_ref, link_type, origin)
         values (?, ?, ?, ?, ?, 'ws')`),
       insertStory:
-        prepare(`insert or replace into story (project_id, story_id, epic_id, feature_id, title, board_status, approval_state, size, branch, reworks)
-        values (@projectId, @id, @epicId, @featureId, @title, @status, @approval, @size, @branch, @reworks)`),
+        prepare(`insert or replace into story (project_id, story_id, epic_id, feature_id, title, board_status, approval_state, size, branch, reworks, stage_id)
+        values (@projectId, @id, @epicId, @featureId, @title, @status, @approval, @size, @branch, @reworks, @stageId)`),
       insertDep: prepare(`insert or replace into story_dependency (project_id, from_story, to_story, type, rationale, origin, approved)
         values (?, ?, ?, ?, ?, 'user', ?)`),
       insertEpic: prepare(`insert or replace into epic (project_id, epic_id, feature_id, title, approval_state, review_outcome)
@@ -104,7 +104,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
             where e.project_id = a.project_id and e.artifact_path = a.path) as impacted
         from artifact a where a.project_id = ? and a.parse_state <> 'invalid'`),
       artifacts: prepare('select path, kind, approval_state, parse_state, parse_error from artifact where project_id = ? order by path'),
-      boardStories: prepare(`select s.story_id, s.title, s.size, s.approval_state, s.board_status, s.epic_id, s.reworks,
+      boardStories: prepare(`select s.story_id, s.title, s.size, s.approval_state, s.board_status, s.epic_id, s.reworks, s.stage_id,
           coalesce(st.exec_substate, 'none') as exec_substate, st.board_order, st.status_notice, st.authorised_at,
           q.reason, coalesce(q.waiting_for, '[]') as waiting_for
         from story s
@@ -179,6 +179,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
         size: st.size,
         branch: st.branch,
         reworks: JSON.stringify(st.reworks),
+        stageId: st.stageId ?? null,
       });
     }
     const approved = artifact.approval === 'approved' ? 1 : 0;
@@ -300,6 +301,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       waiting_for: string;
       epic_id: string | null;
       reworks: string;
+      stage_id: string | null;
     }[];
     return rows.map((r) => ({
       storyId: r.story_id,
@@ -315,6 +317,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       authorisedAt: r.authorised_at,
       epicId: r.epic_id,
       reworks: JSON.parse(r.reworks) as string[],
+      stageId: r.stage_id,
     }));
   }
 

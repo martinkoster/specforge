@@ -2,12 +2,16 @@
 // Kanban board (US-038, FR-019–FR-021): columns, human moves through the story state machine, card order.
 import {
   BOARD_STATUSES,
+  applyStageCommand,
   applyStoryCommand,
   moveStory,
   type Approval,
   type BoardStatus,
   type ExecSubState,
+  type Initiator,
   type QueueReason,
+  type StageCommand,
+  type StageContext,
   type StoryCommand,
   type StoryDependency,
   deriveEpicStatus,
@@ -36,6 +40,8 @@ export interface BoardStoryRow {
   epicId?: string | null;
   /** Done stories this rework story changes (`reworks`, US-092). */
   reworks?: string[];
+  /** US-164: current work stage while In Progress (`story.stage_id`); null/absent outside. */
+  stageId?: string | null;
 }
 
 export interface BoardIndex {
@@ -63,6 +69,8 @@ export type BoardCard = Omit<BoardStoryRow, 'order' | 'authorisedAt' | 'epicId' 
   inFlight: { decision: 'continue' | 'cancel' | 'apply_in_corrections'; featureId: string } | null;
   /** Other active or unmerged stories changing the same files (US-107, FR-070). */
   overlaps: StoryOverlap[];
+  /** Unconfirmed assumptions of the story's runs (US-161 AC-3). */
+  assumptions: number;
 };
 
 export interface StoryOverlap {
@@ -99,7 +107,7 @@ export interface BoardServiceDeps {
   reindex(projectId: string, path: string): Promise<unknown>;
   now(): string;
   /** Called after a transition is persisted (→ Scheduler events). */
-  onTransition(projectId: string, storyId: string, command: StoryCommand): void | Promise<void>;
+  onTransition(projectId: string, storyId: string, command: StoryCommand | StageCommand): void | Promise<void>;
   queueOrder?(projectId: string): string[];
   slots?(projectId: string): { active: number; limit: number };
   /** Potentially impacted flags by story (US-086). */
@@ -108,12 +116,21 @@ export interface BoardServiceDeps {
   inFlight?(projectId: string): ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>;
   /** Overlapping file changes by story (`file_touch`, US-107). */
   overlaps?(projectId: string): ReadonlyMap<string, StoryOverlap[]>;
+  /** Unconfirmed assumptions by story (US-161). */
+  assumptions?(projectId: string): ReadonlyMap<string, number>;
   /** Epics in lane order with the stored epic-review outcome (US-039). */
   epics?(projectId: string): { id: string; title: string; laneOrder: number | null; reviewOutcome: string | null }[];
   /** The story branch was merged (FR-115). */
   merged?(projectId: string, storyId: string): boolean;
   /** Why AI actions are disabled (capability gating, US-013), or null. */
   aiDisabledReason?(): string | null;
+  /** Why new stage starts are blocked (invalid pipeline file, US-165 AC-3, FR-137), or null. */
+  stageStartBlock?(projectId: string): Promise<string | null>;
+  /** Pipeline passes (US-166, ADR-032): pinned when a story leaves Ready, ended at Review or back in Ready. */
+  passes?: {
+    start(projectId: string, storyId: string): Promise<unknown>;
+    end(projectId: string, storyId: string, outcome: 'review' | 'ready'): void;
+  };
 }
 
 const ORDER_STEP = 1024;
@@ -134,7 +151,7 @@ const toCard = (
   inFlight: ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>,
   reworked: ReadonlyMap<string, string[]>,
   overlaps: ReadonlyMap<string, StoryOverlap[]>,
-): BoardCard => ({
+): Omit<BoardCard, 'assumptions'> => ({
   ...card,
   epicId: epicId ?? null,
   reworks: reworks ?? [],
@@ -165,12 +182,14 @@ export class BoardService {
     const inFlight = this.deps.inFlight?.(projectId) ?? new Map<string, NonNullable<BoardCard['inFlight']>>();
     const reworked = reworkedBy(rows.map((r) => ({ storyId: r.storyId, reworks: r.reworks ?? [] })));
     const overlaps = this.deps.overlaps?.(projectId) ?? new Map<string, StoryOverlap[]>();
+    const assumptions = this.deps.assumptions?.(projectId) ?? new Map<string, number>();
     return {
       columns: BOARD_STATUSES.map((status) => ({
         status,
-        cards: sortColumn(rows.filter((r) => r.status === status)).map((r) =>
-          toCard(r, dependencies, impacts, inFlight, reworked, overlaps),
-        ),
+        cards: sortColumn(rows.filter((r) => r.status === status)).map((r) => ({
+          ...toCard(r, dependencies, impacts, inFlight, reworked, overlaps),
+          assumptions: assumptions.get(r.storyId) ?? 0,
+        })),
       })),
       lanes: this.lanes(projectId, rows, dependencies),
       queue: this.deps.queueOrder?.(projectId) ?? [],
@@ -225,6 +244,8 @@ export class BoardService {
       // Moving to In Progress starts an agent run: it needs the AI capability (ADR-018).
       const disabled = result.command === 'startImplementation' ? (this.deps.aiDisabledReason?.() ?? null) : null;
       if (disabled) return { ok: false, reason: disabled };
+      const blocked = result.command === 'startImplementation' ? await this.startBlock(projectId) : null;
+      if (blocked) return { ok: false, reason: blocked };
       const written = await this.writeStatus(projectId, storyId, result.state.status, result.state.subState);
       if (!written.ok) return written;
       // The authorisation is persisted before the Scheduler hears of it (crash-safe, service_design.md).
@@ -235,6 +256,10 @@ export class BoardService {
     if (!moved.ok) return moved;
     if (moved.command) await this.deps.onTransition(projectId, storyId, moved.command);
     return { ok: true };
+  }
+
+  private async startBlock(projectId: string): Promise<string | null> {
+    return (await this.deps.stageStartBlock?.(projectId)) ?? null;
   }
 
   private serial<T>(projectId: string, work: () => Promise<T>): Promise<T> {
@@ -291,8 +316,53 @@ export class BoardService {
     return this.writeStatus(projectId, storyId, result.state.status, result.state.subState);
   }
 
-  /** Writes `status` to the story front-matter, re-indexes it and records the execution sub-state. */
-  private async writeStatus(projectId: string, storyId: string, status: BoardStatus, subState: ExecSubState): Promise<MoveOutcome> {
+  /**
+   * A pipeline stage command (US-164, FR-142, ADR-032), validated by the domain against the given stage list (the
+   * story's pinned pass or the project pipeline). Writes `status` and `stage` when they change.
+   */
+  async stage(projectId: string, storyId: string, command: StageCommand, initiator: Initiator, ctx: StageContext): Promise<MoveOutcome> {
+    const done = await this.serial(projectId, async (): Promise<MoveOutcome> => {
+      const story = this.deps.index.stories(projectId).find((r) => r.storyId === storyId);
+      if (!story) return { ok: false, reason: `Unknown story ${storyId}.` };
+      const before = { status: story.status, subState: story.subState, approval: story.approval, stageId: story.stageId ?? null };
+      const result = applyStageCommand(before, command, initiator, ctx);
+      if (!result.ok) return result;
+      const { status, subState, stageId } = result.state;
+      // A person's move that queues a stage run starts an agent: it needs the AI capability (ADR-018).
+      const disabled = initiator === 'human' && subState === 'queued' ? (this.deps.aiDisabledReason?.() ?? null) : null;
+      if (disabled) return { ok: false, reason: disabled };
+      // An invalid pipeline file blocks every new stage start; finishing and leaving stages stay possible (FR-137).
+      const blocked = subState === 'queued' ? await this.startBlock(projectId) : null;
+      if (blocked) return { ok: false, reason: blocked };
+      if (status !== before.status || (stageId ?? null) !== before.stageId) {
+        const written = await this.writeStatus(projectId, storyId, status, subState, stageId ?? null);
+        if (!written.ok) return written;
+      } else {
+        this.deps.index.setSubState(projectId, storyId, subState);
+      }
+      if (before.status === 'ready' && status === 'in_progress') {
+        this.deps.index.setAuthorisedAt(projectId, storyId, this.deps.now());
+        await this.deps.passes?.start(projectId, storyId);
+      }
+      if (before.status === 'in_progress' && (status === 'review' || status === 'ready')) this.deps.passes?.end(projectId, storyId, status);
+      return { ok: true };
+    });
+    if (!done.ok) return done;
+    await this.deps.onTransition(projectId, storyId, command);
+    return { ok: true };
+  }
+
+  /**
+   * Writes `status` (and, for a work stage, `stage`) to the story front-matter, re-indexes it and records the execution
+   * sub-state. Leaving In Progress removes `stage` (US-164 AC-4).
+   */
+  private async writeStatus(
+    projectId: string,
+    storyId: string,
+    status: BoardStatus,
+    subState: ExecSubState,
+    stageId?: string | null,
+  ): Promise<MoveOutcome> {
     const path = this.deps.index.storyPath(projectId, storyId);
     if (!path) return { ok: false, reason: `The file of ${storyId} is not indexed.` };
     const files = this.deps.files(projectId);
@@ -300,7 +370,11 @@ export class BoardService {
     if (!file) return { ok: false, reason: `The file of ${storyId} no longer exists.` };
     await files.writeAtomic(
       path,
-      editFrontMatter(file.content, (doc) => doc.set('status', status)),
+      editFrontMatter(file.content, (doc) => {
+        doc.set('status', status);
+        if (status !== 'in_progress') doc.delete('stage');
+        else if (stageId) doc.set('stage', stageId);
+      }),
       { expectedHash: file.hash },
     );
     await this.deps.reindex(projectId, path);

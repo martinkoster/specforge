@@ -2,8 +2,8 @@
 // Scripted agent for end-to-end tests (US-063, NFR-016): only used in test mode with SPECFORGE_MOCK_AGENT=1. It
 // produces plausible specification artifacts and code through the normal tool/permission path, so the e2e suite
 // exercises SpecForge exactly like a real agent would (runs, permission prompts, reviews).
-import { MockAdapter, dodItemIds, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
-import type { RunRequest } from '@specforge/application';
+import { MockAdapter, decisionReport, dodItemIds, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
+import type { QuestionAskItem, RunRequest } from '@specforge/application';
 
 const write = (file_path: string, content: string): MockStep => ({ type: 'tool', toolName: 'Write', input: { file_path, content } });
 
@@ -424,6 +424,11 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     if (cost) steps.push({ type: 'usage', usage: { costUsd: Number(cost), inputTokens: 1000, outputTokens: 100 } });
     // US-107 (FR-070): stories about the session all edit the same file, so parallel runs overlap.
     if (/\bsession\b/i.test(title)) steps.push(write('src/auth/session.ts', `export const session = '${id}';\n`));
+    // US-176: in a pipeline pass only the first stage asks and assumes; later stages (Stage 2 of n …) just work.
+    const laterStage = Number(/^Stage (\d+) of \d+ /.exec(prompt)?.[1] ?? 1) > 1;
+    // US-157 AC-4: "ask" raises one blocking question, "ask3" three in one batch.
+    if (!laterStage && /\bask\b/i.test(title)) steps.push({ type: 'ask', questions: [scriptedQuestion(1)] });
+    if (!laterStage && /\bask3\b/i.test(title)) steps.push({ type: 'ask', questions: [1, 2, 3].map(scriptedQuestion) });
     if (/\bhang\b/i.test(title)) return [...steps, { type: 'hang' }];
     // US-078: a probe story also tries to write below `docs/spec` (denied where that is the specification root) and
     // into a top-level `spec/` folder (allowed there, e.g. RSpec tests).
@@ -439,13 +444,41 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     // US-122 AC-4: every definition-of-done item is reported; a title with "unmet" reports the first one as not met.
     const first = dodItemIds(request)[0];
     const dod = dodReport(request, /\bunmet\b/i.test(title) && first ? { [first]: 'not_met' } : {});
-    return [...steps, { type: 'result', text: structuredResult({ outcome: 'success', summary: `${id} implemented.`, dod }) }];
+    // US-151 AC-5: one decision citing the skill's first rule; "deviate" declares a deviation, "unknownrule" adds a
+    // decision citing a rule the skill does not declare.
+    const decisions = decisionReport(request, { deviate: /\bdeviate\b/i.test(title), unknownRule: /\bunknownrule\b/i.test(title) });
+    // "assume" decides two non-blocking questions itself and reports them as assumptions (US-161 shape).
+    const assumptions = !laterStage && /\bassume\b/i.test(title) ? SCRIPTED_ASSUMPTIONS : undefined;
+    const result = { outcome: 'success', summary: `${id} implemented.`, dod, decisions, ...(assumptions ? { assumptions } : {}) };
+    // US-161 AC-1: the first assumption is also printed live, as a real agent may do.
+    const live: MockStep[] = assumptions ? [{ type: 'output', text: `specforge-assumption: ${JSON.stringify(assumptions[0])}` }] : [];
+    return [...steps, ...live, { type: 'result', text: structuredResult(result) }];
   }
   // US-136 AC-4: a key containing "no-credit" fails the connection test like an account without credit.
   if (request.kind === 'connection_test' && /no-credit/.test(request.config.env?.ANTHROPIC_API_KEY ?? ''))
     return [{ type: 'fail', reason: 'Your credit balance is too low to access the Anthropic API.' }];
   return [{ type: 'result', text: 'PONG' }];
 }
+
+/** A blocking question of the scripted agent (US-157): two options, the first recommended, own answers allowed. */
+function scriptedQuestion(n: number): QuestionAskItem {
+  return {
+    text: `Scripted question ${n}: which storage should the story use?`,
+    why: 'The acceptance criteria name no storage.',
+    ruleIds: [],
+    options: [
+      { id: 'a', label: 'SQLite', tradeoffs: 'One local file.' },
+      { id: 'b', label: 'Files', tradeoffs: 'No database.' },
+    ],
+    recommendedOptionId: 'a',
+    allowOwn: true,
+  };
+}
+
+const SCRIPTED_ASSUMPTIONS = [
+  { question: 'Which date format should the list use?', chosen: 'ISO 8601', rationale: 'Matches the existing API.', rules: [] },
+  { question: 'Should empty lists show a hint?', chosen: 'Yes', rationale: 'Other areas do the same.', rules: [] },
+];
 
 /** The scripted agent reports its provider and model like a real runtime (US-108). */
 const MODEL_STEP: MockStep = { type: 'model', provider: 'Scripted test agent', model: 'test-model' };

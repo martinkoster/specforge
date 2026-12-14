@@ -78,7 +78,7 @@ function setup(
     newId: () => `proj-${++n}`,
     isAbsolute: (path) => path.startsWith('/'),
   });
-  return { service, rows, calls, indexed, vcs };
+  return { service, rows, calls, indexed, vcs, fs };
 }
 
 describe('US-018: create a new project', () => {
@@ -434,5 +434,16 @@ describe('US-146 AC-2/AC-3: reopening uses the registered VCS mode; the detectio
     vcs.set('/w/billing', { mode: 'git', branch: 'develop' });
     expect(await service.refreshVcs('abc')).toEqual({ mode: 'git', branch: 'develop' });
     expect(rows.get('abc')).toMatchObject({ vcsMode: 'git', baseBranch: 'develop' });
+  });
+});
+
+describe('US-165 AC-2: new and adopted projects record the release they were created with', () => {
+  it('create and adopt write createdWith R4 into project.yaml', async () => {
+    const { service, fs } = setup();
+    await service.create({ name: 'New', path: '/work/new', initGit: false });
+    expect(fs.dirs.get('/work/new')?.descriptor?.createdWith).toBe('R4');
+    const adopted = setup({ existing: { '/code/app': { files: ['src'] } } });
+    await adopted.service.adopt({ name: 'App', path: '/code/app', specRoot: 'spec', initGit: false });
+    expect(adopted.fs.dirs.get('/code/app')?.descriptor?.createdWith).toBe('R4');
   });
 });

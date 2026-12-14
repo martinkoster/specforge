@@ -238,3 +238,11 @@ describe('US-028 AC-4: cancelling keeps the answers as a draft', () => {
     await expect(service.start('p1', INTENT)).resolves.toEqual({ ok: false, reason: 'AI functions are disabled.' });
   });
 });
+
+describe('US-160: clarification runs keep their own questions', () => {
+  it('clarify runs get no question hook even with a question broker', async () => {
+    const { service, adapter } = setup({ questions: { ask: async () => [], cancelRun: () => undefined } });
+    await service.start('p1', INTENT);
+    expect(adapter.hooks.onQuestion).toBeUndefined();
+  });
+});

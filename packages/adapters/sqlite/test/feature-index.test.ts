@@ -198,3 +198,16 @@ describe('US-095 AC-2: ideas in the index (idea)', () => {
     expect(index.ideas('p1')).toEqual([]);
   });
 });
+
+describe('US-164 AC-4: story.stage_id', () => {
+  it('caches the stage of an In Progress story and gives it to the board rows', async () => {
+    const { index } = await setup();
+    const staged = story('US-020', null);
+    staged.story = { ...staged.story!, status: 'in_progress', stageId: 'build' };
+    index.save('p1', 'spec/04_user_stories/US-020.md', 'h1', staged);
+    index.save('p1', 'spec/04_user_stories/US-021.md', 'h2', story('US-021', null));
+    const rows = index.stories('p1');
+    expect(rows.find((r) => r.storyId === 'US-020')?.stageId).toBe('build');
+    expect(rows.find((r) => r.storyId === 'US-021')?.stageId).toBeNull();
+  });
+});

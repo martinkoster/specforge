@@ -43,3 +43,14 @@ describe('US-080 AC-1: top-level entries of a workspace', () => {
     expect(await new ProjectFolderProbe().entries(join(dir, 'missing'))).toEqual([]);
   });
 });
+
+describe('US-165 AC-2: project.yaml records the release a project was created with', () => {
+  it('writes createdWith when given and reads it back; older descriptors have none', async () => {
+    const dir = join(temp(), 'p');
+    await new ProjectFolderProbe().createStructure(dir, { id: 'p1', name: 'P', createdWith: 'R4' });
+    expect(readFileSync(join(dir, '.specforge', 'project.yaml'), 'utf8')).toMatch(/^createdWith: R4$/m);
+    expect(await new ProjectFolderProbe().readDescriptor(dir)).toEqual({ id: 'p1', name: 'P', specRoot: 'spec', createdWith: 'R4' });
+    writeFileSync(join(dir, '.specforge', 'project.yaml'), 'id: p1\nname: P\nschemaVersion: 1\ncreatedWith: 7\n');
+    expect(await new ProjectFolderProbe().readDescriptor(dir)).toEqual({ id: 'p1', name: 'P', createdWith: '7' });
+  });
+});

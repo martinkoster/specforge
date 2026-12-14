@@ -52,7 +52,8 @@ describe('US-053: pending decisions and notifications in the app', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: '1 pending decision' }));
-    const panel = screen.getByRole('dialog', { name: 'Pending decisions (1)' });
+    // The panel opens at once and fills when `pending.list` has answered.
+    const panel = await screen.findByRole('dialog', { name: 'Pending decisions (1)' });
     await userEvent.click(within(panel).getByRole('button', { name: 'Allow' }));
     act(() => server.emit('pending.changed', { projectId: 'p1' }));
 
@@ -104,10 +105,53 @@ describe('US-053: pending decisions and notifications in the app', () => {
     expect(screen.getByText('US-001 asks to use Bash')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: '1 pending decision' }));
-    await userEvent.click(within(screen.getByRole('dialog', { name: 'Pending decisions (1)' })).getByRole('button', { name: 'Allow' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Pending decisions (1)' })).getByRole('button', { name: 'Allow' }),
+    );
     act(() => server.emit('pending.changed', { projectId: 'p1' }));
 
     await vi.waitFor(() => expect(screen.queryByText('US-001 asks to use Bash')).not.toBeInTheDocument());
     expect(screen.getByText('US-002: run failed')).toBeInTheDocument();
+  });
+});
+
+describe('US-158 AC-4: a question batch raises one toast and one OS notification', () => {
+  it('notifies once per batch when unfocused; the toast action opens the question card', async () => {
+    const notify = vi.fn();
+    let queried = false;
+    const question = {
+      id: 'q1',
+      runId: 'run-1',
+      storyId: 'US-001',
+      batchId: 'q1',
+      seq: 1,
+      text: 'Which store?',
+      why: null,
+      ruleIds: [],
+      options: [{ id: 'a', label: 'SQLite' }],
+      recommendedOptionId: 'a',
+      allowOwn: true,
+      askedAt: 't',
+    };
+    const { session, server } = await fakeCoreWithEvents({
+      ...handlers({ pending: false, decided: [] }),
+      'questions.pending': async () => {
+        queried = true;
+        return { questions: [question] };
+      },
+      'questions.openBatch': async () => ({ ok: true as const }),
+    });
+    render(<App session={session} testMode={false} notify={notify} isFocused={() => false} />);
+    await screen.findByRole('button', { name: 'No pending decisions' });
+    // The provider subscribes in the effect that first reads the pending questions: once read, it is listening.
+    await vi.waitFor(() => expect(queried).toBe(true));
+    act(() =>
+      server.emit('questions.asked', { projectId: 'p1', runId: 'run-1', storyId: 'US-001', batchId: 'q1', count: 3, notify: true }),
+    );
+    expect(await screen.findByText('US-001 has 3 questions for you')).toBeInTheDocument();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith('SpecForge', 'US-001 has 3 questions for you');
+    await userEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(await screen.findByRole('region', { name: /Question 1 of 1/ })).toBeInTheDocument();
   });
 });

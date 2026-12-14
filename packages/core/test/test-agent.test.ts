@@ -62,6 +62,65 @@ describe('US-063: scripted agent for the end-to-end suite', () => {
     ]);
   });
 
+  it('US-151 AC-5: reports a decision citing the first rule; "deviate" and "unknownrule" stories vary it', () => {
+    const withRules = (prompt: string): RunRequest => ({
+      ...request('implement', prompt),
+      systemAppend: '## Rules\n\nCite the ids.\n\n- IMP-1: Tests first\n- IMP-2: Small steps\n',
+    });
+    const decisionsOf = (steps: ReturnType<typeof testAgentScript>) => {
+      const last = steps.at(-1) as { type: 'result'; text: string };
+      return (
+        JSON.parse(/```specforge-result\n(.*)\n```/.exec(last.text)![1]!) as { decisions: { rules: string[]; deviation?: boolean }[] }
+      ).decisions;
+    };
+    expect(decisionsOf(testAgentScript(withRules('Implement user story US-001: Log in.')))).toEqual([
+      expect.objectContaining({ rules: ['IMP-1'] }),
+    ]);
+    expect(decisionsOf(testAgentScript(withRules('Implement user story US-002: Deviate on purpose.')))[0]).toMatchObject({
+      deviation: true,
+    });
+    expect(decisionsOf(testAgentScript(withRules('Implement user story US-003: Unknownrule check.')))).toEqual([
+      expect.objectContaining({ rules: ['IMP-1'] }),
+      expect.objectContaining({ rules: ['ZZ-404'] }),
+    ]);
+  });
+
+  it('US-157 AC-4: "ask" raises one blocking question, "ask3" three in one batch, "assume" reports two assumptions', () => {
+    const asks = (steps: ReturnType<typeof testAgentScript>) =>
+      steps.filter((s): s is Extract<typeof s, { type: 'ask' }> => s.type === 'ask').map((s) => s.questions.length);
+    const resultOf = (steps: ReturnType<typeof testAgentScript>) => {
+      const last = steps.at(-1) as { type: 'result'; text: string };
+      return JSON.parse(/```specforge-result\n(.*)\n```/.exec(last.text)![1]!) as { assumptions?: unknown[] };
+    };
+    const one = testAgentScript(request('implement', 'Implement user story US-001: Ask about storage.'));
+    expect(asks(one)).toEqual([1]);
+    expect(one.find((s) => s.type === 'ask')).toMatchObject({
+      questions: [
+        { text: expect.stringMatching(/\?$/), ruleIds: [], recommendedOptionId: 'a', allowOwn: true, options: [{ id: 'a' }, { id: 'b' }] },
+      ],
+    });
+    expect(asks(testAgentScript(request('implement', 'Implement user story US-002: Ask3 about details.')))).toEqual([3]);
+    expect(asks(testAgentScript(request('implement', 'Implement user story US-003: Log in.')))).toEqual([]);
+    const assume = testAgentScript(request('implement', 'Implement user story US-004: Assume defaults.'));
+    expect(asks(assume)).toEqual([]);
+    expect(resultOf(assume).assumptions).toEqual([
+      expect.objectContaining({ question: expect.any(String), chosen: expect.any(String), rationale: expect.any(String), rules: [] }),
+      expect.objectContaining({ question: expect.any(String) }),
+    ]);
+    expect(resultOf(one).assumptions).toBeUndefined();
+  });
+
+  it('US-176: in a pipeline pass only the first stage asks and assumes; later stages just work', () => {
+    const steps = (prompt: string) => testAgentScript(request('implement', prompt)).map((s) => s.type);
+    expect(steps('Stage 1 of 3 (Design)\nImplement user story US-001: Ask3 assume export.')).toContain('ask');
+    for (const later of ['Stage 2 of 3 (Build)', 'Stage 3 of 3 (Test)', 'Stage 12 of 12 (Ship)']) {
+      const script = testAgentScript(request('implement', `${later}\nImplement user story US-001: Ask3 assume export.`));
+      expect(script.map((s) => s.type)).not.toContain('ask');
+      const last = script.at(-1) as { text: string };
+      expect(last.text).not.toContain('assumptions');
+    }
+  });
+
   it('answers clarifications, quality checks and chat read-only', () => {
     expect(testAgentScript(request('clarify', 'x')).at(-1)).toMatchObject({ type: 'result', text: expect.stringContaining('"done":true') });
     expect(testAgentScript(request('quality_check', 'x')).at(-1)).toMatchObject({ text: expect.stringContaining('"findings":[]') });

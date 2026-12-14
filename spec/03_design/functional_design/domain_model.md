@@ -1,6 +1,6 @@
 # SpecForge — Domain Model
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-12-08
 
 Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth, D2); **DB** = stored in the local database; **WS→DB** = workspace is source of truth, DB holds a rebuildable index.
 
@@ -48,6 +48,8 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
   ChatThread 1──n Run(kind=chat) 1──n ChatChange
   (Release 2) Idea ──0..1 FeatureIntent 1──n ImpactItem · FeatureIntent ──introduces/changes── ArtifactElement
   (Release 2) FeatureIntent 1──n ChangeSet 1──n ChangeItem · FeatureIntent 1──n Epic · Story ──reworks── Story(Done) · Baseline (git tag) ──n FeatureIntent
+  (Release 4) Project 1──1 Pipeline 1──n Stage ──skill── Skill(artifact=stage) 1──n SkillRule
+  (Release 4) Story 1──n PipelinePass 1──n Run(stage) 1──n AgentQuestion (blocking | assumption) · Run 1──n RunDecision ──cites── SkillRule
 ```
 
 ---
@@ -105,13 +107,14 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## Story
 **Description**: An implementable work item with acceptance criteria; a card on the Kanban board.
-**Key Attributes**: storyId (e.g. `US-007`), epicId?, featureId?, reworks (storyId[]), title, description, acceptanceCriteria[], size?, boardStatus (`backlog` | `ready` | `in_progress` | `review` | `done`), execSubState (`none` | `queued` | `blocked_conflict` | `preparing` | `running` | `awaiting_approval` | `failed` | `interrupted`; FR-021 In Progress sub-states, `awaiting_approval` displayed as "Awaiting permission"), approvalState, dependsOn (storyId[]), relatedTo (storyId[]), branch?, mergedAt?, rejectedBranches[], boardOrder (int), impactFlag.
-**Persistence**: WS story file front-matter for storyId, title, status, approval, size, epic, feature, reworks, depends_on, related_to, requirement links, branch; DB for execSubState, boardOrder, rejectedBranches, mergedAt (derived, FR-115). Read only from the main workspace — run worktrees are never indexed (FR-116a).
+**Key Attributes**: storyId (e.g. `US-007`), epicId?, featureId?, reworks (storyId[]), title, description, acceptanceCriteria[], size?, boardStatus (`backlog` | `ready` | `in_progress` | `review` | `done`; from R4 `in_progress` means "in a work stage of the pipeline"), stageId? (Release 4: the current work stage, set exactly while `in_progress`), execSubState (`none` | `queued` | `blocked_conflict` | `preparing` | `running` | `awaiting_approval` | `awaiting_answer` (Release 4) | `checking` (Release 3) | `stage_done` (Release 4: a non-last stage completed and the next stage waits for a person — human gate; no run slot held) | `failed` | `interrupted`; FR-021 In Progress sub-states, `awaiting_approval` displayed as "Awaiting permission", `awaiting_answer` as "Awaiting answer"), approvalState, dependsOn (storyId[]), relatedTo (storyId[]), branch?, mergedAt?, rejectedBranches[], boardOrder (int), impactFlag.
+**Persistence**: WS story file front-matter for storyId, title, status, stage (Release 4; only while status is `in_progress`), approval, size, epic, feature, reworks, depends_on, related_to, requirement links, branch; DB for stageId (index cache `story.stage_id` of the front-matter `stage`), execSubState, boardOrder, rejectedBranches, mergedAt (derived, FR-115). Read only from the main workspace — run worktrees are never indexed (FR-116a).
 **Business Rules**:
 - Transitions per FR-021; `ready` requires approvalState = `approved` (artifact approval; there is no separate story approval).
 - Only a User can set `ready`, `in_progress` (from ready), `done`, and the review outcomes; only the Scheduler sets `review` (run completed) and execSubState changes.
 - In Progress sub-state exits (FR-021): Queued → Running (system); Queued / Blocked → Ready (user: remove from queue); Blocked → Queued (user: *Re-check* → `ConflictResolved`); Running / Awaiting → Review (system: completed) or → Failed (system); Failed / Interrupted → Running (user: Retry / Resume, via Scheduler); Failed / Interrupted / Running / Awaiting → Ready (user: Cancel / Discard). No system-initiated Review → In Progress.
 - An agent writing `status` in a story file is rejected (FR-023).
+- (Release 4) Stage moves follow the pinned stage list of the story's open PipelinePass: Ready → first stage (user only); stage → next stage (user for gate `human`, system for gate `auto` after success, user via *Continue anyway* after a failed condition); last stage → Review (system); Review → chosen stage (user: *Request corrections*, FR-144); any stage → Ready (user: cancel / discard / *Back to Ready*). `awaiting_answer` is entered from `running` (blocking question) and left to `running` (answer) or Ready (cancel); it pauses timeouts like `awaiting_approval`. An agent can never move a story between stages (NFR-037).
 - A story may start only if every `dependsOn` story is `done` (D11).
 **Relationships**: Has many Runs; has many StoryDependencies (out/in); has many TraceLinks to ArtifactElements.
 
@@ -182,16 +185,17 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## Run
 **Description**: One execution of an agent — either a specification run or an implementation run (including correction rounds).
-**Key Attributes**: runId (UUID), projectId, storyId? (implementation), chatThreadId? (chat), featureId? (feature runs), kind (`clarify` | `generate` | `refine` | `quality_check` | `feature_review` | `impact` | `decision_options` | `analyze` | `chat` | `workshop` (Release 3) | `connection_test` | `implement` | `correct`), parentRunId? (for correction rounds/resume), runtimeId, configSnapshot (AgentConfig), agentSessionId?, status (`preparing` | `running` | `awaiting_approval` | `completed` | `completed_no_result` | `failed` | `cancelled` | `interrupted`), failureReason?, startTrigger (`user_move` | `queue:<event>` | `retry` | `resume` | `correction`), authorisedBy, authorisedAt, startedAt, endedAt, pid?, contextDigest (assembled prompt, stored).
+**Key Attributes**: runId (UUID), projectId, storyId? (implementation), chatThreadId? (chat), featureId? (feature runs), kind (`clarify` | `generate` | `refine` | `quality_check` | `feature_review` | `impact` | `decision_options` | `analyze` | `chat` | `workshop` (Release 3) | `connection_test` | `implement` | `correct`; from R4 every story run is a stage run of kind `implement` or `correct`), stageId?, passId? and stageSeq? (Release 4: the stage, pipeline pass and position of a stage run), transition? (Release 4: `<from>→<stage>`), parentRunId? (for correction rounds/resume), runtimeId, configSnapshot (AgentConfig), agentSessionId?, status (`preparing` | `running` | `awaiting_approval` | `awaiting_answer` (Release 4) | `completed` | `completed_no_result` | `failed` | `cancelled` | `interrupted`), failureReason?, startTrigger (`user_move` | `queue:<event>` | `retry` | `resume` | `correction`), authorisedBy, authorisedAt, startedAt, endedAt, pid?, contextDigest (assembled prompt, stored).
 **Persistence**: DB (continuously written).
 **Business Rules**:
 - At most `effectiveConcurrencyLimit` implementation, correction, retry and resume runs per project in status `preparing | running | awaiting_approval`; all of them are started via the Scheduler (corrections/resumes first, then FIFO). Failed, interrupted and cancelled runs free their slot (FR-027).
 - Spec, chat, quality_check, impact, feature_review, analyze, decision_options and connection_test runs do not count towards the limit (they are user-attended), but are subject to permission relay.
 - Waiting to start is modelled by QueueEntry, not by a run status.
-- Time in `awaiting_approval` pauses both the idle and the max-duration timeout (FR-042).
+- Time in `awaiting_approval` or `awaiting_answer` pauses both the idle and the max-duration timeout (FR-042, FR-146).
+- (Release 4) Every stage run uses a fresh agent session (corrections resume the stage's session where possible) and the stage skill of its transition; all stage runs of one pass share the story's ExecutionSpace.
 - Status transitions are monotonic towards a terminal state; terminal states: completed*, failed, cancelled, interrupted.
 - On startup, non-terminal runs become `interrupted`.
-**Relationships**: Belongs to Project (and Story); has many RunEvents and PermissionRequests; has one RunResult; has one ExecutionSpace; has many ReviewDecisions.
+**Relationships**: Belongs to Project (and Story, and from R4 a PipelinePass); has many RunEvents, PermissionRequests, AgentQuestions (R4) and RunDecisions (R4); has one RunResult; has one ExecutionSpace; has many ReviewDecisions.
 
 ## ExecutionSpace
 **Description**: Where a run executes.
@@ -260,7 +264,7 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## RunResult
 **Description**: Structured outcome reported by the agent and validated by SpecForge.
-**Key Attributes**: outcome (`success` | `partial` | `failure`), summary, testsRun, testsPassed, testsFailed, coverage?, changedFiles[] (as reported), openIssues[], recommendations[] (e.g. dependency suggestions), computedChangedFiles[] (from git/snapshot diff — authoritative), costUsage? (if adapter reports).
+**Key Attributes**: outcome (`success` | `partial` | `failure`), summary, testsRun, testsPassed, testsFailed, coverage?, changedFiles[] (as reported), openIssues[], recommendations[] (e.g. dependency suggestions), computedChangedFiles[] (from git/snapshot diff — authoritative), costUsage? (if adapter reports), dodItems[] (Release 3), decisions[] (Release 4, → RunDecision), assumptions[] (Release 4, → AgentQuestion with status `assumed`), plan? (Release 4, planning stages such as *Design*), needsCorrection (Release 4: an assumption was overridden).
 **Persistence**: DB.
 
 ## ReviewDecision
@@ -270,7 +274,7 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## QueueEntry
 **Description**: A story authorised for execution but not yet started.
-**Key Attributes**: storyId, queuedAt (= human authorisation time), startKind (`implement` | `correct` | `retry` | `resume`), reason (`dependency` | `slot` | `workspace` | `conflict`), waitingFor (storyId[]), priority (`normal` | `correction`).
+**Key Attributes**: storyId, queuedAt (= human authorisation time), startKind (`implement` | `correct` | `retry` | `resume`), stageId? (Release 4: the stage to run), trigger (Release 4: `human` | `auto_gate` | `continue_anyway`), reason (`dependency` | `slot` | `workspace` | `conflict`), waitingFor (storyId[]), priority (`normal` | `correction`).
 **Persistence**: DB.
 **Business Rules**: FIFO by queuedAt within priority; `correction` (corrections, resumes) before `normal`. `workspace` = non-git mode while a write-capable chat or specification run is active (FR-116b); `conflict` = *Blocked (conflict)*, left only by the user's *Re-check* (`ConflictResolved`) or removal from the queue.
 
@@ -280,26 +284,28 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 **Business Rules**: Never applied automatically.
 
 ## PendingDecision (derived)
-**Description**: Read model aggregating everything awaiting the user: open PermissionRequests, stories in Review, failed/interrupted runs, blocked queue entries, open Recommendations, impact flags, unapproved generated artifacts, open critical/major QualityFindings, open DecisionItems, approved-but-unmerged branches (from merge detection, FR-115).
+**Description**: Read model aggregating everything awaiting the user: open PermissionRequests, stories in Review, failed/interrupted runs, blocked queue entries, open Recommendations, impact flags, unapproved generated artifacts, open critical/major QualityFindings, open DecisionItems, approved-but-unmerged branches (from merge detection, FR-115); from R4 open AgentQuestion batches (one item per batch, FR-147) and stories waiting at a human gate or a failed automatic gate.
 
 ## NextStep (derived)
 **Description**: The single recommended next action shown on the dashboard.
 **Key Attributes**: code, label, target (screen/action), reason.
-**Business Rules**: evaluated by fixed priority: (1) setup incomplete; (2) pending permission requests; (3) failed/interrupted runs; (4) stories in Review; (5) blocked queue (conflict); (5b) epics ready for epic review; (5c) in-flight decisions pending; (6) current phase action (incl. "Approve epic structure" before story generation) — in maintenance mode: the most advanced active feature's next phase action ("Answer questions for FI-002", "Review impact of FI-001", "Approve delta requirements for FI-001") (write intent → quality check → approve → generate next phase …); (7) open decision items; (8) Ready stories with free slots → "Start stories / wave"; (9) approved unmerged branches → "Merge n approved branches" (count from merge detection, FR-115); (10) all Done → "Plan next increment".
+**Business Rules**: evaluated by fixed priority: (1) setup incomplete; (2) pending permission requests (from R4 also open blocking agent questions: "Answer 2 questions for US-012"); (3) failed/interrupted runs; (4) stories in Review; (5) blocked queue (conflict); (5b) epics ready for epic review; (5c) in-flight decisions pending; (6) current phase action (incl. "Approve epic structure" before story generation) — in maintenance mode: the most advanced active feature's next phase action ("Answer questions for FI-002", "Review impact of FI-001", "Approve delta requirements for FI-001") (write intent → quality check → approve → generate next phase …); (7) open decision items; (8) Ready stories with free slots → "Start stories / wave"; (9) approved unmerged branches → "Merge n approved branches" (count from merge detection, FR-115); (10) all Done → "Plan next increment".
 
 ## Skill (Release 3)
 **Description**: The standards an artifact-producing run must follow: a base skill shipped with SpecForge or a project skill in `.specforge/skills/<name>/SKILL.md` (Claude skill format).
-**Key Attributes**: name, description, artifact (`intent` | `requirements` | `design` | `epics` | `stories` | `test_concepts` | `implementation` | `quality_check` | `analyze`), source (`base` | `project`), mode (`extend` | `replace`, project only), body (Markdown), requiredSections[], requiredFields[], keyPoints[] (intent), dod[] (implementation: {id, text}), checks[] (implementation: CheckCommand), contentHash, baseVersion (base: SpecForge version).
+**Key Attributes**: name, description, artifact (`intent` | `requirements` | `design` | `epics` | `stories` | `test_concepts` | `implementation` | `quality_check` | `analyze` | `stage` (Release 4: pipeline stage skills; the `implementation` skill can also serve as a stage skill)), source (`base` | `project`), mode (`extend` | `replace`, project only), body (Markdown), requiredSections[], requiredFields[], keyPoints[] (intent), dod[] (implementation: {id, text}), checks[] (implementation and stage skills: CheckCommand), rules[] (Release 4: SkillRule), questionMode? (Release 4, stage skills: default `blocking` | `non_blocking`), writeScopeHint? (Release 4, stage skills: `none` | `code`, proposed by the pipeline editor), contentHash, baseVersion (base: SpecForge version).
 **Persistence**: WS (project skills); base skills bundled with the application.
 **Business Rules**:
 - At most one project skill per artifact type; two levels only (base, project).
 - Effective skill = base (+ project body appended under "Project rules" for `extend`) or project only (`replace`); list fields of an `extend` skill are merged (union) with the base lists.
 - An invalid project skill is reported and ignored (base skill used).
 - Skills are prompt content only; they never grant permissions (NFR-034).
+- (Release 4) Base skills are adapted from SpecForge's own spec-driven skills (FR-152); base stage skills: *design-story*, *implementation*, *test*. Several `stage` project skills may exist (one per name); the pipeline references them by name.
+- (Release 4) Rules of an `extend` skill = base rules plus project rules; a project rule with a base rule's id replaces it.
 **Relationships**: Used by many Runs (RunSkillUse); belongs to Project (project skills).
 
 ## RunSkillUse (value object on Run, Release 3)
-**Key Attributes**: artifact, source, mode, contentHash, baseVersion.
+**Key Attributes**: artifact, name (Release 4), source, mode, contentHash, baseVersion, rules[] (Release 4: snapshot of the rule ids and texts of the version used, NFR-040).
 **Persistence**: DB.
 
 ## CheckCommand (value object in the implementation skill, Release 3)
@@ -331,4 +337,81 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## SetupChecklist (derived, Release 3)
 **Description**: Project setup items with status, computed rule-based like the next-step engine (ADR-017).
-**Key Attributes**: items[] ({id: `spec_root` | `intent` | `skills` | `dod` | `check_confirmation` | `approval_rules` | `provider`, status: `done` | `recommended` | `missing`, link}), dismissed (project setting).
+**Key Attributes**: items[] ({id: `spec_root` | `intent` | `skills` | `dod` | `check_confirmation` | `approval_rules` | `provider` | `pipeline` (Release 4: done when the pipeline is valid; recommended until reviewed once), status: `done` | `recommended` | `missing`, link}), dismissed (project setting).
+
+## Pipeline (Release 4)
+**Description**: The project-specific story lifecycle between *Ready* and *Review* (D36): an ordered list of work stages. The fixed states *Backlog*, *Ready*, *Review*, *Done* are not part of the file.
+**Key Attributes**: version (`1`), stages[] (Stage, 1–8), hash (SHA-256 of the normalised file), template (`default` | `classic` | `custom`, derived), valid, issues[].
+**Persistence**: WS `.specforge/pipeline.yaml` (source of truth, versioned with the repository); DB `project_pipeline` caches the last valid pipeline and the current issues. Missing file → default pipeline for projects created from R4, Classic pipeline for older projects (`project.yaml` without an R4 `createdWith` version).
+**Business Rules**:
+- Transitions are derived: Ready → stage 1, stage i → stage i+1, last stage → Review; each transition into a stage carries that stage's skill, gate and write scope.
+- Validation (`validatePipeline`, pure domain): unique stage ids (kebab-case, not `backlog` / `ready` / `review` / `done`), 1–8 stages, every skill resolves to an effective skill of artifact `stage` or `implementation`, first stage gate = `human`, writeScope ∈ {`none`, `code`}. An invalid file keeps the last valid pipeline in force and blocks new stage starts.
+- No agent run may write `.specforge/pipeline.yaml` (built-in deny, NFR-037).
+- Templates: **default** = design (skill `design-story`, gate human, writeScope none) → build (skill `implementation`, gate auto, code) → test (skill `test`, gate auto, code); **classic** = in_progress "In Progress" (skill `implementation`, gate human, code).
+- Saving a change that removes or reorders stages holding stories is refused; switching the template is refused while any story is `in_progress` (FR-145).
+**Relationships**: Belongs to Project; has many Stages; referenced (pinned copy) by PipelinePasses.
+
+## Stage (value object in Pipeline, Release 4)
+**Key Attributes**: id, name, description?, skill (skill name), gate (`human` | `auto`), writeScope (`none` | `code`), maxDurationS?.
+**Business Rules**: `none` → every write of the stage run is denied by the built-in rules without a prompt; `code` → the implementation write rules (never the specification root or `.specforge/**`). The gate governs the transition *into* this stage; `auto` = start when the previous stage run completed with a valid result, all confirmed checks passed, no DoD item `not_met` and no blocking question open.
+
+## PipelinePass (Release 4)
+**Description**: One journey of a story from leaving *Ready* until it reaches *Review* (including its correction rounds) or returns to *Ready*.
+**Key Attributes**: passId, projectId, storyId, pipelineHash, stages (pinned copy of the stage list), startedAt, endedAt?, outcome? (`review` | `ready` | `cancelled`), overrides[] ({stageId, reason: `continue_anyway`, at}).
+**Persistence**: DB (workflow state, never touched by *Rebuild index*).
+**Business Rules**: at most one open pass per story; stage runs of the pass are ordered by stageSeq; the handover of a stage run is built from the completed stage runs of the same pass (summary, plan, decisions, answered questions, confirmed assumptions, diff statistics). Renamed stages or changed skills / gates / write scopes take effect at the next run of that transition; removed or reordered stages cannot affect an open pass.
+**Relationships**: Belongs to Story; has many Runs.
+
+## AgentQuestion (Release 4)
+**Description**: A question an agent raised during a run (D38) — blocking (the run waits) or non-blocking (an **assumption**: the agent continued with its recommended option).
+**Key Attributes**: questionId, runId, batchId, seq, text, why, ruleIds[], options[] ({id, label, tradeoffs}), recommendedOptionId, allowOwn, blocking, status (`open` | `answered` | `assumed` | `confirmed` | `overridden` | `cancelled`), answer? ({optionId} | {text}), answeredAt?.
+**Persistence**: DB (redacted like run logs).
+**Business Rules**:
+- Blocking: `open` → `answered` (user only). Non-blocking: `assumed` → `confirmed` (user, individually, *Confirm all*, or implicitly on approval) or `overridden` (user; marks the run result *needs correction* and pre-fills the correction feedback). `open` → `cancelled` when the run is cancelled or discarded while waiting.
+- Questions of one run raised within 3 s, or before the user opened the batch, share a batchId; a batch is one PendingDecision item.
+- An answer is never produced by an agent (NFR-037). Open questions of a run that ended by a restart are asked again on *Resume*.
+**Relationships**: Belongs to Run; may cite SkillRules.
+
+## RunDecision (Release 4)
+**Description**: A decision an agent reports in its structured result, citing the skill rule(s) it followed (D39).
+**Key Attributes**: runId, seq, text, ruleIds[], rationale, deviation (bool), deviationReason?, unknownRuleIds[] (computed against the rules of the run's RunSkillUse).
+**Persistence**: DB.
+**Business Rules**: grouped by rule in the decision log; deviations, unknown rule ids and decisions without a rule are highlighted; a result without decisions is shown as *no decisions reported*.
+
+## SkillRule (value object in Skill, Release 4)
+**Key Attributes**: id (unique within the skill, e.g. `IMP-1`), text.
+**Business Rules**: rendered into the prompt with its id; a snapshot is stored per run (RunSkillUse.rules) so decision logs stay readable after the skill changes (NFR-040).
+
+## Story board state machine with stages (Release 4)
+
+Generalises FR-021: the board position is `status/subState` plus `stageId` while `in_progress`. Commands added to the pure domain state machine (`applyStageCommand`, US-164): `moveToStage` (user: Ready → first stage, or `stage_done` → next stage with gate human), `advanceStage` (system: `stage_done` → next stage with gate auto), `completeStage` (system: an ended stage run → `stage_done`, or Review after the last stage), `continueAnyway` (user override after a failed automatic gate — the story is `failed` in its stage although the stage run completed — or at `stage_done`: next stage or Review), `returnToStage` (user, from Review, chosen stage), `backToReady` (user, any work-stage position). A failed automatic gate leaves the story `failed` in its stage with the reason; *Retry* / *Resume* are the FR-021 commands. Refusals carry a reason (e.g. *Build starts automatically after Design.*). `pipelineTransitions(pipeline)` yields the allowed moves for the board.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Backlog
+  Backlog --> Ready: user (story approved)
+  Ready --> Backlog: user
+  Ready --> Stage: user (authorisation, opens pass)
+  state "Work stage i (in_progress + stageId)" as Stage {
+    [*] --> queued
+    queued --> preparing: Scheduler
+    preparing --> running
+    running --> awaiting_approval: permission
+    awaiting_approval --> running
+    running --> awaiting_answer: blocking question
+    awaiting_answer --> running: user answers
+    running --> checking: agent done
+    checking --> stage_done: not the last stage, result stored, stage committed
+    checking --> [*]: last stage, or next gate auto
+    running --> failed
+    running --> interrupted
+    failed --> queued: user retry / resume
+    interrupted --> queued: user retry / resume
+  }
+  Stage --> Stage: next stage (auto = system, human = user, Continue anyway = user)
+  Stage --> Review: system (last stage completed)
+  Stage --> Ready: user (cancel / discard / Back to Ready)
+  Review --> Done: user (approve)
+  Review --> Stage: user (corrections, chosen stage)
+  Review --> Ready: user (reject)
+```

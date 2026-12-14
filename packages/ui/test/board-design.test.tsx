@@ -227,3 +227,26 @@ describe('US-092 AC-2: rework stories on cards and in the drawer', () => {
     expect(screen.getByRole('dialog', { name: 'US-008 Story US-008' })).toHaveTextContent('Reworked by US-023');
   });
 });
+
+describe('US-161 AC-3: unconfirmed assumptions on cards', () => {
+  it('the card counts the unconfirmed assumptions of its story; none without', () => {
+    const flagged = {
+      ...board,
+      columns: board.columns.map((c) =>
+        c.status === 'review' ? { ...c, cards: [card('US-012', 'review', { assumptions: 2 }), card('US-013', 'review')] } : c,
+      ),
+    };
+    render(<KanbanBoard board={flagged as never} onMove={vi.fn(async () => ({ ok: true }))} />);
+    expect(screen.getByRole('article', { name: 'US-012 Story US-012' })).toHaveTextContent('2 assumptions to confirm');
+    expect(screen.getByRole('article', { name: 'US-013 Story US-013' })).not.toHaveTextContent('assumption');
+  });
+
+  it('one assumption is named in the singular', () => {
+    const flagged = {
+      ...board,
+      columns: board.columns.map((c) => (c.status === 'review' ? { ...c, cards: [card('US-012', 'review', { assumptions: 1 })] } : c)),
+    };
+    render(<KanbanBoard board={flagged as never} onMove={vi.fn(async () => ({ ok: true }))} />);
+    expect(screen.getByRole('article', { name: 'US-012 Story US-012' })).toHaveTextContent('1 assumption to confirm');
+  });
+});

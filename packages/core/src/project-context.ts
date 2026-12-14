@@ -2,6 +2,7 @@
 // The open project's workspace services: files, indexer, external-change reconciliation and watcher (US-019, US-021).
 import {
   ExternalChangeReconciler,
+  PIPELINE_PATH,
   SelfWriteRegistry,
   StoryDependencyService,
   WorkspaceIndexer,
@@ -95,9 +96,14 @@ export class ProjectContexts {
     const reconciler = new ExternalChangeReconciler(files, indexer, this.options.index, selfWrites, (event) =>
       this.options.onReconcile?.(projectId, event),
     );
-    context.watcher = await watchWorkspace(context.root, { artifactRoots: [context.specRoot, '.specforge'] }, (paths) => {
+    // US-165: the pipeline file is reported too; only Markdown artifacts are indexed.
+    const watched = { artifactRoots: [context.specRoot, '.specforge'], files: [PIPELINE_PATH] };
+    context.watcher = await watchWorkspace(context.root, watched, (paths) => {
       const job = reconciler
-        .handle(projectId, paths)
+        .handle(
+          projectId,
+          paths.filter((p) => p.endsWith('.md')),
+        )
         .then(() => this.options.onIndexed?.(projectId, paths))
         .finally(() => running.delete(job));
       running.add(job);

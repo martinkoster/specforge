@@ -8,9 +8,10 @@ import type { AgentAdapter, AgentEvent, PermissionAnswer, PermissionAsk, RunKind
 import type { NewRun, RunStatus } from '../scheduling/ports.js';
 import type { GenerationTarget } from './approval-service.js';
 import { specLayout, type SpecLayout } from '@specforge/domain';
-import { runAgent } from './agent-run.js';
+import { DECISIONS_INSTRUCTION, DECISIONS_RESULT_FIELD } from '../execution/result-parser.js';
+import { runAgent, type AgentRunQuestions } from './agent-run.js';
 import { BASE_SKILL_SOURCE, baseSkill, type SkillSource } from '../skills/skill-service.js';
-import { renderSkill, skillArtifactOf, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
+import { skillArtifactOf, skillPrompt, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
 import { CHECKED_SKILL_ARTIFACTS, validateSpecFiles, type SpecIndexView, type SpecValidationIssue } from './spec-validation.js';
 
 const TARGETS: readonly GenerationTarget[] = ['requirements', 'design', 'epics', 'stories', 'test_concepts'];
@@ -109,6 +110,8 @@ export interface SpecRunDeps {
   skills?: SkillSource;
   /** Project instructions (FR-050, `.specforge/instructions.md`). */
   instructions?(projectId: string): Promise<string | null>;
+  /** QuestionBroker (US-160): the runs ask blocking questions; `openCount` gates *Keep* of an ended run. */
+  questions?: AgentRunQuestions & { openCount(runId: string): number };
 }
 
 export interface WorkspaceGuard {
@@ -237,10 +240,24 @@ export class SpecRunService {
     return this.deps.store.specReview(runId);
   }
 
-  /** Keep: the changed artifacts are re-indexed and need a new human approval (Draft, `generated_by`). */
-  async keep(runId: string): Promise<ReviewResult> {
+  /** Open questions of the run (US-160 AC-4). */
+  openQuestions(runId: string): number {
+    return this.deps.questions?.openCount(runId) ?? 0;
+  }
+
+  /**
+   * Keep: the changed artifacts are re-indexed and need a new human approval (Draft, `generated_by`). Refused while
+   * questions of the run are open (US-160 AC-4) unless `withoutAnswers`, which cancels them.
+   */
+  async keep(runId: string, options: { withoutAnswers?: boolean } = {}): Promise<ReviewResult> {
     const review = this.reviewable(runId);
     if (!review.ok) return review;
+    const open = this.openQuestions(runId);
+    if (open > 0 && !options.withoutAnswers) {
+      const count = open === 1 ? '1 question of this run is' : `${open} questions of this run are`;
+      return { ok: false, reason: `${count} still open. Answer them or keep without answers.` };
+    }
+    if (open > 0) this.deps.questions?.cancelRun(runId);
     const paths = review.record.files.filter((f) => f.change !== 'D').map((f) => f.path);
     await this.deps.reindex(
       review.record.projectId,
@@ -257,6 +274,7 @@ export class SpecRunService {
     const review = this.reviewable(runId);
     if (!review.ok) return review;
     const { projectId, target, snapshotId, files } = review.record;
+    if (this.openQuestions(runId) > 0) this.deps.questions?.cancelRun(runId);
     await this.deps.snapshots.restore(projectId, snapshotFolder(target), snapshotId);
     await this.deps.reindex(
       projectId,
@@ -386,6 +404,7 @@ export class SpecRunService {
       prompt,
       writeScope: record.target,
       skills: skill ? [skill.uses] : [],
+      questions: true,
     }).done;
     if (outcome.status === 'completed') return this.finish(record, 'open', null);
     if (outcome.status === 'failed') return this.finish(record, 'failed', outcome.reason);
@@ -438,11 +457,18 @@ function specPrompt(record: SpecReviewRecord, layout: SpecLayout, skill: Effecti
     record.target.endsWith('.md')
       ? `Edit only ${record.target} (other writes and shell commands are denied).`
       : `Write only files inside ${record.target}/ (other writes and shell commands are denied).`,
-    ...(skill ? ['', renderSkill(skill.text, layout)] : []),
+    ...(skill ? ['', skillPrompt(skill, layout)] : []),
     ...(instructions?.trim() ? ['', '## Project instructions & conventions', instructions.trim()] : []),
     '',
     'Every artifact starts with YAML front-matter; element headings use stable IDs ("### FR-001: Title"); never reuse an existing ID;',
     'references must point to existing IDs; story dependencies (depends_on) must stay acyclic.',
     'SpecForge validates the files after the run and the user keeps or discards the changes.',
+    '',
+    // US-151 AC-4: specification and analysis runs report their decisions like implementation runs.
+    'End your final message with a fenced block reporting your decisions:',
+    '```specforge-result',
+    `{${DECISIONS_RESULT_FIELD}}`,
+    '```',
+    DECISIONS_INSTRUCTION,
   ].join('\n');
 }

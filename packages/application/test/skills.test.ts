@@ -19,7 +19,10 @@ const resolve = (projectFiles: { path: string; content: string }[]) =>
 
 describe('US-116 AC-1: base skills cover the built-in conventions', () => {
   it('ships one valid base skill per artifact type', () => {
-    expect(Object.keys(BASE_SKILLS).sort()).toEqual([...SKILL_ARTIFACTS].sort());
+    // One base skill per artifact type plus the base stage skills (US-155).
+    expect(Object.keys(BASE_SKILLS).sort()).toEqual([...SKILL_ARTIFACTS, 'design-story', 'test'].sort());
+    for (const stage of ['design-story', 'test'])
+      expect(parseSkill(BASE_SKILLS[stage]!, stage)).toMatchObject({ ok: true, skill: { artifact: 'stage', name: stage } });
     for (const artifact of SKILL_ARTIFACTS) {
       const parsed = parseSkill(BASE_SKILLS[artifact]!, `base/${artifact}`);
       expect(parsed.ok, artifact).toBe(true);

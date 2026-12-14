@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-14_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-12-02_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 146 |
-| **Total** | **148** |
+| done | 174 |
+| **Total** | **176** |
 
 ## Stories
 
@@ -164,3 +164,31 @@ _Last updated: 2026-12-02_
 | US-146 | Faster project reopen | Startup (Release 3) | M | done |
 | US-147 | Load code on demand in the core and the renderer | Startup (Release 3) | M | done |
 | US-148 | Startup time budget test | Startup (Release 3) | S | done |
+| US-149 | Skill rules in skill files and prompts | Skill rules and decision log (Release 4) | M | done |
+| US-150 | Edit skill rules in the settings | Skill rules and decision log (Release 4) | S | done |
+| US-151 | Decision log in the structured result | Skill rules and decision log (Release 4) | M | done |
+| US-152 | Decision log in the review and run panel | Skill rules and decision log (Release 4) | M | done |
+| US-153 | SpecForge-edition base skills for requirements, design and stories | Shipped skills (Release 4) | M | done |
+| US-154 | Build skill: implementation base skill with TDD rules | Shipped skills (Release 4) | S | done |
+| US-155 | Stage skills: artifact type `stage`, design-story and test | Shipped skills (Release 4) | M | done |
+| US-156 | Question broker and the awaiting-answer state | Questions from the AI (Release 4) | M | done |
+| US-157 | Relay Claude Code questions and the question block | Questions from the AI (Release 4) | M | done |
+| US-158 | Batched question cards | Questions from the AI (Release 4) | M | done |
+| US-159 | Open questions survive a restart | Questions from the AI (Release 4) | S | done |
+| US-160 | Questions in specification and analysis runs | Questions from the AI (Release 4) | S | done |
+| US-161 | Non-blocking questions recorded as assumptions | Questions from the AI (Release 4) | M | done |
+| US-162 | Confirm or override assumptions in the review | Questions from the AI (Release 4) | S | done |
+| US-163 | Pipeline model, templates and validation | Story pipeline (Release 4) | M | done |
+| US-164 | Story state machine with pipeline stages | Story pipeline (Release 4) | M | done |
+| US-165 | Load, watch and save the project pipeline | Story pipeline (Release 4) | M | done |
+| US-166 | Stage runs on a shared story branch with handover | Story pipeline (Release 4) | L | done |
+| US-167 | Transition gates and automatic stage starts | Story pipeline (Release 4) | M | done |
+| US-168 | Board columns from the pipeline | Story pipeline (Release 4) | M | done |
+| US-169 | Grouped board view for long pipelines | Story pipeline (Release 4) | S | done |
+| US-170 | Corrections and retries per stage | Story pipeline (Release 4) | M | done |
+| US-171 | Stage timeline in the review and story drawer | Story pipeline (Release 4) | M | done |
+| US-172 | Pipeline changes with stories in flight | Story pipeline (Release 4) | S | done |
+| US-173 | Pipeline editor in the settings | Pipeline editor and default (Release 4) | M | done |
+| US-174 | Save the pipeline with diff preview and templates | Pipeline editor and default (Release 4) | S | done |
+| US-175 | Security tests: the pipeline cannot weaken product rules | Pipeline editor and default (Release 4) | S | done |
+| US-176 | Release 4 end-to-end journeys and zero-configuration check | Pipeline editor and default (Release 4) | M | done |

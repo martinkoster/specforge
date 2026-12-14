@@ -2,11 +2,13 @@
 // Executions: run list, live streams (tile up to three), cancel, context, result and trace per run (US-054, UC-019, UF-05,
 // US-034).
 import { formatModel, formatUsage } from './usage-format.js';
-import { EmptyState, PageHeader, Skeleton, StatusBadge } from '../components/index.js';
+import { EmptyState, PageHeader, RunDecisionLog, Skeleton, StatusBadge } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { RunLog } from './RunLog.js';
+import { RunQuestions } from './RunQuestions.js';
+import { useQuestions } from '../questions/QuestionsHost.js';
 import { SKILL_LABELS } from '../settings/SkillsSettings.js';
 import { TracePanel } from '../specs/TracePanel.js';
 
@@ -16,7 +18,7 @@ type KindFilter = 'all' | 'implementation' | 'specification' | 'chat';
 const kindGroup = (kind: string): Exclude<KindFilter, 'all'> =>
   kind === 'implement' || kind === 'correct' ? 'implementation' : kind === 'chat' ? 'chat' : 'specification';
 
-const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval']);
+const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval', 'awaiting_answer']);
 const MAX_TILES = 3;
 const REFRESH_MS = 1000;
 
@@ -24,6 +26,7 @@ const STATUS_LABEL: Record<string, string> = {
   preparing: 'Preparing',
   running: 'Running',
   awaiting_approval: 'Awaiting approval',
+  awaiting_answer: 'Awaiting answer',
   queued: 'Queued',
   blocked_conflict: 'Blocked (conflict)',
   completed: 'Completed',
@@ -219,8 +222,8 @@ export function ExecutionsArea({ session, projectId, now = Date.now, onOpenArtif
   );
 }
 
-type Tab = 'log' | 'context' | 'result' | 'trace';
-const TAB_LABELS: Record<Tab, string> = { log: 'Log', context: 'Context', result: 'Result', trace: 'Trace' };
+type Tab = 'log' | 'context' | 'result' | 'questions' | 'trace';
+const TAB_LABELS: Record<Tab, string> = { log: 'Log', context: 'Context', result: 'Result', questions: 'Questions', trace: 'Trace' };
 
 interface RunPanelProps {
   session: CoreSession;
@@ -232,6 +235,7 @@ interface RunPanelProps {
 function RunPanel({ session, projectId, row, onOpenArtifact }: RunPanelProps) {
   const [tab, setTab] = useState<Tab>('log');
   const runId = row.runId!;
+  const questions = useQuestions();
   return (
     <article className="run-panel" aria-label={`Run ${row.storyId ?? runId}`}>
       <header>
@@ -254,6 +258,14 @@ function RunPanel({ session, projectId, row, onOpenArtifact }: RunPanelProps) {
         </>
       )}
       {tab === 'result' && <RunResult session={session} runId={runId} />}
+      {/* US-158 AC-5: the run's questions with their answers; open ones can be answered here. */}
+      {tab === 'questions' && (
+        <RunQuestions
+          session={session}
+          runId={runId}
+          {...(questions ? { onAnswer: (batchId: string) => questions.openBatch(batchId) } : {})}
+        />
+      )}
       {tab === 'trace' && (
         <TracePanel
           session={session}
@@ -344,6 +356,8 @@ function RunResult({ session, runId }: { session: CoreSession; runId: string }) 
       ) : (
         <p role="status">Result unavailable: {result.unavailableReason}</p>
       )}
+      {/* US-152: the decisions of the run, grouped by the skill rules they cite. */}
+      <RunDecisionLog session={session} runId={runId} />
       <h3>Changed files</h3>
       {result.computedFiles.length === 0 ? (
         <p>No file changes.</p>

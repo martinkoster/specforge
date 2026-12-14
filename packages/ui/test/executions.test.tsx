@@ -292,6 +292,7 @@ describe('US-121: skills used by a run', () => {
     mode: 'extend' as const,
     contentHash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9',
     baseVersion: '6c8cafeef97e',
+    rules: [],
     changed: false,
     ...over,
   });

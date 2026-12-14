@@ -82,3 +82,28 @@ describe('US-078 AC-2: watcher and file listing follow a nested specification ro
     expect(listed).toEqual(['.specforge/instructions.md', 'docs/spec/01_intent/intent.md']);
   });
 });
+
+describe('US-165 AC-1: the watcher also reports the configured non-Markdown files', () => {
+  it('reports .specforge/pipeline.yaml next to Markdown artifacts, but no other YAML', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sf-watch-files-'));
+    write(root, '.specforge/project.yaml', 'id: p1');
+    const batches: string[][] = [];
+    const watcher = await watchWorkspace(root, { debounceMs: 150, files: ['.specforge/pipeline.yaml'] }, (paths) => batches.push(paths));
+    watchers.push(watcher);
+    await new Promise((r) => setTimeout(r, 500));
+    batches.length = 0;
+    // Rewrite until reported (macOS FSEvents can miss writes right after the watcher started).
+    const deadline = Date.now() + 10_000;
+    let last = 0;
+    while (batches.length === 0 && Date.now() < deadline) {
+      if (Date.now() - last > 1000) {
+        last = Date.now();
+        write(root, '.specforge/pipeline.yaml', `version: 1 # ${last}`);
+        write(root, '.specforge/project.yaml', `id: p1 # ${last}`);
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(batches[0]).toEqual(['.specforge/pipeline.yaml']);
+  });
+});

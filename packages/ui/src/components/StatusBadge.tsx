@@ -20,6 +20,7 @@ const TONES: Record<string, Tone> = {
   checking: 'info',
   awaiting_approval: 'warning',
   awaiting_permission: 'warning',
+  awaiting_answer: 'warning',
   awaiting_answers: 'warning',
   blocked_conflict: 'warning',
   completed: 'success',

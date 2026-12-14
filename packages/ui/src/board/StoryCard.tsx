@@ -9,6 +9,8 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { COLUMN_LABELS, type BoardCard as Card, type BoardData, type BoardStatus as Status } from './types.js';
 import { badgesFor, queueLabel } from './dependencies.js';
+import { AwaitingAnswerChip } from '../questions/QuestionChips.js';
+import { useQuestions } from '../questions/QuestionsHost.js';
 
 const SUB_STATE_LABELS: Record<Card['subState'], string | null> = {
   none: null,
@@ -17,7 +19,9 @@ const SUB_STATE_LABELS: Record<Card['subState'], string | null> = {
   preparing: 'Preparing',
   running: 'Running',
   awaiting_permission: 'Awaiting permission',
+  awaiting_answer: 'Awaiting answer',
   checking: 'Checking…',
+  stage_done: 'Stage done',
   failed: 'Failed',
   interrupted: 'Interrupted',
 };
@@ -29,6 +33,9 @@ const IN_FLIGHT_LABEL = {
   apply_in_corrections: 'Apply in corrections',
 } as const;
 
+/** US-167: what a card in a work stage can do (FR-142). */
+export type StageAction = { kind: 'moveTo'; stageId: string } | { kind: 'continueAnyway' } | { kind: 'backToReady' };
+
 export type Highlight = 'selected' | 'predecessor' | 'successor' | 'related' | 'dimmed' | undefined;
 
 export interface StoryCardProps {
@@ -36,7 +43,9 @@ export interface StoryCardProps {
   board: BoardData;
   highlight: Highlight;
   register(storyId: string, element: HTMLElement | null): void;
-  onMove(to: Status): void;
+  onMove(to: Status, stageId?: string): void;
+  /** US-168 AC-4: the allowed targets of the card (pipeline board); the classic status list otherwise. */
+  moveOptions?: { id: string; label: string; status: Status; stageId?: string }[];
   /** Retry / resume / discard of a failed or interrupted run (US-055). */
   onRecover?(): void;
   /** Colour index of the card's epic (US-039); null = no tag colour. */
@@ -51,6 +60,10 @@ export interface StoryCardProps {
   onRecheck?(): void;
   /** *Add dependency* from the overlap warning (US-107 AC-3). */
   onAddOverlapDependency?: AddOverlapDependency;
+  /** Move to <next stage>, Continue anyway, Back to Ready (US-167). */
+  onStageAction?(action: StageAction): void;
+  /** US-169 AC-1: the grouped view names the card's stage as a chip. */
+  stageChip?: boolean;
 }
 
 export function StoryCard({
@@ -68,12 +81,19 @@ export function StoryCard({
   epicColour = null,
   epicOptions,
   onChangeEpic,
+  onStageAction,
+  moveOptions,
+  stageChip = false,
 }: StoryCardProps) {
+  const stage = card.stage ?? null;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: card.storyId });
   const badges = badgesFor(board, card.storyId);
   const queued = card.subState === 'queued' || card.subState === 'blocked_conflict';
   const execution = queued ? queueLabel(board, card) : SUB_STATE_LABELS[card.subState];
   const conflict = card.subState === 'blocked_conflict' || card.queueReason === 'conflict';
+  // US-158 AC-4: a card waiting for an answer opens the question card.
+  const questions = useQuestions();
+  const asking = card.subState === 'awaiting_answer' && (questions?.countForStory(card.storyId) ?? 0) > 0;
   const classes = ['card', isDragging && 'card-dragging', highlight && `card-${highlight}`].filter(Boolean).join(' ');
 
   return (
@@ -109,6 +129,27 @@ export function StoryCard({
         </span>
       </header>
       <p className="card-title">{card.title}</p>
+      {stage && (
+        <div className="card-stage">
+          <span className="stage-bar" aria-hidden="true">
+            {Array.from({ length: stage.total }, (_, i) => (
+              <span key={i} className={i < stage.seq ? 'stage-bar-segment stage-bar-segment-done' : 'stage-bar-segment'} />
+            ))}
+          </span>
+          {stageChip ? (
+            <>
+              <span className="stage-chip">{stage.name}</span>
+              <span>
+                Stage {stage.seq} of {stage.total}
+              </span>
+            </>
+          ) : (
+            <span>
+              Stage {stage.seq} of {stage.total} · {stage.name}
+            </span>
+          )}
+        </div>
+      )}
       <div className="card-badges">
         {card.epicId && <Tag {...(epicColour !== null ? { colour: epicColour } : {})}>{card.epicId}</Tag>}
         {card.size && <Tag>{card.size}</Tag>}
@@ -132,7 +173,8 @@ export function StoryCard({
           </button>
         )}
       </div>
-      {execution && <p className="card-execution">{execution}</p>}
+      {execution && !asking && <p className="card-execution">{execution}</p>}
+      {asking && <AwaitingAnswerChip storyId={card.storyId} />}
       {conflict && (
         <>
           <p className="card-notice">Conflicting files: {card.waitingFor.join(', ')}</p>
@@ -150,6 +192,12 @@ export function StoryCard({
         </p>
       )}
       {(card.reworkedBy?.length ?? 0) > 0 && <p className="card-notice card-rework">Reworked by {card.reworkedBy!.join(', ')}</p>}
+      {/* US-161 AC-3: assumptions the agent made that nobody has confirmed yet. */}
+      {(card.assumptions ?? 0) > 0 && (
+        <p className="card-notice card-assumptions">
+          {card.assumptions === 1 ? '1 assumption to confirm' : `${card.assumptions} assumptions to confirm`}
+        </p>
+      )}
       {(card.reworks?.length ?? 0) > 0 && <p className="card-notice card-rework">Reworks {card.reworks!.join(', ')}</p>}
       <OverlapWarning
         storyId={card.storyId}
@@ -160,6 +208,41 @@ export function StoryCard({
         <p className="card-notice card-impact" title={`Changed: ${card.impact.sourceRef}`}>
           <StatusBadge status="impacted" label="Potentially impacted" /> <span>{card.impact.reason}</span>
         </p>
+      )}
+      {stage && onStageAction && (stage.moveTo || stage.continueAnyway || stage.backToReady) && (
+        <div className="card-stage-actions">
+          {stage.moveTo && (
+            <button
+              className="btn btn-primary"
+              type="button"
+              aria-label={`Move ${card.storyId} to ${stage.moveTo.name}`}
+              onClick={() => onStageAction({ kind: 'moveTo', stageId: stage.moveTo!.id })}
+            >
+              Move to {stage.moveTo.name}
+            </button>
+          )}
+          {stage.continueAnyway && (
+            <button
+              className="btn btn-secondary"
+              type="button"
+              aria-label={`Continue anyway with ${card.storyId}`}
+              title="Start the next stage although the gate stopped; recorded in the run log."
+              onClick={() => onStageAction({ kind: 'continueAnyway' })}
+            >
+              Continue anyway
+            </button>
+          )}
+          {stage.backToReady && (
+            <button
+              className="btn btn-secondary"
+              type="button"
+              aria-label={`Back to Ready: ${card.storyId}`}
+              onClick={() => onStageAction({ kind: 'backToReady' })}
+            >
+              Back to Ready
+            </button>
+          )}
+        </div>
       )}
       {onRecover && (card.subState === 'failed' || card.subState === 'interrupted') && (
         <button className="btn btn-secondary" type="button" aria-label={`Recover ${card.storyId}`} onClick={onRecover}>
@@ -189,21 +272,38 @@ export function StoryCard({
           className="select"
           aria-label={`Move ${card.storyId} to`}
           value=""
-          onChange={(e) => e.target.value && onMove(e.target.value as Status)}
+          onChange={(e) => {
+            const value = e.target.value;
+            if (!value) return;
+            const option = moveOptions?.find((o) => o.id === value);
+            if (option?.stageId) onMove(option.status, option.stageId);
+            else onMove(option?.status ?? (value as Status));
+          }}
         >
           <option value="">Move to…</option>
-          {(Object.keys(COLUMN_LABELS) as Status[])
-            .filter((s) => s !== card.status)
-            .map((s) => (
-              <option
-                key={s}
-                value={s}
-                disabled={s === 'in_progress' && startDisabledReason !== null}
-                title={s === 'in_progress' && startDisabledReason !== null ? startDisabledReason : undefined}
-              >
-                {COLUMN_LABELS[s]}
-              </option>
-            ))}
+          {moveOptions?.map((o) => (
+            <option
+              key={o.id}
+              value={o.id}
+              disabled={o.status === 'in_progress' && card.status !== 'in_progress' && startDisabledReason !== null}
+              title={o.status === 'in_progress' && startDisabledReason !== null ? startDisabledReason : undefined}
+            >
+              {o.label}
+            </option>
+          ))}
+          {!moveOptions &&
+            (Object.keys(COLUMN_LABELS) as Status[])
+              .filter((s) => s !== card.status)
+              .map((s) => (
+                <option
+                  key={s}
+                  value={s}
+                  disabled={s === 'in_progress' && startDisabledReason !== null}
+                  title={s === 'in_progress' && startDisabledReason !== null ? startDisabledReason : undefined}
+                >
+                  {COLUMN_LABELS[s]}
+                </option>
+              ))}
         </select>
       </label>
     </article>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared helpers for the Electron end-to-end tests (Playwright for Electron).
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,16 +60,30 @@ export async function stubFolderPicker(app: ElectronApplication, folder: string)
   }, folder);
 }
 
+/** The Classic pipeline file (US-165): the board's single *In Progress* stage of Releases 1–3. */
+export const CLASSIC_PIPELINE_YAML = [
+  'version: 1',
+  'stages:',
+  '  - id: in_progress',
+  '    name: In Progress',
+  '    skill: implementation',
+  '    gate: human',
+  '    writeScope: code',
+  '',
+].join('\n');
+
 /**
  * Creates a project through the start wizard (Git optional) and waits for the Intent phase. The project folder is
- * `parent/<name in lower case, words joined by "-">`, picked folder-first (US-068).
+ * `parent/<name in lower case, words joined by "-">`, picked folder-first (US-068). New projects use the Default
+ * pipeline (FR-138); the journeys of Releases 1–3 pin the Classic pipeline (`pipeline: 'classic'`, the default here),
+ * so their board keeps the single *In Progress* column (US-168). The core picks the file up through its watcher.
  */
 export async function createProject(
   app: ElectronApplication,
   page: Page,
   parent: string,
   name: string,
-  options: { git?: boolean } = {},
+  options: { git?: boolean; pipeline?: 'classic' | 'default' } = {},
 ): Promise<void> {
   const folder = join(parent, name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
   mkdirSync(folder, { recursive: true });
@@ -80,6 +94,7 @@ export async function createProject(
   if (options.git === false && (await git.isChecked())) await git.uncheck();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('heading', { name: 'Intent' }).waitFor();
+  if ((options.pipeline ?? 'classic') === 'classic') writeFileSync(join(folder, '.specforge', 'pipeline.yaml'), CLASSIC_PIPELINE_YAML);
 }
 
 /** Answers every relayed permission request of the open project with "Always allow for this project". */

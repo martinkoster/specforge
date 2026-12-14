@@ -1,8 +1,8 @@
 # User Stories — SpecForge
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-08_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-176, intent D42: skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -301,6 +301,63 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | [US-147](US-147-lazy-loading.md) | Load code on demand in the core and the renderer | M | done |
 | [US-148](US-148-startup-budget-test.md) | Startup time budget test | S | done |
 
+## Release 4 index by epic
+
+Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/technical_design/c4_architecture.md`), UC-055 – UC-059, BP-10/BP-11, UF-26 – UF-28.
+
+### Skill rules and decision log (Release 4)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-149](US-149-skill-rules.md) | Skill rules in skill files and prompts | M | done |
+| [US-150](US-150-skill-rules-settings.md) | Edit skill rules in the settings | S | done |
+| [US-151](US-151-decision-log-result.md) | Decision log in the structured result | M | done |
+| [US-152](US-152-decision-log-ui.md) | Decision log in the review and run panel | M | done |
+
+### Shipped skills (Release 4)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-153](US-153-spec-base-skills.md) | SpecForge-edition base skills for requirements, design and stories | M | done |
+| [US-154](US-154-build-skill-tdd.md) | Build skill: implementation base skill with TDD rules | S | done |
+| [US-155](US-155-stage-skills.md) | Stage skills: artifact type `stage`, design-story and test | M | done |
+
+### Questions from the AI (Release 4)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-156](US-156-question-broker.md) | Question broker and the awaiting-answer state | M | done |
+| [US-157](US-157-claude-question-relay.md) | Relay Claude Code questions and the question block | M | done |
+| [US-158](US-158-question-card.md) | Batched question cards | M | done |
+| [US-159](US-159-questions-restart.md) | Open questions survive a restart | S | done |
+| [US-160](US-160-questions-other-runs.md) | Questions in specification and analysis runs | S | done |
+| [US-161](US-161-assumptions-record.md) | Non-blocking questions recorded as assumptions | M | done |
+| [US-162](US-162-assumptions-review.md) | Confirm or override assumptions in the review | S | done |
+
+### Story pipeline (Release 4)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-163](US-163-pipeline-model.md) | Pipeline model, templates and validation | M | done |
+| [US-164](US-164-stage-state-machine.md) | Story state machine with pipeline stages | M | done |
+| [US-165](US-165-pipeline-service.md) | Load, watch and save the project pipeline | M | done |
+| [US-166](US-166-stage-runs.md) | Stage runs on a shared story branch with handover | L | done |
+| [US-167](US-167-transition-gates.md) | Transition gates and automatic stage starts | M | done |
+| [US-168](US-168-board-stage-columns.md) | Board columns from the pipeline | M | done |
+| [US-169](US-169-board-grouped-view.md) | Grouped board view for long pipelines | S | done |
+| [US-170](US-170-corrections-per-stage.md) | Corrections and retries per stage | M | done |
+| [US-171](US-171-stage-timeline.md) | Stage timeline in the review and story drawer | M | done |
+| [US-172](US-172-pipeline-in-flight.md) | Pipeline changes with stories in flight | S | done |
+
+### Pipeline editor and default (Release 4)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-173](US-173-pipeline-editor.md) | Pipeline editor in the settings | M | done |
+| [US-174](US-174-pipeline-save-templates.md) | Save the pipeline with diff preview and templates | S | done |
+| [US-175](US-175-nfr-037-security-tests.md) | Security tests: the pipeline cannot weaken product rules | S | done |
+| [US-176](US-176-r4-e2e-suite.md) | Release 4 end-to-end journeys and zero-configuration check | M | done |
+
 ## Dependency summary
 
 | Story | Depends on |
@@ -437,12 +494,42 @@ Design for Release 3: intent D28–D32, ADR-027 – ADR-030 (`spec/03_design/tec
 | US-145 Core ready after the database; reopen and environment check in the background | US-144 |
 | US-146 Faster project reopen | US-145 |
 | US-148 Startup time budget test | US-143, US-146, US-147 |
+| US-149 Skill rules in skill files and prompts | US-116, US-117 |
+| US-150 Edit skill rules in the settings | US-149, US-119 |
+| US-151 Decision log in the structured result | US-149 |
+| US-152 Decision log in the review and run panel | US-151, US-125 |
+| US-153 SpecForge-edition base skills for requirements, design and stories | US-149 |
+| US-154 Build skill: implementation base skill with TDD rules | US-149 |
+| US-155 Stage skills: artifact type `stage`, design-story and test | US-149 |
+| US-156 Question broker and the awaiting-answer state | US-052, US-037 |
+| US-157 Relay Claude Code questions and the question block | US-156 |
+| US-158 Batched question cards | US-157, US-053 |
+| US-159 Open questions survive a restart | US-156, US-055 |
+| US-160 Questions in specification and analysis runs | US-158 |
+| US-161 Non-blocking questions recorded as assumptions | US-156 |
+| US-162 Confirm or override assumptions in the review | US-161, US-125 |
+| US-163 Pipeline model, templates and validation | US-155 |
+| US-164 Story state machine with pipeline stages | US-163, US-156 |
+| US-165 Load, watch and save the project pipeline | US-163 |
+| US-166 Stage runs on a shared story branch with handover | US-164, US-165, US-046, US-050 |
+| US-167 Transition gates and automatic stage starts | US-166, US-042 |
+| US-168 Board columns from the pipeline | US-164, US-038 |
+| US-169 Grouped board view for long pipelines | US-168 |
+| US-170 Corrections and retries per stage | US-167, US-059 |
+| US-171 Stage timeline in the review and story drawer | US-166, US-152, US-162 |
+| US-172 Pipeline changes with stories in flight | US-165, US-166 |
+| US-173 Pipeline editor in the settings | US-165, US-155 |
+| US-174 Save the pipeline with diff preview and templates | US-173, US-172, US-132 |
+| US-175 Security tests: the pipeline cannot weaken product rules | US-164, US-165, US-157 |
+| US-176 Release 4 end-to-end journeys and zero-configuration check | US-167, US-158, US-170, US-171, US-174, US-159 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
 **Release 2 longest chain (8 stories):** US-078 → US-081 → US-084 → US-087 → US-089 → US-090 → US-094 → US-096
 
 **Release 3 longest chain (5 stories):** US-116 → US-117 → US-122 → US-125 → US-136
+
+**Release 4 longest chain (8 stories):** US-149 → US-155 → US-163 → US-164 → US-166 → US-167 → US-170 → US-176 (US-164 also waits for US-156 from the question wave)
 
 ## Implementation waves (by dependency depth)
 
@@ -484,23 +571,34 @@ US-086 (*Potentially impacted* flags, FR-017/FR-071) is a Should-have of wave 4 
 
 Skills come first because the workshop takes its key points from the intent skill (D32). US-135 has no dependencies and can run in parallel with R3-1.
 
+## Release 4 delivery order (intent D42)
+
+| Wave | Theme | Stories |
+|---|---|---|
+| R4-1 | Skill rules, decision log and shipped skills | US-149 → US-150, US-151 → US-152; US-153, US-154, US-155 |
+| R4-2 | Questions from the AI | US-156 → US-157 → US-158 → US-160; US-159; US-161 → US-162 |
+| R4-3 | Pipeline model, stage runs and board | US-163 → US-164, US-165 → US-166 → US-167 → US-170; US-168 → US-169; US-171; US-172 |
+| R4-4 | Pipeline editor, default pipeline and release checks | US-173 → US-174; US-175; US-176 |
+
+The question channel (R4-2) improves the existing implementation and spec runs on its own and ships before the pipeline; US-164 needs its *awaiting answer* sub-state. US-166 is sized L (execution space reuse, handover and per-stage commit belong together; split candidate noted in the story).
+
 ## Totals
 
 | Size | Count |
 |---|---|
 | XS | 1 |
-| S | 50 |
-| M | 92 |
-| L | 5 |
+| S | 59 |
+| M | 110 |
+| L | 6 |
 | XL | 0 |
-| **Total** | **148** |
+| **Total** | **176** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 146 |
+| done | 148 |
 | in progress | 0 |
-| ready for development | 1 |
+| ready for development | 27 |
 
 ## Requirement coverage (Release 1)
 
@@ -572,3 +670,30 @@ All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all thr
 | NFR-034 | US-117, US-123, US-126 |
 | NFR-035 | US-128, US-136 |
 | NFR-036 | US-145, US-146, US-147, US-148 |
+
+## Requirement coverage (Release 4)
+
+All 16 Release 4 functional requirements (FR-137 – FR-152) and all four Release 4 NFRs (NFR-037 – NFR-040) are referenced by at least one story.
+
+| Requirement | Stories |
+|---|---|
+| FR-137 | US-163, US-165 |
+| FR-138 | US-163, US-165, US-174, US-176 |
+| FR-139 | US-173, US-174 |
+| FR-140 | US-155, US-166 |
+| FR-141 | US-166 |
+| FR-142 | US-164, US-167 |
+| FR-143 | US-168, US-169 |
+| FR-144 | US-170 |
+| FR-145 | US-172, US-174 |
+| FR-146 | US-156, US-157, US-159, US-160, US-176 |
+| FR-147 | US-158, US-160, US-176 |
+| FR-148 | US-161, US-162 |
+| FR-149 | US-149, US-150 |
+| FR-150 | US-151, US-152 |
+| FR-151 | US-171, US-176 |
+| FR-152 | US-153, US-154, US-155 |
+| NFR-037 | US-156, US-163, US-164, US-165, US-175 |
+| NFR-038 | US-158, US-176 |
+| NFR-039 | US-176 |
+| NFR-040 | US-149, US-151, US-152 |

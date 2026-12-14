@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Story drawer (US-043 AC-3, US-040 AC-1): status, queue position, Remove from queue, dependency editor; the review of
-// stories in Review (US-057); its trace and rejected branches (US-034, US-058); rework links (US-092).
+// stories in Review (US-057); its trace and rejected branches (US-034, US-058); rework links (US-092). Release 4: the
+// compact stage timeline of a story in a pipeline stage with the waiting human-gate action (US-171, UF-28 step 6).
 import { Drawer } from '../components/index.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { DependencyEditor, type DependencyEditorProps } from '../stories/DependencyEditor.js';
 import { COLUMN_LABELS, type BoardCard as Card, type BoardData } from './types.js';
+import type { StageAction } from './StoryCard.js';
 import { queueLabel } from './dependencies.js';
 
 export interface StoryDrawerProps {
@@ -19,6 +21,10 @@ export interface StoryDrawerProps {
   review?: ReactNode;
   /** Trace (US-034) and rejected branches (US-058) of the story. */
   details?: ReactNode;
+  /** US-171: the compact stage timeline of a story in a pipeline stage. */
+  timeline?: ReactNode;
+  /** US-171: the human-gate action (Move to the next stage) inline with the timeline. */
+  onStageAction?(action: StageAction): void;
 }
 
 const noChange = async (): Promise<CommandOutput<'stories.addDependency'>> => ({
@@ -35,6 +41,8 @@ export function StoryDrawer({
   onClose,
   review,
   details,
+  timeline,
+  onStageAction,
 }: StoryDrawerProps) {
   const position = board.queue.indexOf(card.storyId);
   const queued = card.subState === 'queued' || card.subState === 'blocked_conflict';
@@ -59,6 +67,16 @@ export function StoryDrawer({
       {queued && (
         <button className="btn btn-secondary" type="button" onClick={onRemoveFromQueue}>
           Remove from queue
+        </button>
+      )}
+      {card.status === 'in_progress' && timeline}
+      {card.status === 'in_progress' && card.stage?.moveTo && onStageAction && (
+        <button
+          className="btn btn-primary"
+          type="button"
+          onClick={() => onStageAction({ kind: 'moveTo', stageId: card.stage!.moveTo!.id })}
+        >
+          Move to {card.stage.moveTo.name}
         </button>
       )}
       {(card.status === 'review' || (reviewed && card.status === 'done')) && review}

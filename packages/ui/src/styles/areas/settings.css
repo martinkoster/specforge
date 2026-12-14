@@ -204,6 +204,24 @@
     font-weight: var(--weight-semibold);
   }
 
+  /* Skill rules (US-150). */
+  .skill-rules-table {
+    width: 100%;
+  }
+
+  .skill-rule-id {
+    width: 8rem;
+    font-family: var(--font-mono);
+  }
+
+  .skill-rules-table .field-error {
+    display: block;
+  }
+
+  .skill-rule-actions {
+    white-space: nowrap;
+  }
+
   .skill-form-actions {
     display: flex;
     align-items: center;

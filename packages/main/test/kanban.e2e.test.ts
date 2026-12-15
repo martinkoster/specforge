@@ -38,6 +38,9 @@ describe('US-038 end-to-end: Kanban drag & drop', () => {
       const strip = page.getByRole('button', { name: new RegExp(`^Expand ${column} \\(`) });
       if (await strip.isVisible()) await strip.click();
       const target = page.getByRole('region', { name: new RegExp(`^${column} \\(`) });
+      // Keep the drop point away from the viewport edges: near them dnd-kit auto-scrolls the page during the drag and the
+      // pointer ends up outside the column (the macOS runner's window is only 643 px high).
+      await target.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       // Cards animate into place after a move (dnd-kit transitions); grab the handle once it stopped moving.
       let from = (await handle.boundingBox())!;
       for (;;) {
@@ -50,10 +53,10 @@ describe('US-038 end-to-end: Kanban drag & drop', () => {
       await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
       await page.mouse.down();
       await page.mouse.move(from.x + 20, from.y + 20, { steps: 5 });
-      await page.mouse.move(to.x + to.width / 2, to.y + to.height - 20, { steps: 15 });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 });
       // dnd-kit resolves the drop target on animation frames; let the pointer settle over the column.
       await page.waitForTimeout(150);
-      await page.mouse.move(to.x + to.width / 2, to.y + to.height - 24);
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2 - 4);
       await page.waitForTimeout(150);
       await page.mouse.up();
     };

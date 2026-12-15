@@ -181,6 +181,18 @@
     color: var(--text-muted);
   }
 
+  /* US-181: the Blocked marker's reason on the card and in the drawer. */
+  .card-blocked {
+    color: var(--danger);
+  }
+
+  .drawer-blocked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
   /* US-167: Stage n of m and the stage actions (Move to <next>, Continue anyway, Back to Ready). */
   .card-stage {
     display: flex;

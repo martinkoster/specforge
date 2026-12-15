@@ -1,6 +1,6 @@
 # Requirements Summary
 
-Last updated: 2026-12-08
+Last updated: 2026-12-15
 
 ## Releases
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-08
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
 | R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint, focused dashboard and chat area, faster start with splash screen) | 10 | 9 | 1 | 0 |
-| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow | 13 | 3 | 0 | 0 |
+| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping | 18 | 5 | 0 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -170,6 +170,13 @@ Priorities are MoSCoW within the release they belong to.
 | FR-150 | Decision log per run | Must Have | R4 | Active |
 | FR-151 | Stage timeline in the review | Should Have | R4 | Active |
 | FR-152 | Shipped base skills from SpecForge's spec-driven workflow | Must Have | R4 | Active |
+| FR-153 | Import an existing specification folder | Must Have | R4 | Active |
+| FR-154 | Configurable artifact mapping | Must Have | R4 | Active |
+| FR-155 | Status mapping and the Blocked marker | Must Have | R4 | Active |
+| FR-156 | Approval of imported artifacts | Must Have | R4 | Active |
+| FR-157 | Write-back in the file's own format | Must Have | R4 | Active |
+| FR-158 | Dependencies from a Markdown section | Should Have | R4 | Active |
+| FR-159 | Epic names without epic files | Should Have | R4 | Active |
 
 ## Non-Functional Requirements
 
@@ -215,6 +222,7 @@ Priorities are MoSCoW within the release they belong to.
 | NFR-038 | Question handling effort | Usability | Should Have | R4 | Active |
 | NFR-039 | Zero-configuration pipeline start | Usability | Should Have | R4 | Active |
 | NFR-040 | Traceability of stage decisions | Maintainability | Should Have | R4 | Active |
+| NFR-041 | Import fidelity | Reliability | Must Have | R4 | Active |
 
 ## Constraints
 
@@ -240,7 +248,7 @@ Priorities are MoSCoW within the release they belong to.
 ## Open questions / assumptions to confirm
 | # | Item | Assumption made |
 |---|------|-----------------|
-| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-040); confirm or adjust |
+| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-041); confirm or adjust |
 | A2 | Artifact lifecycle states | Draft → Approved (FR-013); any edit by AI resets to Draft |
 | A3 | Board transitions beyond §5.4 | Transition matrix in FR-021 (incl. In Progress → Ready on cancel) |
 | A4 | Approval policies vs. interactive relay | Rule-based auto-allow/deny is permitted on top of D3 (FR-051, Must Have); default relays everything |
@@ -282,3 +290,4 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-12-02 | Intent D34 (focused dashboard and chat area, R3 refinement): added FR-135 (Should, R3); FR-054 (navigation entry *Chat*), FR-085 (dashboard layout) and FR-089 (chat area instead of dashboard panel) refer to it. R3: 10 Must, 8 Should, 1 Could. |
 | 2026-12-02 | Intent D35 (faster start and splash screen, R3 refinement): added FR-136 (startup splash screen, Should, R3) and NFR-036 (startup time budget, Should, R3); NFR-003 unchanged. R3: 10 Must, 9 Should, 1 Could. |
 | 2026-12-08 | Intent D36–D42 (Release 4: configurable story pipeline, stage runs on one story branch, questions from the AI, decisions follow skill rules, default pipeline, shipped skills from SpecForge's own workflow, R4 scope and order): added FR-137–FR-152 (new §15 "Configurable story pipeline"; deferred capabilities moved to §16) and NFR-037–NFR-040; FR-019, FR-021, FR-022, FR-033, FR-036, FR-042, FR-045, FR-047 and FR-123 refer to the R4 extensions; assumptions A14–A16. R4: 13 Must, 3 Should. |
+| 2026-12-15 | Intent D43 (import an existing specification, added to Release 4): added FR-153–FR-159 (new §16 "Import an existing specification"; deferred capabilities moved to §17) and NFR-041; FR-079 references the import mode. R4 counts 18 Must / 5 Should. |

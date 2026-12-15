@@ -1,7 +1,7 @@
 # SpecForge — Non-Functional Requirements
 
-**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D22)  
-**Last updated:** 2026-11-18
+**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D43)  
+**Last updated:** 2026-12-15
 
 > The intent states quality goals qualitatively ("responsive", "reliably", "secure by default"). The quantitative **Measures** below are proposed targets derived by the analyst and should be confirmed by the product owner.
 
@@ -325,6 +325,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Source**: D39 "decisions by AI understood as following the skill definitions"; NFR-024.
 **Measure**: For every stage run the run record holds the stage, transition, skill hash, rule ids and texts of that skill version, the decision log, questions with answers and assumptions with their confirmation; after editing the skill and restarting SpecForge the review still shows the rule texts of the version used; automated tests cover unknown rule ids and missing decision lists.
 **Priority**: Should Have
+**Release**: R4
+
+### NFR-041: Import fidelity
+**Category**: Reliability
+**Description**: Importing an existing specification (D43) never changes the user's files, and SpecForge's later writes to imported files change only what the user's action changed.
+**Source**: D43 "The import writes nothing but `.specforge/`"; D43 (5) "writes back in the file's own format … only the changed key".
+**Measure**: After importing a repository with 500 Markdown files, every file outside `.specforge/` is byte-identical (hash comparison) and the index is complete in under 5 s (project size as NFR-013); after a board move, a Blocked-marker change and an approval on imported files, `git diff` shows exactly one changed front-matter line per action; automated tests cover files without front matter, CRLF line endings, comments and unusual key order.
+**Priority**: Must Have
 **Release**: R4
 
 ---

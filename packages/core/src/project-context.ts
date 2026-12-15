@@ -2,6 +2,7 @@
 // The open project's workspace services: files, indexer, external-change reconciliation and watcher (US-019, US-021).
 import {
   ExternalChangeReconciler,
+  MAPPING_PATH,
   PIPELINE_PATH,
   SelfWriteRegistry,
   StoryDependencyService,
@@ -59,7 +60,7 @@ export class ProjectContexts {
     const selfWrites = new SelfWriteRegistry();
     const artifactRoots = [specRoot, '.specforge'];
     const files = new WorkspaceFiles(root, { onWrite: (path, hash) => selfWrites.register(path, hash), artifactRoots });
-    const indexer = new WorkspaceIndexer(files, this.options.index);
+    const indexer = new WorkspaceIndexer(files, this.options.index, { specRoot });
     await indexer.indexAll(projectId);
     const running = new Set<Promise<void>>();
     const context: Active = {
@@ -96,14 +97,19 @@ export class ProjectContexts {
     const reconciler = new ExternalChangeReconciler(files, indexer, this.options.index, selfWrites, (event) =>
       this.options.onReconcile?.(projectId, event),
     );
-    // US-165: the pipeline file is reported too; only Markdown artifacts are indexed.
-    const watched = { artifactRoots: [context.specRoot, '.specforge'], files: [PIPELINE_PATH] };
+    // US-165: the pipeline file is reported too; only Markdown artifacts are indexed. US-177 AC-4: a changed mapping
+    // file re-indexes the project.
+    const watched = { artifactRoots: [context.specRoot, '.specforge'], files: [PIPELINE_PATH, MAPPING_PATH] };
     context.watcher = await watchWorkspace(context.root, watched, (paths) => {
-      const job = reconciler
-        .handle(
-          projectId,
-          paths.filter((p) => p.endsWith('.md')),
-        )
+      const remap = paths.includes(MAPPING_PATH);
+      const job = (
+        remap
+          ? indexer.indexAll(projectId).then(() => undefined)
+          : reconciler.handle(
+              projectId,
+              paths.filter((p) => p.endsWith('.md')),
+            )
+      )
         .then(() => this.options.onIndexed?.(projectId, paths))
         .finally(() => running.delete(job));
       running.add(job);

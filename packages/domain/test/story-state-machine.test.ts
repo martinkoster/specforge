@@ -220,3 +220,23 @@ describe('US-037 AC-3: agent-initiated and wrong-initiator transitions are rejec
     expect(INITIATORS).toHaveLength(3);
   });
 });
+
+describe('US-181 AC-2: the Blocked marker refuses Ready in the state machine (FR-155)', () => {
+  const blocked: StoryState = { status: 'backlog', subState: 'none', approval: 'approved', blocked: 'Waiting for the API contract' };
+
+  it('refuses approveForReady and the board move with the reason', () => {
+    expect(applyStoryCommand(blocked, 'approveForReady', 'human')).toEqual({
+      ok: false,
+      reason: 'Blocked: Waiting for the API contract. Clear the Blocked marker before moving it to Ready.',
+    });
+    expect(moveStory(blocked, 'ready', 'human')).toMatchObject({ ok: false, reason: expect.stringContaining('Clear the Blocked marker') });
+  });
+
+  it('allows the move once the marker is cleared; a marker without a reason still blocks', () => {
+    expect(moveStory({ ...blocked, blocked: null }, 'ready', 'human')).toMatchObject({ ok: true });
+    expect(moveStory({ ...blocked, blocked: '' }, 'ready', 'human')).toEqual({
+      ok: false,
+      reason: 'Blocked. Clear the Blocked marker before moving it to Ready.',
+    });
+  });
+});

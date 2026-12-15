@@ -1,7 +1,7 @@
 # SpecForge — Functional Requirements
 
-**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D22)  
-**Last updated:** 2026-11-18
+**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D43)  
+**Last updated:** 2026-12-15
 
 Each requirement has a **Release** (R1 = MVP per intent §8, R2, R3, Later) and a MoSCoW **Priority** within that release. Capabilities deferred beyond the planned releases are listed as *Won't Have (MVP)* with Release *Later* so they stay traceable. The release overview is in `requirements_summary.md`.
 
@@ -599,7 +599,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Picking a new empty folder `task-manager/` and confirming the pre-filled name "task-manager" creates in it `.git`, `.specforge/`, `spec/` and one initial commit, and opens the Intent phase.
 
 ### FR-079: Brownfield onboarding (adopt existing code)
-**Description**: *Adopt existing code folder* registers a folder that contains code but no SpecForge metadata. SpecForge creates the SpecForge structure (Git detected; offer `git init` if absent), then — on request — runs an analysis run in which the agent reads the codebase (read-only) and drafts: a current-state summary, a draft intent ("as-is" description plus a section for the desired change, to be completed by the user), and draft current-state requirements and design (architecture, components, technologies). All drafts are *Draft* and enter the guided phase process. The user chooses the specification folder during adoption (default `spec/`; `docs/spec/` is proposed when `spec/` already exists for another purpose, D27); it is stored in `.specforge/project.yaml` and all SpecForge specification paths are relative to it. Adoption requires the folder to be a repository root or not under version control; a subfolder of a Git repository is rejected with an explanation.
+**Description**: *Adopt existing code folder* registers a folder that contains code but no SpecForge metadata. SpecForge creates the SpecForge structure (Git detected; offer `git init` if absent), then — on request — runs an analysis run in which the agent reads the codebase (read-only) and drafts: a current-state summary, a draft intent ("as-is" description plus a section for the desired change, to be completed by the user), and draft current-state requirements and design (architecture, components, technologies). All drafts are *Draft* and enter the guided phase process. The user chooses the specification folder during adoption (default `spec/`; `docs/spec/` is proposed when `spec/` already exists for another purpose, D27) — from Release 4, a chosen folder that already holds a specification is imported as it is (FR-153, D43); it is stored in `.specforge/project.yaml` and all SpecForge specification paths are relative to it. Adoption requires the folder to be a repository root or not under version control; a subfolder of a Git repository is rejected with an explanation.
 **Source**: D14 "adopt an existing code folder … AI analyses the codebase and drafts intent and current-state specifications".
 **Priority**: Should Have
 **Release**: R2
@@ -1138,7 +1138,60 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 
 ---
 
-## 16. Deferred capabilities (traceability only)
+## 16. Import an existing specification (Release 4)
+
+### FR-153: Import an existing specification folder
+**Description**: When the user adopts a folder (FR-079) whose chosen specification folder already exists and contains Markdown files, the adopt dialog switches to **import mode** instead of refusing the folder: the specification folder is pre-filled with a detected candidate (a folder holding `01_intent/` or `04_user_stories/`, e.g. `spec/` or `docs/spec/`) and stays editable; the dialog shows a preview of the mapping (FR-154) with the number of files per artifact type and the files that match no pattern, the foreign story status values found and the board column each maps to (FR-155), and the approval question (FR-156); *Analyse the codebase now* is off by default. Importing writes only `.specforge/project.yaml` (with the chosen `specRoot`) and `.specforge/mapping.yaml`; no file of the specification or the code is changed. After the import SpecForge indexes the specification and shows an import summary (artifacts per type, stories per column, blocked stories, files with issues, epic names without epic files).
+**Source**: D43 (1) "the user chooses the folder where the existing specification resides … uses it as the project's specification root as it is"; "The import writes nothing but `.specforge/`".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Adopting a copy of a repository with `spec/01_intent/intent.md`, `spec/02_requirements/README.md` and 16 story files `spec/04_user_stories/US-0xx-*.md` without `kind:` front matter offers import mode with `spec` pre-filled, previews *1 intent · 16 stories · 3 supporting files*, and after *Import* the board shows the 16 stories; `git status` shows only `.specforge/` as new.
+
+### FR-154: Configurable artifact mapping
+**Description**: Each project has a **specification mapping** (`.specforge/mapping.yaml`): an ordered list of glob patterns relative to the specification root, each mapped to an artifact kind (intent, feature intent, requirements, design, epic, story, test concept), and a list of supporting files that are no artifacts (e.g. `README.md`, `backlog.md`, `_TEMPLATE.md`). The first matching pattern decides a file's kind when the file has no `kind:` in its front matter; an explicit `kind:` always wins; files without front matter are accepted. A missing mapping file means **front matter only** (an artifact's kind comes from its `kind:` key, as before Release 4), so existing projects behave unchanged; the **standard layout** (SpecForge's own folders, FR-002) is the pre-fill of a new mapping, and *Reset to standard layout* removes the file. The mapping is edited in the import dialog (FR-153) and in Settings → Project → *Specification mapping* with a live preview (files per kind, unmatched files); saving re-indexes the project. Story files found by the mapping need an `id:` (`US-xxx`) and a `title:` — taken from the first `#` heading when missing.
+**Source**: D43 (2) "a configurable mapping per project (folder/file patterns → artifact type …) edited in the import dialog and in the settings and pre-filled with SpecForge's standard layout … an explicit `kind:` always wins".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With the standard mapping, `spec/04_user_stories/US-003-backend.md` without `kind:` is indexed as story US-003 and `spec/04_user_stories/README.md` as a supporting file; after changing the story pattern to `stories/*.md` in Settings the preview shows the new count before saving, and saving re-indexes; a file with `kind: design` inside the stories folder stays a design artifact.
+
+### FR-155: Status mapping and the Blocked marker
+**Description**: The mapping holds a **status mapping** from the story status values used in the files (e.g. `ready for development`, `in progress`, `blocked`) to board statuses; SpecForge's own values map to themselves and need no entry. A value may map to *Backlog with the Blocked marker*. A **blocked** story is shown in Backlog with a *Blocked* badge and its reason — the text of the configured blocker section (default `## Blockers`) or of the front-matter key `blocked:` in SpecForge's own format; it cannot be moved to Ready (the move is refused with the reason) until a human clears the marker (*Clear blocked* on the card, written back per FR-157). Unknown status values are reported as index issues and the story is shown in Backlog with the issue. The marker is independent of dependency badges (FR-034).
+**Source**: D43 (2) "foreign story status values → board columns"; D43 (3) "Backlog with a Blocked marker and the reason from its blocker section; it cannot be moved to Ready until a human clears the marker".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A story file with `status: blocked` and a `## Blockers` section *ADR-001 not yet approved* is shown in Backlog with *Blocked — ADR-001 not yet approved*; dragging it to Ready is refused with that reason; after *Clear blocked* it can be moved; a story with `status: parked` (unmapped) appears in Backlog with the issue *Unknown status "parked"*.
+
+### FR-156: Approval of imported artifacts
+**Description**: The import asks once, per artifact kind, whether artifacts **without an `approval:` key** count as approved (*Treat the existing specification as approved?*; pre-selected: stories whose status maps to Ready, In Progress, Review or Done, and the intent when stories exist). The answer is stored in the mapping (`approvalDefaults`) and can be changed in the settings; an explicit `approval:` in a file always wins. No file is changed by the answer. Approving or un-approving such an artifact later writes `approval:` into that file (FR-157). Stories that count as approved can be moved to Ready; others need an approval first (FR-018 unchanged).
+**Source**: D43 (4) "the import asks once whether the existing artifacts count as approved (per artifact type) — the answer is stored with the mapping, the files stay untouched".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Importing with *stories: approved* and *requirements: draft* lets the user move an imported Backlog story to Ready without approving it first, while the requirements show *Draft*; the story file is byte-identical after the import; approving a requirements file adds `approval: approved` to its front matter and changes nothing else.
+
+### FR-157: Write-back in the file's own format
+**Description**: When SpecForge changes an imported file — a board move, clearing the Blocked marker, the stage key, an approval — it writes **only the changed front-matter key**, keeps all other lines, key order, comments and the body byte for byte, and writes the status through the **reverse status mapping** (the first foreign value mapped to the target column, or the mapping's `write` override; SpecForge's own value if none exists). Keys SpecForge would add in its own format (`specforge:`, `kind:`) are not added to imported files. Files without front matter get a minimal front matter only when a key must be written. The result is shown in the usual change tracking (FR-072).
+**Source**: D43 (5) "SpecForge writes back in the file's own format: the status through the reverse mapping, only the changed key, `approval:` only on an explicit approval, so the project's own skills keep working".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Moving an imported story from Backlog to Ready changes exactly one line from `status: backlog` to `status: ready for development` (with the mapping `ready for development → Ready`); `git diff` shows no other change; moving it to In Progress writes the mapped value and the `stage:` key and nothing else.
+
+### FR-158: Dependencies from a Markdown section
+**Description**: The mapping names a **dependencies section** (default `## Dependencies`); every list item in that section that starts with a story id (`- US-002 …`) becomes a blocking dependency of the story, the rest of the line its rationale. Front-matter `depends_on:` wins when present (the section is then ignored for that story). Dependencies read from the section are validated like all dependencies (FR-033: unknown ids and cycles are issues) and drive the *Blocked by n* badges, the graph and the queue order. SpecForge never rewrites the section.
+**Source**: D43 (6) "dependencies listed in a Markdown section (`- US-xxx …`) become blocking dependencies (`depends_on:` wins)".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A story whose `## Dependencies` lists `- US-002 (Spring Boot 4.2) – …` shows *Blocked by 1 (US-002)* while US-002 is not Done; with an additional `depends_on: [US-005]` in its front matter only US-005 counts.
+
+### FR-159: Epic names without epic files
+**Description**: A story whose `epic:` value is not an epic id (e.g. `epic: plattform`) is grouped under that **epic name**: the board's epic swimlanes, filters and the story drawer show the name; no dangling-reference issue is raised. The import summary and Specifications offer *Create epic files for n epic names*: SpecForge drafts one epic file per name (next free EP ids, title from the name, the stories listed) as a specification change the user reviews and keeps or discards (FR-072); keeping it does not rewrite the stories' `epic:` values — the mapping records name → epic id.
+**Source**: D43 (7) "free epic names group stories into swimlanes, and the import summary offers to create epic files for them as a reviewed change".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Stories with `epic: plattform` and `epic: modularisierung` show two swimlanes *plattform* and *modularisierung* without link issues; *Create epic files* proposes `EP-001-plattform.md` and `EP-002-modularisierung.md` in a review; after *Keep*, the swimlanes show *EP-001 plattform* and the story files are unchanged.
+
+---
+
+## 17. Deferred capabilities (traceability only)
 
 ### FR-059: Additional agent adapters (OpenCode, Cline, others)
 **Description**: Adapters for further agent runtimes, selectable through configuration without changes to the application core.

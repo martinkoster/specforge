@@ -112,3 +112,52 @@ describe('US-092 AC-1: approving a rework story validates its `reworks` targets'
     expect(files.get(path)).toContain('approval: draft');
   });
 });
+
+describe('US-180 AC-3: approving an imported artifact changes only `approval:`', () => {
+  const imported = '---\r\nid: US-007\r\ntitle: "Story: login" # imported\r\nstatus: ready for development\r\n---\r\n\r\n# Login\r\n';
+  function importedSetup() {
+    const files = new Map([['spec/stories/US-007.md', imported]]);
+    const service = new ApprovalService({
+      index: {
+        artifacts: () => [{ path: 'spec/stories/US-007.md', kind: 'story', approval: 'approved', parseState: 'ok', parseError: null }],
+      },
+      files: () => ({
+        read: async (path) => (files.has(path) ? { content: files.get(path)!, hash: 'h' } : undefined),
+        writeAtomic: async (path, content) => {
+          files.set(path, content);
+          return 'h2';
+        },
+      }),
+      reindex: async () => undefined,
+      now: () => '2026-12-15T09:00:00.000Z',
+      storyStatus: () => 'done',
+    });
+    return { service, files };
+  }
+
+  it('approve inserts one `approval: approved` line (no approved_at, no kind), CRLF and comments kept', async () => {
+    const { service, files } = importedSetup();
+    await service.approve('p1', 'spec/stories/US-007.md');
+    expect(files.get('spec/stories/US-007.md')).toBe(
+      imported.replace('ready for development\r\n---', 'ready for development\r\napproval: approved\r\n---'),
+    );
+  });
+
+  it('an AI change writes only `approval: draft`', async () => {
+    const { service, files } = importedSetup();
+    await service.markDraftAfterAiChange('p1', ['spec/stories/US-007.md'], 'run-1');
+    expect(files.get('spec/stories/US-007.md')).toBe(
+      imported.replace('ready for development\r\n---', 'ready for development\r\napproval: draft\r\n---'),
+    );
+  });
+});
+
+describe('US-180 AC-5: own-format files keep their approval writes', () => {
+  it('approve changes approval in place and adds approved_at; the comment stays', async () => {
+    const { service, files } = setup();
+    await service.approve('p1', 'spec/02_requirements/fr.md');
+    expect(files.get('spec/02_requirements/fr.md')).toBe(
+      '---\nkind: requirements\napproval: approved\n# keep\napproved_at: 2026-10-16T09:00:00.000Z\n---\n### FR-001\n',
+    );
+  });
+});

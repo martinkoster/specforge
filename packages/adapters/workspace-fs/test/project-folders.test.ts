@@ -54,3 +54,41 @@ describe('US-165 AC-2: project.yaml records the release a project was created wi
     expect(await new ProjectFolderProbe().readDescriptor(dir)).toEqual({ id: 'p1', name: 'P', createdWith: '7' });
   });
 });
+
+describe('US-179: import writes only the two .specforge files', () => {
+  it('hasMarkdown finds Markdown at any depth, skipping node_modules and .git', async () => {
+    const dir = temp();
+    const probe = new ProjectFolderProbe();
+    mkdirSync(join(dir, 'spec', 'node_modules'), { recursive: true });
+    writeFileSync(join(dir, 'spec', 'node_modules', 'x.md'), '');
+    writeFileSync(join(dir, 'spec', 'schema.json'), '{}');
+    expect(await probe.hasMarkdown(join(dir, 'spec'))).toBe(false);
+    expect(await probe.hasMarkdown(join(dir, 'missing'))).toBe(false);
+    mkdirSync(join(dir, 'spec', '04_user_stories'), { recursive: true });
+    writeFileSync(join(dir, 'spec', '04_user_stories', 'US-001.md'), '# US-001\n');
+    expect(await probe.hasMarkdown(join(dir, 'spec'))).toBe(true);
+  });
+
+  it('writeImport writes project.yaml (with specRoot) and mapping.yaml, refuses to overwrite; removeImport takes them away', async () => {
+    const dir = temp();
+    const probe = new ProjectFolderProbe();
+    await probe.writeImport(dir, { id: 'p1', name: 'PMD', specRoot: 'spec', createdWith: 'R4' }, 'version: 1\n');
+    expect(readFileSync(join(dir, '.specforge', 'project.yaml'), 'utf8')).toMatch(/specRoot: spec/);
+    expect(readFileSync(join(dir, '.specforge', 'mapping.yaml'), 'utf8')).toBe('version: 1\n');
+    expect(existsSync(join(dir, 'spec'))).toBe(false);
+    await expect(probe.writeImport(dir, { id: 'p2', name: 'X', specRoot: 'spec' }, 'v')).rejects.toThrow();
+    await probe.removeImport(dir);
+    expect(existsSync(join(dir, '.specforge'))).toBe(false);
+  });
+
+  it('removeImport keeps other files of an existing .specforge folder', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, '.specforge'));
+    writeFileSync(join(dir, '.specforge', 'keep.txt'), 'x');
+    const probe = new ProjectFolderProbe();
+    await probe.writeImport(dir, { id: 'p1', name: 'P', specRoot: 'spec' }, 'v');
+    await probe.removeImport(dir);
+    expect(existsSync(join(dir, '.specforge', 'keep.txt'))).toBe(true);
+    expect(existsSync(join(dir, '.specforge', 'project.yaml'))).toBe(false);
+  });
+});

@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-import { defaultPipeline, type BoardStatus, type ExecSubState, type StoryCommand, type StoryDependency } from '@specforge/domain';
+import {
+  STANDARD_MAPPING,
+  mapStoryStatus,
+  defaultPipeline,
+  type BoardStatus,
+  type ExecSubState,
+  type SpecMapping,
+  type StoryCommand,
+  type StoryDependency,
+} from '@specforge/domain';
 import { describe, expect, it } from 'vitest';
 import { BoardService, type BoardIndex, type BoardStoryRow } from '../src/index.js';
 
@@ -8,11 +17,15 @@ function setup(
   dependencies: StoryDependency[] = [],
   aiDisabledReason: () => string | null = () => null,
   stageStartBlock?: () => Promise<string | null>,
+  options: { mapping?: SpecMapping; content?: (row: BoardStoryRow) => string } = {},
 ) {
   const passes: string[] = [];
   const stories = new Map(rows.map((r) => [r.storyId, { ...r }]));
   const files = new Map(
-    rows.map((r) => [`spec/04_user_stories/${r.storyId}.md`, `---\nid: ${r.storyId}\nstatus: ${r.status}\n# keep\n---\nBody\n`]),
+    rows.map((r) => [
+      `spec/04_user_stories/${r.storyId}.md`,
+      options.content?.(r) ?? `---\nid: ${r.storyId}\nstatus: ${r.status}\n# keep\n---\nBody\n`,
+    ]),
   );
   const index: BoardIndex = {
     stories: () => [...stories.values()],
@@ -34,7 +47,17 @@ function setup(
     }),
     reindex: async (_p, path) => {
       const id = /US-\d+/.exec(path)![0];
-      stories.get(id)!.status = /status: (\w+)/.exec(files.get(path)!)![1] as BoardStatus;
+      const value = /status: ([^\r\n]+)/.exec(files.get(path)!)![1]!.trim();
+      const mapped = options.mapping ? mapStoryStatus(options.mapping, value) : null;
+      stories.get(id)!.status = (mapped && 'status' in mapped ? mapped.status : value) as BoardStatus;
+      const stage = /\nstage: ([\w-]+)/.exec(files.get(path)!)?.[1];
+      if (stage) stories.get(id)!.stageId = stage;
+      else delete stories.get(id)!.stageId;
+      const marker = /\nblocked: ([^\r\n]*)/.exec(files.get(path)!)?.[1];
+      const row = stories.get(id)!;
+      if (marker !== undefined) row.blocked = marker.replace(/^"|"$/g, '');
+      else if (mapped && 'blocked' in mapped && mapped.blocked) row.blocked = '';
+      else delete row.blocked;
     },
     now: () => '2026-10-15T12:00:00.000Z',
     queueOrder: () => ['US-002'],
@@ -42,6 +65,7 @@ function setup(
     onTransition: (_p, storyId, command) => void transitions.push([storyId, command]),
     aiDisabledReason,
     ...(stageStartBlock ? { stageStartBlock } : {}),
+    ...(options.mapping ? { mapping: () => options.mapping! } : {}),
     passes: {
       start: async (_p, storyId) => void passes.push(`start ${storyId}`),
       end: (_p, storyId, outcome) => void passes.push(`end ${storyId} ${outcome}`),
@@ -88,6 +112,7 @@ describe('US-038 AC-1: five columns with cards', () => {
         waitingFor: ['US-001'],
         statusNotice: null,
         epicId: null,
+        blocked: null,
         dependsOn: [],
         related: [],
         impact: null,
@@ -609,5 +634,166 @@ describe('US-166 AC-2: leaving Ready starts a pipeline pass; Review or Ready end
     await service.stage('p1', 'US-002', 'backToReady', 'human', { stages });
     await service.stage('p1', 'US-003', 'completeStage', 'system', { stages });
     expect(passes).toEqual(['end US-001 review', 'end US-002 ready']);
+  });
+});
+
+describe('US-180 AC-2: board moves of imported stories write the reverse-mapped status, one line at a time', () => {
+  const mapping: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { 'ready for development': { status: 'ready' }, 'in progress': { status: 'in_progress' } },
+  };
+  const skillFile = (r: BoardStoryRow) =>
+    `---\r\nid: ${r.storyId}\r\ntitle: "Story: ${r.storyId}"\r\nstatus: ${r.status}\r\nsize: S # estimate\r\nepic: plattform\r\n---\r\n\r\n## Business Value\r\nstatus: backlog in the body\r\n`;
+
+  it('Backlog → Ready writes `status: ready for development` and changes nothing else (CRLF kept, no kind added)', async () => {
+    const { service, files } = setup([story('US-001', 'backlog')], [], () => null, undefined, { mapping, content: skillFile });
+    const before = files.get('spec/04_user_stories/US-001.md')!;
+    await expect(service.move('p1', 'US-001', 'ready')).resolves.toEqual({ ok: true });
+    const after = files.get('spec/04_user_stories/US-001.md')!;
+    expect(after).toBe(before.replace('\r\nstatus: backlog\r\nsize', '\r\nstatus: ready for development\r\nsize'));
+    expect(after).not.toMatch(/kind:|specforge:/);
+  });
+
+  it('Ready → first stage writes the mapped In Progress value and `stage:`; Back to Ready writes the mapped Ready value and drops the stage', async () => {
+    const stages = defaultPipeline.stages;
+    const { service, files } = setup([story('US-001', 'ready')], [], () => null, undefined, { mapping, content: skillFile });
+    const before = files.get('spec/04_user_stories/US-001.md')!;
+    await service.stage('p1', 'US-001', 'moveToStage', 'human', { stages, targetStageId: 'design' });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(
+      before
+        .replace('\r\nstatus: ready\r\n', '\r\nstatus: in progress\r\n')
+        .replace('epic: plattform\r\n---', 'epic: plattform\r\nstage: design\r\n---'),
+    );
+    await service.stage('p1', 'US-001', 'backToReady', 'human', { stages });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(
+      before.replace('\r\nstatus: ready\r\n', '\r\nstatus: ready for development\r\n'),
+    );
+  });
+});
+
+describe('US-181: the Blocked marker on the board (FR-155)', () => {
+  const mapping: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: {
+      'to do': { status: 'backlog' },
+      blocked: { status: 'backlog', blocked: true },
+      'ready for development': { status: 'ready' },
+    },
+  };
+  const imported = (r: BoardStoryRow) => `---\r\nid: ${r.storyId}\r\nstatus: blocked\r\n---\r\n\r\n## Blockers\r\n- legal\r\n`;
+
+  it('AC-2: moving a blocked story to Ready is refused with the reason; the file is unchanged', async () => {
+    const { service, files } = setup([story('US-001', 'backlog', { blocked: 'Waiting for legal' })]);
+    const before = files.get('spec/04_user_stories/US-001.md');
+    await expect(service.move('p1', 'US-001', 'ready')).resolves.toEqual({
+      ok: false,
+      reason: 'Blocked: Waiting for legal. Clear the Blocked marker before moving it to Ready.',
+    });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(before);
+  });
+
+  it('AC-1/AC-4: cards carry the marker, independent of dependency badges', () => {
+    const { service } = setup(
+      [story('US-001', 'backlog', { blocked: 'legal' }), story('US-002', 'backlog')],
+      [{ from: 'US-002', to: 'US-001', type: 'blocking', rationale: null }],
+    );
+    const cards = service.board('p1').columns[0]!.cards;
+    expect(cards.map((c) => [c.storyId, c.blocked, c.dependsOn])).toEqual([
+      ['US-001', 'legal', []],
+      ['US-002', null, ['US-001']],
+    ]);
+  });
+
+  it('AC-3: Clear blocked on an imported file writes the reverse-mapped Backlog value (one line); then Ready is allowed', async () => {
+    const { service, files, stories } = setup([story('US-001', 'backlog', { blocked: 'legal' })], [], () => null, undefined, {
+      mapping,
+      content: imported,
+    });
+    const before = files.get('spec/04_user_stories/US-001.md')!;
+    await expect(service.clearBlocked('p1', 'US-001')).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(before.replace('status: blocked', 'status: to do'));
+    expect(stories.get('US-001')!.blocked).toBeUndefined();
+    await expect(service.move('p1', 'US-001', 'ready')).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-001.md')).toContain('status: ready for development\r\n');
+  });
+
+  it('AC-3/AC-5: in the own format Mark as blocked writes `blocked: "reason"` and Clear blocked removes it', async () => {
+    const { service, files, stories } = setup([story('US-001', 'backlog')], [], () => null, undefined, {
+      content: (r) => `---\nkind: story\nid: ${r.storyId}\nstatus: backlog\n# keep\n---\nBody\n`,
+    });
+    const before = files.get('spec/04_user_stories/US-001.md')!;
+    await expect(service.markBlocked('p1', 'US-001', 'Waiting for the API contract')).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(before.replace('# keep\n', '# keep\nblocked: Waiting for the API contract\n'));
+    expect(stories.get('US-001')!.blocked).toBe('Waiting for the API contract');
+    await service.clearBlocked('p1', 'US-001');
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(before);
+  });
+
+  it('refuses the marker outside Backlog, an empty reason, and clearing a story that is not blocked', async () => {
+    const { service } = setup([story('US-001', 'ready'), story('US-002', 'backlog')]);
+    await expect(service.markBlocked('p1', 'US-001', 'x')).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('Backlog'),
+    });
+    await expect(service.markBlocked('p1', 'US-002', '  ')).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('reason'),
+    });
+    await expect(service.clearBlocked('p1', 'US-002')).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('not blocked'),
+    });
+    await expect(service.clearBlocked('p1', 'US-404')).resolves.toMatchObject({ ok: false });
+  });
+
+  it('Mark as blocked on an imported file uses the mapped Blocked value; a mapping without one refuses', async () => {
+    const { service, files } = setup([story('US-001', 'backlog')], [], () => null, undefined, {
+      mapping,
+      content: (r) => `---\nid: ${r.storyId}\nstatus: to do\n---\n`,
+    });
+    await expect(service.markBlocked('p1', 'US-001', 'legal')).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe('---\nid: US-001\nstatus: blocked\n---\n');
+    const other = setup([story('US-001', 'backlog')], [], () => null, undefined, {
+      mapping: { ...mapping, storyStatus: { 'to do': { status: 'backlog' } } },
+      content: (r) => `---\nid: ${r.storyId}\nstatus: to do\n---\n`,
+    });
+    await expect(other.service.markBlocked('p1', 'US-001', 'legal')).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('no Blocked status'),
+    });
+  });
+});
+
+describe('US-183 AC-1: swimlanes by epic name (FR-158)', () => {
+  it('stories with an epic name get lanes named after it (after the epic lanes, before No epic); cards carry the name', () => {
+    const rows = [
+      story('US-001', 'done', { epicId: null, epicName: 'Plattform', size: 'S' }),
+      story('US-002', 'backlog', { epicId: null, epicName: 'Audit' }),
+      story('US-003', 'ready', { epicId: 'EP-001' }),
+      story('US-004', 'ready', { epicId: null }),
+      story('US-005', 'ready', { epicId: 'EP-001', epicName: 'Login' }),
+    ];
+    const { service } = setup(rows);
+    const named = new BoardService({
+      ...(service as unknown as { deps: ConstructorParameters<typeof BoardService>[0] }).deps,
+      epics: () => [{ id: 'EP-001', title: 'Login', laneOrder: 0, reviewOutcome: null }],
+    });
+    const board = named.board('p1');
+    expect(board.lanes.map((l) => [l.epicId, l.title, l.named ?? false, l.progress.total])).toEqual([
+      ['EP-001', 'Login', false, 2],
+      ['Audit', 'Audit', true, 1],
+      ['Plattform', 'Plattform', true, 1],
+      [null, 'No epic', false, 1],
+    ]);
+    expect(board.lanes.find((l) => l.epicId === 'Plattform')).toMatchObject({ status: 'ready_for_review', colour: expect.any(Number) });
+    const cards = new Map(board.columns.flatMap((c) => c.cards).map((c) => [c.storyId, c.epicId]));
+    expect(cards.get('US-001')).toBe('Plattform');
+    expect(cards.get('US-005')).toBe('EP-001');
+    expect(cards.get('US-004')).toBeNull();
+  });
+
+  it('without epic files, epic names alone still make lanes', () => {
+    const { service } = setup([story('US-001', 'ready', { epicId: null, epicName: 'Plattform' })]);
+    expect(service.board('p1').lanes.map((l) => l.title)).toEqual(['Plattform', 'No epic']);
   });
 });

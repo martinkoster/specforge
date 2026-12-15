@@ -25,7 +25,7 @@ import type { CommandOutput } from '@specforge/ipc-contract';
 import type { DependencyEditorProps } from '../stories/DependencyEditor.js';
 import { earlyQueueWarning, relationsOf } from './dependencies.js';
 import { StoryCard, type Highlight, type StageAction } from './StoryCard.js';
-import { StoryDrawer } from './StoryDrawer.js';
+import { StoryDrawer, type BlockedAction } from './StoryDrawer.js';
 import { COLUMN_LABELS, type BoardColumn as Column, type BoardData, type BoardStatus as Status } from './types.js';
 
 export { COLUMN_LABELS, type BoardData } from './types.js';
@@ -191,6 +191,7 @@ function BoardColumn({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: droppableId ?? `column:${column.id}` });
   const name = label ?? `${column.label} (${column.cards.length})`;
+  const blockedCount = column.id === 'backlog' ? column.cards.filter((c) => c.blocked != null).length : 0;
   if (collapsed) {
     return (
       <button ref={setNodeRef} type="button" className="column-strip" aria-label={`Expand ${name}`} title={name} onClick={onExpand}>
@@ -217,6 +218,8 @@ function BoardColumn({
           </span>
         )}
         {column.label} <span className="count pill pill-neutral">{column.cards.length}</span>
+        {/* US-181 AC-1: Backlog shows how many of its stories carry the Blocked marker. */}
+        {blockedCount > 0 && <span className="count pill pill-danger">{blockedCount} blocked</span>}
       </h2>
       {typeof dragTarget === 'string' && <p className="column-reason">{dragTarget}</p>}
       {header}
@@ -310,6 +313,10 @@ interface Line {
   y2: number;
 }
 
+/** A lane's heading: *EP-001 Login*, or the epic name of a named lane (US-183). */
+const laneLabel = (l: { epicId: string | null; title: string; named?: boolean }) =>
+  l.epicId && !l.named ? `${l.epicId} ${l.title}` : l.title;
+
 export interface KanbanBoardProps {
   board: BoardData;
   /** `stageId` (US-168): the drop or keyboard move targets that pipeline stage. */
@@ -342,6 +349,8 @@ export interface KanbanBoardProps {
   onRecheck?(storyId: string): Promise<MoveOutcome>;
   /** Stage actions of a card in a work stage (US-167). */
   onStageAction?(storyId: string, action: StageAction): Promise<MoveOutcome>;
+  /** US-181: Clear blocked / Mark as blocked… */
+  onBlockedAction?(storyId: string, action: BlockedAction): Promise<MoveOutcome>;
   /** *Start epic* in the lane header (US-102). */
   onStartEpic?(epicId: string): void;
   /** *Review epic* in the header of a lane whose stories are all Done (US-104). */
@@ -355,6 +364,7 @@ export function KanbanBoard({
   onMove,
   onRecheck,
   onStageAction,
+  onBlockedAction,
   onAddDependency,
   onRemoveDependency,
   aiDisabledReason = null,
@@ -562,7 +572,7 @@ export function KanbanBoard({
       epicColour={colourOf.get(card.epicId ?? null) ?? null}
       {...(byEpic && onSetEpic
         ? {
-            epicOptions: lanes.map((l) => ({ epicId: l.epicId, label: l.epicId ? `${l.epicId} ${l.title}` : l.title })),
+            epicOptions: lanes.map((l) => ({ epicId: l.epicId, label: laneLabel(l) })),
             onChangeEpic: (epicId: string | null) => setLaneChange({ storyId: card.storyId, epicId, to: card.status, beforeStoryId: null }),
           }
         : {})}
@@ -586,11 +596,19 @@ export function KanbanBoard({
               void onStageAction(card.storyId, action).then((o) => setRejection(o.ok ? undefined : `${card.storyId}: ${o.reason}`)),
           }
         : {})}
+      {...(onBlockedAction
+        ? {
+            onClearBlocked: () =>
+              void onBlockedAction(card.storyId, { kind: 'clear' }).then((o) =>
+                setRejection(o.ok ? undefined : `${card.storyId}: ${o.reason}`),
+              ),
+          }
+        : {})}
     />
   );
 
   const moveLane = (from: string, to: string) => {
-    const ids = lanes.filter((l) => l.epicId !== null).map((l) => l.epicId!);
+    const ids = lanes.filter((l) => l.epicId !== null && !l.named).map((l) => l.epicId!);
     // The moved lane takes the target's place (before it when moving up, after it when moving down).
     const target = ids.indexOf(to);
     ids.splice(ids.indexOf(from), 1);
@@ -616,7 +634,7 @@ export function KanbanBoard({
             <option value="all">All epics</option>
             {lanes.map((l) => (
               <option key={l.epicId ?? 'none'} value={l.epicId ?? 'none'}>
-                {l.epicId ? `${l.epicId} ${l.title}` : l.title}
+                {laneLabel(l)}
               </option>
             ))}
           </select>
@@ -651,7 +669,7 @@ export function KanbanBoard({
             .map((lane, index, shown) => {
               const key = lane.epicId ?? 'none';
               const isCollapsed = collapsed.has(key);
-              const name = lane.epicId ? `${lane.epicId} ${lane.title}` : lane.title;
+              const name = laneLabel(lane);
               const { done, total, doneWeight, totalWeight } = lane.progress;
               return (
                 <section
@@ -694,6 +712,7 @@ export function KanbanBoard({
                       <span className="hint lane-depends">depends on {lane.dependsOn!.join(', ')}</span>
                     )}
                     {lane.epicId &&
+                      !lane.named &&
                       onReviewEpic &&
                       (lane.status === 'ready_for_review' || lane.status === 'done' || lane.status === 'merged') && (
                         <button
@@ -705,7 +724,7 @@ export function KanbanBoard({
                           {lane.status === 'ready_for_review' ? 'Review epic' : 'Epic review'}
                         </button>
                       )}
-                    {lane.epicId && onStartEpic && (
+                    {lane.epicId && !lane.named && onStartEpic && (
                       <button
                         className="btn btn-secondary btn-sm"
                         type="button"
@@ -717,7 +736,7 @@ export function KanbanBoard({
                         Start epic
                       </button>
                     )}
-                    {lane.epicId && (
+                    {lane.epicId && !lane.named && (
                       <>
                         <button
                           className="btn btn-secondary"
@@ -732,7 +751,7 @@ export function KanbanBoard({
                           className="btn btn-secondary"
                           type="button"
                           aria-label={`Move lane ${lane.epicId} down`}
-                          disabled={!shown[index + 1]?.epicId}
+                          disabled={!shown[index + 1]?.epicId || shown[index + 1]?.named === true}
                           onClick={() => {
                             const next = shown[index + 1]!.epicId!;
                             moveLane(next, lane.epicId!);
@@ -847,6 +866,14 @@ export function KanbanBoard({
           {...(renderReview ? { review: renderReview(openCard.storyId) } : {})}
           {...(renderDetails ? { details: renderDetails(openCard.storyId) } : {})}
           {...(renderTimeline && openCard.stage ? { timeline: renderTimeline(openCard) } : {})}
+          {...(onBlockedAction
+            ? {
+                onBlockedAction: (action: BlockedAction) =>
+                  void onBlockedAction(openCard.storyId, action).then((o) =>
+                    setRejection(o.ok ? undefined : `${openCard.storyId}: ${o.reason}`),
+                  ),
+              }
+            : {})}
           {...(onStageAction
             ? {
                 onStageAction: (action: StageAction) =>

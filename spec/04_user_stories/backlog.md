@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-15_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-12-14_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 174 |
-| **Total** | **176** |
+| done | 182 |
+| **Total** | **184** |
 
 ## Stories
 
@@ -192,3 +192,11 @@ _Last updated: 2026-12-14_
 | US-174 | Save the pipeline with diff preview and templates | Pipeline editor and default (Release 4) | S | done |
 | US-175 | Security tests: the pipeline cannot weaken product rules | Pipeline editor and default (Release 4) | S | done |
 | US-176 | Release 4 end-to-end journeys and zero-configuration check | Pipeline editor and default (Release 4) | M | done |
+| US-177 | Specification mapping model and mapping file | Import an existing specification (Release 4) | M | done |
+| US-178 | Index specification files through the mapping | Import an existing specification (Release 4) | M | done |
+| US-179 | Import an existing specification in the adopt dialog | Import an existing specification (Release 4) | M | done |
+| US-180 | Write back in the file's own format | Import an existing specification (Release 4) | M | done |
+| US-181 | Blocked marker on the board | Import an existing specification (Release 4) | S | done |
+| US-182 | Edit the specification mapping in the settings | Import an existing specification (Release 4) | M | done |
+| US-183 | Epic names as swimlanes and epic files from names | Import an existing specification (Release 4) | S | done |
+| US-184 | Import journeys end to end and fidelity checks | Import an existing specification (Release 4) | M | done |

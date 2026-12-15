@@ -251,6 +251,13 @@ export function KanbanArea({
                   }),
             )
           }
+          onBlockedAction={(storyId, action) =>
+            change(() =>
+              action.kind === 'clear'
+                ? session.client().command('stories.clearBlocked', { projectId, storyId })
+                : session.client().command('stories.markBlocked', { projectId, storyId, reason: action.reason }),
+            )
+          }
           onAddDependency={(from, d) =>
             change(() =>
               session.client().command('stories.addDependency', {

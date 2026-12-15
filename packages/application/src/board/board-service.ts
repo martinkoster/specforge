@@ -2,6 +2,10 @@
 // Kanban board (US-038, FR-019–FR-021): columns, human moves through the story state machine, card order.
 import {
   BOARD_STATUSES,
+  STANDARD_MAPPING,
+  mapStoryStatus,
+  reverseStatus,
+  type SpecMapping,
   applyStageCommand,
   applyStoryCommand,
   moveStory,
@@ -21,7 +25,8 @@ import {
   type EpicStatus,
 } from '@specforge/domain';
 import type { ArtifactFiles } from '../stories/dependency-service.js';
-import { editFrontMatter } from '../stories/front-matter.js';
+import { splitFrontMatter } from '../indexing/parse-artifact.js';
+import { isOwnFormat, setFrontMatterKeys, type FrontMatterValue } from '../stories/front-matter.js';
 
 export interface BoardStoryRow {
   storyId: string;
@@ -42,6 +47,10 @@ export interface BoardStoryRow {
   reworks?: string[];
   /** US-164: current work stage while In Progress (`story.stage_id`); null/absent outside. */
   stageId?: string | null;
+  /** US-181 (FR-155): the Blocked marker — its reason (`''` = none given); null/absent = not blocked. */
+  blocked?: string | null;
+  /** US-183 (FR-158): the epic name of an imported story without an epic file. */
+  epicName?: string | null;
 }
 
 export interface BoardIndex {
@@ -53,8 +62,10 @@ export interface BoardIndex {
   dependencies(projectId: string): StoryDependency[];
 }
 
-export type BoardCard = Omit<BoardStoryRow, 'order' | 'authorisedAt' | 'epicId' | 'reworks'> & {
+export type BoardCard = Omit<BoardStoryRow, 'order' | 'authorisedAt' | 'epicId' | 'reworks' | 'blocked'> & {
   epicId: string | null;
+  /** The Blocked marker's reason (`''` = none given), null = not blocked (US-181). */
+  blocked: string | null;
   /** Done stories this story reworks (US-092). */
   reworks: string[];
   /** Stories reworking this (Done) story: "Reworked by US-xxx" (US-092 AC-2). */
@@ -88,6 +99,8 @@ export interface BoardLane {
   colour: number | null;
   /** Epics this epic depends on, derived from blocking story dependencies (US-101, FR-097). */
   dependsOn: string[];
+  /** US-183 (FR-158): a lane named after the `epic:` value of imported stories without an epic file. */
+  named?: boolean;
 }
 
 export interface Board {
@@ -126,6 +139,8 @@ export interface BoardServiceDeps {
   aiDisabledReason?(): string | null;
   /** Why new stage starts are blocked (invalid pipeline file, US-165 AC-3, FR-137), or null. */
   stageStartBlock?(projectId: string): Promise<string | null>;
+  /** US-180 (D43): the project's specification mapping; statuses are written through its reverse mapping. */
+  mapping?(projectId: string): SpecMapping | null;
   /** Pipeline passes (US-166, ADR-032): pinned when a story leaves Ready, ended at Review or back in Ready. */
   passes?: {
     start(projectId: string, storyId: string): Promise<unknown>;
@@ -144,8 +159,11 @@ function sortColumn(rows: BoardStoryRow[]): BoardStoryRow[] {
   });
 }
 
+/** The lane of a story: its epic id, else its epic name (US-183), else none. */
+const laneKey = (r: { epicId?: string | null; epicName?: string | null }): string | null => r.epicId ?? r.epicName ?? null;
+
 const toCard = (
-  { order: _o, authorisedAt: _a, epicId, reworks, ...card }: BoardStoryRow,
+  { order: _o, authorisedAt: _a, epicId, reworks, blocked, ...card }: BoardStoryRow,
   deps: readonly StoryDependency[],
   impacts: ReadonlyMap<string, { sourceRef: string; reason: string }>,
   inFlight: ReadonlyMap<string, NonNullable<BoardCard['inFlight']>>,
@@ -153,7 +171,9 @@ const toCard = (
   overlaps: ReadonlyMap<string, StoryOverlap[]>,
 ): Omit<BoardCard, 'assumptions'> => ({
   ...card,
-  epicId: epicId ?? null,
+  // US-183: an imported story's epic name stands for its lane (moving the card writes `epic: <name>`).
+  epicId: laneKey({ epicId, epicName: card.epicName ?? null }),
+  blocked: blocked ?? null,
   reworks: reworks ?? [],
   reworkedBy: reworked.get(card.storyId) ?? [],
   impact: impacts.get(card.storyId) ?? null,
@@ -199,15 +219,17 @@ export class BoardService {
 
   private lanes(projectId: string, rows: readonly BoardStoryRow[], dependencies: readonly StoryDependency[]): BoardLane[] {
     const epics = this.deps.epics?.(projectId) ?? [];
-    if (epics.length === 0) return [];
-    // Colours follow the epic IDs, so an epic keeps its colour when lanes are reordered.
-    const colourOf = new Map([...epics].sort((a, b) => a.id.localeCompare(b.id)).map((e, i) => [e.id, i % 8]));
+    // US-183: epic names of imported stories without an epic file get their own lanes, after the epic lanes.
+    const names = [...new Set(rows.filter((r) => !r.epicId && r.epicName).map((r) => r.epicName!))].sort((a, b) => a.localeCompare(b));
+    if (epics.length === 0 && names.length === 0) return [];
+    // Colours follow the epic IDs (then the names), so an epic keeps its colour when lanes are reordered.
+    const colourOf = new Map([...[...epics].map((e) => e.id).sort((a, b) => a.localeCompare(b)), ...names].map((key, i) => [key, i % 8]));
     const epicEdges = epicDependencies(
-      rows.map((r) => ({ id: r.storyId, epicId: r.epicId ?? null })),
+      rows.map((r) => ({ id: r.storyId, epicId: laneKey(r) })),
       dependencies,
     );
     const lane = (epicId: string | null, title: string, reviewOutcome: string | null): BoardLane => {
-      const stories = rows.filter((r) => (r.epicId ?? null) === epicId);
+      const stories = rows.filter((r) => laneKey(r) === epicId);
       const derived = deriveEpicStatus(
         stories.map((r) => ({ status: r.status, size: r.size, merged: this.deps.merged?.(projectId, r.storyId) ?? false })),
         reviewOutcome,
@@ -221,7 +243,11 @@ export class BoardService {
       };
     };
     const ordered = [...epics].sort((a, b) => (a.laneOrder ?? Infinity) - (b.laneOrder ?? Infinity) || a.id.localeCompare(b.id));
-    return [...ordered.map((e) => lane(e.id, e.title, e.reviewOutcome)), lane(null, 'No epic', null)];
+    return [
+      ...ordered.map((e) => lane(e.id, e.title, e.reviewOutcome)),
+      ...names.map((name) => ({ ...lane(name, name, null), named: true })),
+      lane(null, 'No epic', null),
+    ];
   }
 
   /**
@@ -239,7 +265,11 @@ export class BoardService {
         this.place(projectId, rows, story, to, beforeStoryId);
         return { ok: true };
       }
-      const result = moveStory({ status: story.status, subState: story.subState, approval: story.approval }, to, 'human');
+      const result = moveStory(
+        { status: story.status, subState: story.subState, approval: story.approval, blocked: story.blocked ?? null },
+        to,
+        'human',
+      );
       if (!result.ok) return result;
       // Moving to In Progress starts an agent run: it needs the AI capability (ADR-018).
       const disabled = result.command === 'startImplementation' ? (this.deps.aiDisabledReason?.() ?? null) : null;
@@ -255,6 +285,59 @@ export class BoardService {
     });
     if (!moved.ok) return moved;
     if (moved.command) await this.deps.onTransition(projectId, storyId, moved.command);
+    return { ok: true };
+  }
+
+  /**
+   * US-181 AC-5: *Mark as blocked…* — a human command on a Backlog story. SpecForge's own format gets `blocked: reason`;
+   * an imported file gets its mapping's Blocked status value (the reason then lives in the file's blocker section).
+   */
+  async markBlocked(projectId: string, storyId: string, reason: string): Promise<MoveOutcome> {
+    return this.serial(projectId, async (): Promise<MoveOutcome> => {
+      const story = this.deps.index.stories(projectId).find((r) => r.storyId === storyId);
+      if (!story) return { ok: false, reason: `Unknown story ${storyId}.` };
+      if (story.status !== 'backlog') return { ok: false, reason: 'Only a story in Backlog can be marked as blocked.' };
+      const text = reason.trim();
+      if (!text) return { ok: false, reason: 'Give a reason for the Blocked marker.' };
+      return this.writeKeys(projectId, storyId, (content, mapping) => {
+        if (isOwnFormat(content)) return { blocked: text };
+        const value = reverseStatus(mapping, 'backlog', { blocked: true });
+        return mapStoryStatus(mapping, value)?.blocked
+          ? { status: value }
+          : 'The specification mapping has no Blocked status value for Backlog; add one in Settings → Specification mapping.';
+      });
+    });
+  }
+
+  /** US-181 AC-3: *Clear blocked* — removes `blocked:` and turns a Blocked status value into the mapped Backlog value. */
+  async clearBlocked(projectId: string, storyId: string): Promise<MoveOutcome> {
+    return this.serial(projectId, async (): Promise<MoveOutcome> => {
+      const story = this.deps.index.stories(projectId).find((r) => r.storyId === storyId);
+      if (!story) return { ok: false, reason: `Unknown story ${storyId}.` };
+      if (story.blocked == null) return { ok: false, reason: `${storyId} is not blocked.` };
+      return this.writeKeys(projectId, storyId, (content, mapping, path) => {
+        const value = splitFrontMatter(path, content).data['status'];
+        const target = typeof value === 'string' ? mapStoryStatus(mapping, value) : null;
+        return { blocked: null, ...(target?.blocked ? { status: reverseStatus(mapping, 'backlog') } : {}) };
+      });
+    });
+  }
+
+  /** Writes front-matter keys line by line (US-180) and re-indexes the story. */
+  private async writeKeys(
+    projectId: string,
+    storyId: string,
+    changes: (content: string, mapping: SpecMapping, path: string) => Record<string, FrontMatterValue> | string,
+  ): Promise<MoveOutcome> {
+    const path = this.deps.index.storyPath(projectId, storyId);
+    if (!path) return { ok: false, reason: `The file of ${storyId} is not indexed.` };
+    const files = this.deps.files(projectId);
+    const file = await files.read(path);
+    if (!file) return { ok: false, reason: `The file of ${storyId} no longer exists.` };
+    const keys = changes(file.content, this.deps.mapping?.(projectId) ?? STANDARD_MAPPING, path);
+    if (typeof keys === 'string') return { ok: false, reason: keys };
+    await files.writeAtomic(path, setFrontMatterKeys(file.content, keys), { expectedHash: file.hash });
+    await this.deps.reindex(projectId, path);
     return { ok: true };
   }
 
@@ -368,15 +451,12 @@ export class BoardService {
     const files = this.deps.files(projectId);
     const file = await files.read(path);
     if (!file) return { ok: false, reason: `The file of ${storyId} no longer exists.` };
-    await files.writeAtomic(
-      path,
-      editFrontMatter(file.content, (doc) => {
-        doc.set('status', status);
-        if (status !== 'in_progress') doc.delete('stage');
-        else if (stageId) doc.set('stage', stageId);
-      }),
-      { expectedHash: file.hash },
-    );
+    // US-180 (FR-157): only the changed keys, in the file's own status vocabulary.
+    const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
+    const stage = status !== 'in_progress' ? null : stageId ? stageId : undefined;
+    await files.writeAtomic(path, setFrontMatterKeys(file.content, { status: reverseStatus(mapping, status), stage }), {
+      expectedHash: file.hash,
+    });
     await this.deps.reindex(projectId, path);
     this.deps.index.setSubState(projectId, storyId, subState);
     return { ok: true };

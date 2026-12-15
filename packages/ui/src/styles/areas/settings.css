@@ -257,4 +257,68 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
+
+  /* US-182: Settings → Specification mapping. */
+  .mapping-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .mapping-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .mapping-group legend {
+    padding: 0 var(--space-1);
+    font-weight: var(--weight-medium);
+  }
+
+  .mapping-group > .btn {
+    align-self: flex-start;
+  }
+
+  .mapping-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mapping-row .input {
+    flex: 1 1 16rem;
+  }
+
+  .mapping-row .field-error {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .mapping-write {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    gap: var(--space-2);
+  }
+
+  .mapping-approval {
+    flex-flow: row wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .mapping-issues {
+    margin: 0;
+    color: var(--danger);
+  }
+
+  .mapping-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
 }

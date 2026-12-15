@@ -1,7 +1,7 @@
 # SpecForge — Technical Decisions
 
-**Last updated:** 2026-12-08  
-See `c4_architecture.md` for ADR-001 – ADR-036.
+**Last updated:** 2026-12-15  
+See `c4_architecture.md` for ADR-001 – ADR-037.
 
 ## 1. Technology stack
 
@@ -160,6 +160,7 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 | NFR-038 Question handling effort (Release 4) | QuestionBroker batching (3 s, one notification per batch), `questions.answerAllRecommended`, keyboard-first question card, pending queue / board card / run panel / dashboard focus chip, timers paused while waiting (ADR-034); E2E timing assertions for notification (≤ 1 s) and continuation (≤ 2 s) |
 | NFR-039 Zero-configuration pipeline start (Release 4) | Missing `pipeline.yaml` resolves to the default pipeline for new projects (`createdWith`), shipped base stage skills `design-story` / `implementation` / `test` (ADR-032, ADR-036); E2E journey without opening the settings |
 | NFR-040 Traceability of stage decisions (Release 4) | `run.stage_id` / `pass_id`, `run_skill` hash + `rules_json` snapshot, `run_decision`, `agent_question` (ADR-033, ADR-035); review reads rule texts from the snapshot; tests for skill edits after the run and restart |
+| NFR-041 Import fidelity (Release 4) | Import writes only `.specforge/` (ADR-037); one minimal front-matter editor for every SpecForge write that preserves all other bytes; property tests over generated front matter (comments, CRLF, key order, no front matter); hash comparison of all files after an import of 500 files; index time measured in the perf suite |
 
 ## 9. Technical spikes (to run first)
 

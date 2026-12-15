@@ -1,6 +1,6 @@
 # SpecForge — Service Design (Core service components)
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-15
 
 All services run inside the Core utilityProcess (ADR-002). "Public interface" = IPC commands/queries/events exposed to the UI (via `ipc-contract`, ADR-015) and internal ports used by other services. Dependency direction is strictly top-down (no cycles): **Application services → Domain ← Infrastructure adapters**; application services may depend on Scheduler, PermissionBroker and infrastructure ports, never on each other except where listed.
 
@@ -286,3 +286,13 @@ Corrections per stage (US-170, FR-144, UC-059): `correctionTargets(storyId)` lis
 - Pending promises live in memory and the rows in the DB. At startup, runs in `awaiting_answer` are marked `interrupted` and their questions stay `open` (*answer to resume*); `run.resume` launches once they are answered, with the answers as the resume prompt.
 - A run abort resolves its pending questions as `cancelled`.
 - No question timeout.
+
+## SpecificationMappingService (Release 4)
+**Purpose**: Own the project's specification mapping (ADR-037, D43): load, validate, preview against the real files, save, and import a folder with an existing specification.
+**Public Interface**:
+- UI: `mapping.get(projectId)` → `{mapping, source: file | standard, hash, valid, issues}`; `mapping.preview({path, specRoot, mapping})` → files per kind, unmatched files, supporting files, story status values found with their target, stories per column, blocked stories, epic names (used by the import dialog before a project exists and by the settings editor); `mapping.save(projectId, {mapping, expectedHash})` → re-index; `projects.import({name, path, specRoot, mapping, initGit})` → like `projects.adopt` without the empty-folder rule, writes `project.yaml` + `mapping.yaml` only; `stories.clearBlocked(projectId, storyId)`; `epics.createFromNames(projectId, names)` → specification change for review; event `mapping.changed`.
+- Internal: `effective(projectId)` (last valid mapping, used by the WorkspaceIndexer); `reverseStatus(projectId, status)`; `writeKey(path, key, value)` via the minimal front-matter editor (shared by BoardService, ApprovalService and the stage writes).
+**Dependencies**: Domain `validateMapping` / `classifyPath` / `mapStoryStatus` / `reverseStatus` (pure), ProjectService (registration, Git detection), WorkspaceIndexer (re-index on a changed mapping hash), ArtifactStore (atomic writes, watcher), BoardService (refuses *Ready* while blocked).
+**Data Owned**: `.specforge/mapping.yaml` (via ArtifactStore), `project.mapping_hash`.
+**Resilience Notes**: An invalid mapping file keeps the last valid mapping in force and is reported like the pipeline file; the import is all-or-nothing (no `.specforge/` file is left behind when registration fails); the preview reads files with the same size limits as the indexer and never writes.
+

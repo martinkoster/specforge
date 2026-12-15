@@ -1,7 +1,7 @@
 # SpecForge — C4 Architecture
 
-**Last updated:** 2026-12-08  
-**Inputs:** intent v0.2 (D1–D42), FR-001 – FR-152, NFR-001 – NFR-040, CON-001 – CON-016
+**Last updated:** 2026-12-15  
+**Inputs:** intent v0.2 (D1–D43), FR-001 – FR-159, NFR-001 – NFR-041, CON-001 – CON-016
 
 ---
 
@@ -188,6 +188,7 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-034 | Question relay: `onQuestion` adapter hook (Claude Code `AskUserQuestion` via `canUseTool`, answers in `updatedInput`), `specforge-question` fallback block, QuestionBroker with batching, blocking / non-blocking, restart recovery | Accepted (from intent D38, 2026-12-08) |
 | ADR-035 | Skill rules in the front matter; decision log with cited rules and declared deviations in the structured result; rule snapshot per run | Accepted (from intent D39, 2026-12-08) |
 | ADR-036 | Base skills adopted from SpecForge's own `.claude/skills` in a SpecForge edition; new base stage skills `design-story` and `test`; base skill version raised | Accepted (from intent D41, 2026-12-08) |
+| ADR-037 | Import of an existing specification through a per-project mapping file (`.specforge/mapping.yaml`) with write-back in the file's own format | Accepted (from intent D43, 2026-12-15) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -554,3 +555,23 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 **Consequences**:
 - (+) The default pipeline works with proven, opinionated skills.
 - (−) Prompts of existing projects change with the new base version. The version is recorded per run, and the release notes list the change.
+
+### ADR-037: Specification mapping and write-back in the file's own format
+**Status**: Accepted (2026-12-15, implements intent D43)
+**Context**: Repositories specified with other tools — notably the Claude Code skills SpecForge itself was built with — keep a `spec/` folder with the same sub-folders but without SpecForge's front matter: stories have `id`, `title`, `status` (`ready for development`, `blocked`, …), `size` and a free `epic` name, no `kind` / `approval`; the intent has no front matter; dependencies and blockers are Markdown sections. The indexer (ADR-004) took the kind only from `kind:`, rejected unknown status values, and adoption refused a non-empty specification folder (UC-030 1b). Such projects could not be brought under SpecForge, and converting their files would break the skills that still use them.
+**Decision**:
+1. **Mapping file** `.specforge/mapping.yaml` (data model 1.9), validated by a pure domain `validateMapping`; missing = front matter only (kinds from `kind:`), so existing projects behave as before; the standard layout is the pre-fill of a new mapping. It holds ordered `pattern → kind` rules, supporting-file patterns, `storyStatus` (foreign value → board status, optionally `blocked`), an optional `write` reverse override, the dependency/blocker section headings, `approvalDefaults` per kind and `epicFiles`.
+2. **Indexer** (`parseArtifact` gains a mapping context): explicit `kind:` > first matching pattern > `other`; files without front matter are parsed; story `title` falls back to the first `#` heading; the status runs through `storyStatus` (unknown → Backlog + issue); `blocked` comes from the mapping or the own-format key `blocked:`, its reason from the blocker section; the dependencies section is parsed only when `depends_on` is absent; a non-id `epic:` becomes `epic_name`; `approval` absent → `approvalDefaults[kind]`. A changed mapping hash re-indexes the project.
+3. **Import mode in the adopt dialog** (UC-060): a non-empty specification folder with Markdown files is accepted; the dialog previews the mapping against the real files (core query `mapping.preview`) and writes only `.specforge/project.yaml` + `mapping.yaml` (`projects.import`).
+4. **Write-back**: all front-matter writes of SpecForge (status, stage, blocked, approval) go through one **minimal front-matter editor** that replaces or inserts a single key line and preserves every other byte (line endings, comments, order, body); the value comes from the reverse status mapping. Own-format keys (`specforge`, `kind`) are never added to imported files.
+5. **Blocked marker** is a domain rule of the board state machine: `moveTo ready` is refused with the reason while `blocked`; *Clear blocked* is a human command that writes the cleared state back (own value of `backlog` via the reverse mapping, or removes `blocked:`).
+6. **Epic names** are swimlanes keyed by name; *Create epic files* runs as a SpecForge-authored specification change (reviewable, FR-072) and records `epicFiles` instead of rewriting stories.
+**Alternatives**:
+- Convert all files to SpecForge's format at import. Rejected by the product owner (D43 (5)): it changes every file and breaks the project's own skills.
+- Read-only import with the board state only in the database. Rejected: the workspace must stay the source of truth (D2, ADR-004).
+- Fixed layout convention without a mapping. Rejected by the product owner (D43 (2)): layouts and status vocabularies differ between teams.
+**Consequences**:
+- (+) Repositories built with the Claude skills workflow can be adopted without a single file change, and their skills keep working.
+- (+) The same minimal editor makes SpecForge's own front-matter writes smaller (fewer diffs).
+- (−) A second source of interpretation (the mapping) — the import preview, the settings preview and index issues make its effect visible.
+- (−) Reverse mapping is lossy when several foreign values map to one column; `write` lets the user pick the value.

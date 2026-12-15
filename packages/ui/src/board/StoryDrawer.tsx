@@ -7,7 +7,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { DependencyEditor, type DependencyEditorProps } from '../stories/DependencyEditor.js';
 import { COLUMN_LABELS, type BoardCard as Card, type BoardData } from './types.js';
-import type { StageAction } from './StoryCard.js';
+import { blockedTitle, type StageAction } from './StoryCard.js';
+import { StatusBadge } from '../components/index.js';
 import { queueLabel } from './dependencies.js';
 
 export interface StoryDrawerProps {
@@ -24,7 +25,60 @@ export interface StoryDrawerProps {
   /** US-171: the compact stage timeline of a story in a pipeline stage. */
   timeline?: ReactNode;
   /** US-171: the human-gate action (Move to the next stage) inline with the timeline. */
-  onStageAction?(action: StageAction): void;
+  onStageAction?(action: StageAction): void; /** US-181: Clear blocked / Mark as blocked… (Backlog). */
+  onBlockedAction?(action: BlockedAction): void;
+}
+
+/** US-181 (FR-155): the human commands of the Blocked marker. */
+export type BlockedAction = { kind: 'clear' } | { kind: 'mark'; reason: string };
+
+/** The Blocked marker of a Backlog story: its reason with *Clear blocked*, or *Mark as blocked…* with a reason field. */
+function BlockedMarker({ card, onAction }: { card: Card; onAction(action: BlockedAction): void }) {
+  const [marking, setMarking] = useState(false);
+  const [reason, setReason] = useState('');
+  const blocked = card.blocked ?? null;
+  if (blocked !== null) {
+    return (
+      <div className="drawer-blocked">
+        <p>
+          <StatusBadge status="blocked_marker" tone="danger" label="Blocked" title={blockedTitle(blocked)} />{' '}
+          {blocked || 'Blocked — no reason given'}
+        </p>
+        <button className="btn btn-secondary" type="button" onClick={() => onAction({ kind: 'clear' })}>
+          Clear blocked
+        </button>
+      </div>
+    );
+  }
+  if (card.status !== 'backlog') return null;
+  if (!marking) {
+    return (
+      <button className="btn btn-secondary" type="button" onClick={() => setMarking(true)}>
+        Mark as blocked…
+      </button>
+    );
+  }
+  return (
+    <form
+      className="drawer-blocked"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onAction({ kind: 'mark', reason: reason.trim() });
+        setMarking(false);
+      }}
+    >
+      <label className="field">
+        <span>Reason</span>
+        <input className="input" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoFocus />
+      </label>
+      <button className="btn btn-primary" type="submit" disabled={!reason.trim()}>
+        Mark as blocked
+      </button>
+      <button className="btn btn-secondary" type="button" onClick={() => setMarking(false)}>
+        Cancel
+      </button>
+    </form>
+  );
 }
 
 const noChange = async (): Promise<CommandOutput<'stories.addDependency'>> => ({
@@ -43,6 +97,7 @@ export function StoryDrawer({
   details,
   timeline,
   onStageAction,
+  onBlockedAction,
 }: StoryDrawerProps) {
   const position = board.queue.indexOf(card.storyId);
   const queued = card.subState === 'queued' || card.subState === 'blocked_conflict';
@@ -57,6 +112,11 @@ export function StoryDrawer({
         {COLUMN_LABELS[card.status]}
         {queued && ` · ${queueLabel(board, card)}`}
       </p>
+      {onBlockedAction ? (
+        <BlockedMarker card={card} onAction={onBlockedAction} />
+      ) : (
+        card.blocked != null && <p>{card.blocked ? `Blocked: ${card.blocked}` : 'Blocked — no reason given'}</p>
+      )}
       {(card.reworkedBy?.length ?? 0) > 0 && <p>Reworked by {card.reworkedBy!.join(', ')}</p>}
       {(card.reworks?.length ?? 0) > 0 && <p>Reworks {card.reworks!.join(', ')} (stays Done)</p>}
       {queued && position >= 0 && (

@@ -87,4 +87,76 @@
   .project-actions > * + * {
     margin-left: var(--space-1);
   }
+
+  /* US-179: import mode of the adopt dialog and the import summary. */
+  .import-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+  }
+
+  .import-preview p {
+    margin: 0;
+  }
+
+  .import-status-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+
+  .import-status-table th {
+    color: var(--text-muted);
+    font-weight: var(--weight-medium);
+    text-align: left;
+  }
+
+  .import-status-table th,
+  .import-status-table td {
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .import-approval {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .import-approval legend {
+    padding: 0 var(--space-1);
+    font-weight: var(--weight-medium);
+  }
+
+  .import-approval .field-hint {
+    flex-basis: 100%;
+  }
+
+  .import-summary {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+  }
+
+  .import-summary dt {
+    color: var(--text-muted);
+  }
+
+  .import-summary dd,
+  .import-summary ul {
+    margin: 0;
+  }
+
+  .import-summary ul {
+    padding-left: var(--space-4);
+  }
 }

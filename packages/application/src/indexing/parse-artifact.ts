@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Parses a workspace Markdown artifact (data_model.md §1): front-matter, element-ID headings, ID references.
-import { BOARD_STATUSES, FEATURE_STATUSES, type BoardStatus, type FeatureStatus } from '@specforge/domain';
+import {
+  BOARD_STATUSES,
+  FEATURE_STATUSES,
+  classifyPath,
+  mapStoryStatus,
+  type BoardStatus,
+  type FeatureStatus,
+  type SpecMapping,
+} from '@specforge/domain';
 import { parse as parseYaml } from 'yaml';
 import { parseIdeas, type ParsedIdea } from '../specs/ideas.js';
 
@@ -25,6 +33,20 @@ export interface ParsedStory {
   reworks: string[];
   /** US-164: the `stage` front-matter of an In Progress story (pipeline work stage). */
   stageId?: string;
+  /** US-178 (D43): the Blocked marker — its reason, `''` without one. */
+  blocked?: string;
+  /** US-178: a free `epic:` value that is no epic id. */
+  epicName?: string;
+  /** US-178: the status as written in the file when it differs from the board status. */
+  statusValue?: string;
+  /** US-178: why the status could not be mapped (the story is shown in Backlog). */
+  statusIssue?: string;
+}
+
+/** US-178 (D43, ADR-037): how files that SpecForge did not write are read; no mapping = front matter only. */
+export interface ParseContext {
+  specRoot: string;
+  mapping: SpecMapping | null;
 }
 
 export interface ParsedEpic {
@@ -141,37 +163,96 @@ function approvalOf(path: string, value: unknown): Approval {
   throw new ArtifactParseError(path, `Invalid approval "${String(value)}"`);
 }
 
-function requireId(path: string, data: Record<string, unknown>, prefix: string): { id: string; title: string } {
+function requireId(
+  path: string,
+  data: Record<string, unknown>,
+  prefix: string,
+  fallbackTitle: string | null = null,
+): { id: string; title: string } {
   const id = str(data.id);
   if (!id || !new RegExp(`^${prefix}-\\d{1,4}$`).test(id)) throw new ArtifactParseError(path, `Missing or invalid ${prefix} id`);
-  const title = str(data.title);
+  const title = str(data.title) ?? fallbackTitle;
   if (!title) throw new ArtifactParseError(path, 'Missing title');
   return { id, title };
 }
 
-export function parseArtifact(path: string, content: string): ParsedArtifact {
+const HEADING_LINE = /^#{1,6}\s+(.+?)\s*#*\s*$/;
+const LIST_ITEM = /^\s*[-*+]\s+/;
+
+/** Lines of the section under the heading `title` (any level, case-insensitive) up to the next heading. */
+function sectionLines(body: string, title: string): string[] | null {
+  const lines = body.split('\n');
+  const want = title.trim().toLowerCase();
+  const start = lines.findIndex((l) => HEADING_LINE.exec(l)?.[1]?.toLowerCase() === want);
+  if (start < 0) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => HEADING_LINE.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).map((l) => l.trim()).filter((l) => l !== '');
+}
+
+const firstHeading = (body: string): string | null => {
+  for (const line of body.split('\n')) {
+    const m = /^#\s+(.+?)\s*$/.exec(line);
+    if (m) return m[1]!;
+  }
+  return null;
+};
+
+const STORY_ITEM = /^\s*[-*+]\s+(US-\d{1,4})\b(.*)$/;
+
+/** Path relative to the specification root, or null outside it. */
+const relativeToRoot = (path: string, specRoot: string): string | null => {
+  const root = specRoot.replace(/\/+$/, '');
+  return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+};
+
+export function parseArtifact(path: string, content: string, context?: ParseContext): ParsedArtifact {
   const { data, body } = splitFrontMatter(path, content);
-  const kind = str(data.kind) ?? 'other';
-  const approval = approvalOf(path, data.approval);
+  const mapping = context?.mapping ?? null;
+  const relative = mapping ? relativeToRoot(path, context!.specRoot) : null;
+  // US-178 AC-1: an explicit `kind:` wins over the mapping's patterns.
+  const kind = str(data.kind) ?? (mapping && relative !== null ? classifyPath(mapping, relative) : null) ?? 'other';
+  // US-178 AC-5: the approval defaults of the import apply only to files without `approval:`.
+  const defaultApproval = mapping?.approvalDefaults[kind as keyof SpecMapping['approvalDefaults']];
+  const approval = data.approval === undefined && defaultApproval ? defaultApproval : approvalOf(path, data.approval);
   const result: ParsedArtifact = { kind, approval, elements: [], links: [], dependencies: [] };
   let primary: string | undefined;
   const frontMatterRefs: string[] = [];
   const typedRefs: ParsedLink[] = [];
 
   if (kind === 'story') {
-    const { id, title } = requireId(path, data, 'US');
-    const status = (str(data.status) ?? 'backlog') as BoardStatus;
-    if (!BOARD_STATUSES.includes(status)) throw new ArtifactParseError(path, `Invalid story status "${status}"`);
+    const { id, title } = requireId(path, data, 'US', mapping ? firstHeading(body) : null);
+    const written = str(data.status) ?? 'backlog';
+    let status = written as BoardStatus;
+    let blocked: string | undefined;
+    let statusIssue: string | undefined;
+    if (!BOARD_STATUSES.includes(status)) {
+      if (!mapping) throw new ArtifactParseError(path, `Invalid story status "${written}"`);
+      // US-178 AC-2/AC-3: foreign values through the status mapping; unknown ones are an issue in Backlog.
+      const target = mapStoryStatus(mapping, written);
+      status = target?.status ?? 'backlog';
+      if (!target) statusIssue = `Unknown status "${written}"`;
+      if (target?.blocked) blocked = (sectionLines(body, mapping.sections.blockers) ?? []).map((l) => l.replace(LIST_ITEM, '')).join('; ');
+    }
+    // The Blocked marker in SpecForge's own format (`blocked: reason` or `blocked: true`), only in Backlog.
+    if (status === 'backlog' && (data.blocked === true || str(data.blocked))) blocked = str(data.blocked) ?? '';
+    const epic = str(data.epic);
+    const epicIsId = epic !== null && /^EP-\d{1,4}$/.test(epic);
     result.story = {
       id,
       title,
       status,
       approval,
       size: str(data.size),
-      epicId: str(data.epic),
+      // US-178 AC-5: with a mapping, a free epic name is a swimlane name, not a reference.
+      epicId: mapping && epic && !epicIsId ? (mapping.epicFiles[epic] ?? null) : epic,
       featureId: str(data.feature),
       branch: str(data.branch),
       reworks: ids(data.reworks),
+      ...(mapping && epic && !epicIsId ? { epicName: epic } : {}),
+      ...(blocked !== undefined ? { blocked } : {}),
+      ...(written !== status ? { statusValue: written } : {}),
+      ...(statusIssue ? { statusIssue } : {}),
     };
     // US-164 AC-4: the work stage, only while In Progress (a left-over key elsewhere is ignored).
     const stage = str(data.stage);
@@ -188,6 +269,15 @@ export function parseArtifact(path: string, content: string): ParsedArtifact {
     };
     dependencies('depends_on', 'blocking');
     dependencies('related_to', 'related');
+    // US-178 AC-4: without `depends_on`, the list items of the dependencies section that start with a story id.
+    if (mapping && data.depends_on === undefined) {
+      for (const line of sectionLines(body, mapping.sections.dependencies) ?? []) {
+        const item = STORY_ITEM.exec(line);
+        if (!item || item[1] === id) continue;
+        const rationale = item[2]!.replace(/^[\s:–—-]+/, '').trim();
+        result.dependencies.push({ from: id, to: item[1]!, type: 'blocking', rationale: rationale === '' ? null : rationale });
+      }
+    }
     result.elements.push({ id, type: 'story', title, anchor: null });
     primary = id;
     frontMatterRefs.push(...ids(data.requirements), ...ids(data.design), ...(result.story.epicId ? [result.story.epicId] : []));

@@ -173,7 +173,11 @@ const ARTIFACT_TABLE: IndexTable = {
     )`,
 };
 
-/** US-164: `stage_id` caches the `stage` front-matter of In Progress stories (migration 46). */
+/**
+ * US-164: `stage_id` caches the `stage` front-matter of In Progress stories (migration 46). US-177 (migration 50, D43):
+ * the Blocked marker (`blocked_reason`, NULL = not blocked), a free epic name, and the status as written in the file
+ * when it differs from the board status (with the issue when the value is unknown).
+ */
 const STORY_TABLE: IndexTable = {
   name: 'story',
   ddl: `create table story (
@@ -188,6 +192,10 @@ const STORY_TABLE: IndexTable = {
       branch text,
       reworks text not null default '[]',
       stage_id text,
+      blocked_reason text,
+      epic_name text,
+      status_value text,
+      status_issue text,
       primary key (project_id, story_id)
     );
     create index story_by_status on story (project_id, board_status);
@@ -996,6 +1004,17 @@ export const MIGRATIONS: readonly Migration[] = [
     name: 'stage_commit',
     // US-171 (FR-151): the commit a stage run made on the story branch — the stage timeline shows it and its diff.
     sql: `alter table run add column stage_commit text;`,
+  },
+  {
+    version: 50,
+    name: 'specification_mapping',
+    // US-177 (D43, ADR-037): the mapping hash the index was built with (a change re-indexes every file) and the story
+    // columns read through the mapping. Index columns: *Rebuild index* recreates them from the files.
+    sql: `alter table project add column mapping_hash text;
+    alter table story add column blocked_reason text;
+    alter table story add column epic_name text;
+    alter table story add column status_value text;
+    alter table story add column status_issue text;`,
   },
 ];
 

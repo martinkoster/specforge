@@ -8,6 +8,12 @@ import { isAbsolute, join } from 'node:path';
 import { ClaudeCodeAdapter, detectClaudeCode, systemEnvironment, verifyClaudeCode } from '@specforge/agent-claude-code';
 import {
   ApprovalService,
+  MAPPING_PATH,
+  MappingSettingsService,
+  draftEpicsFromNames,
+  previewImport,
+  serializeMappingYaml,
+  suggestImportMapping,
   specTargetFolder,
   specCommitMessage,
   SpecRunService,
@@ -87,6 +93,7 @@ import {
   orderQueue,
   phaseStepper,
   setupChecklist,
+  mappingFromDocument,
   specLayout,
   usageTotals,
   unapprovedInputs,
@@ -254,6 +261,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       if (skillEdit) skillsChanged(projectId);
       // US-165 AC-1: the pipeline is re-validated when its file or the stage skills it names change.
       if (skillEdit || paths.includes(PIPELINE_PATH)) refreshPipeline(projectId, true);
+      // US-182 AC-4: an external edit of the mapping file (the project was re-indexed with it).
+      if (paths.includes(MAPPING_PATH)) mappingChanged(projectId);
     },
     onReconcile: (projectId, event) => {
       if (event.type === 'story-added') void epics.storiesAdded(projectId, [event.storyId]).catch(() => undefined);
@@ -331,9 +340,70 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const result =
       current?.projectId === projectId
         ? await current.indexer.reindex(projectId, path)
-        : await new WorkspaceIndexer(workspaceFiles(projectId), index).reindex(projectId, path);
+        : await new WorkspaceIndexer(workspaceFiles(projectId), index, { specRoot: specRootOf(projectId) }).reindex(projectId, path);
     syncFeatures(projectId);
     return result;
+  };
+  const mappingChanged = (projectId: string): void => {
+    emit?.('mapping.changed', { projectId });
+  };
+  // US-182: the mapping file in the settings; saving re-indexes the project with it.
+  const mappingSettings = new MappingSettingsService({
+    files: (projectId) => workspaceFiles(projectId),
+    reindexAll: async (projectId) => {
+      const current = contexts.current;
+      if (current?.projectId === projectId) await current.indexer.indexAll(projectId);
+      else await new WorkspaceIndexer(workspaceFiles(projectId), index, { specRoot: specRootOf(projectId) }).indexAll(projectId);
+      syncFeatures(projectId);
+    },
+    onChanged: (projectId) => {
+      mappingChanged(projectId);
+      projectChanged(projectId);
+    },
+  });
+  /** US-183: Draft epics for the epic names of stories without an epic file (all names, or `only`). */
+  const epicDrafts = (projectId: string, only?: readonly string[]) => {
+    const storiesByName: Record<string, string[]> = {};
+    for (const s of index.stories(projectId)) {
+      if (s.epicId || !s.epicName || (only && !only.includes(s.epicName))) continue;
+      (storiesByName[s.epicName] ??= []).push(s.storyId);
+    }
+    return draftEpicsFromNames({
+      names: Object.keys(storiesByName),
+      existingIds: index.epics(projectId).map((e) => e.id),
+      storiesByName,
+      epicsFolder: specLayout(specRootOf(projectId)).folders.epics,
+    });
+  };
+  const createEpicsFromNames = async (projectId: string, names: readonly string[]) => {
+    const drafts = epicDrafts(projectId, names);
+    if (drafts.length === 0) return { ok: false as const, reason: 'These epic names have no stories without an epic file any more.' };
+    const view = await mappingSettings.get(projectId);
+    if (!view.mapping) return { ok: false as const, reason: 'The project has no valid specification mapping to record the epic files in.' };
+    const files = workspaceFiles(projectId);
+    const written: string[] = [];
+    try {
+      for (const d of drafts) {
+        await files.writeAtomic(d.path, d.content, { expectedHash: null });
+        written.push(d.path);
+      }
+      const epicFiles = { ...view.mapping.epicFiles, ...Object.fromEntries(drafts.map((d) => [d.name, d.id])) };
+      const saved = await mappingSettings.save(projectId, { ...view.mapping, epicFiles }, view.hash);
+      if (!saved.ok) throw new Error(saved.kind === 'conflict' ? saved.message : 'The specification mapping could not be saved.');
+    } catch (e) {
+      // AC-4: nothing is left behind.
+      for (const path of written) {
+        await files.remove(path);
+        await reindexIn(projectId, path).catch(() => undefined);
+      }
+      return { ok: false as const, reason: e instanceof Error ? e.message : String(e) };
+    }
+    return { ok: true as const, created: drafts.map(({ name, id, path }) => ({ name, id, path })) };
+  };
+  // US-180: the open project's specification mapping (null = SpecForge's own front matter only).
+  const mappingOf = (projectId: string) => {
+    const current = contexts.current;
+    return current?.projectId === projectId ? current.indexer.currentMapping() : null;
   };
   // US-081 AC-4: the derived feature lifecycle is written back after index changes (idempotent; one pass at a time).
   const syncing = new Set<string>();
@@ -384,6 +454,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     launcher: { launch: (request) => runs.launch(request) },
   });
   const board = new BoardService({
+    mapping: mappingOf,
     inFlight: (projectId) =>
       new Map(
         [...inFlightDecisions.latestByStory(projectId)].map(([storyId, d]) => [storyId, { decision: d.decision, featureId: d.featureId }]),
@@ -739,6 +810,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     reindex: (projectId, path) => reindexIn(projectId, path),
     now: () => new Date().toISOString(),
     storyStatus: (projectId, storyId) => index.stories(projectId).find((s) => s.storyId === storyId)?.status,
+    parseContext: (projectId) => ({ specRoot: specRootOf(projectId), mapping: mappingOf(projectId) }),
   });
   let currentProjectId: string | null = null;
 
@@ -1794,6 +1866,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     }),
     'projects.create': (input) => opened(() => service.create(input)),
     'projects.adopt': (input) => opened(() => service.adopt(input)),
+    // US-179 (UC-060): only .specforge/project.yaml and .specforge/mapping.yaml are written; the summary is the preview.
+    'projects.import': async ({ mapping: input, ...rest }) => {
+      const checked = mappingFromDocument(input);
+      if (!checked.mapping) {
+        throw new ProjectRegistryError('INVALID_MAPPING', checked.issues.map((i) => `${i.path}: ${i.message}`).join(' '));
+      }
+      const mapping = checked.mapping;
+      const project = await opened(() => service.importProject({ ...rest, mappingYaml: serializeMappingYaml(mapping) }));
+      const files = new WorkspaceFiles(project.path, { artifactRoots: [project.specRoot] });
+      return { ...project, summary: await previewImport(files, project.specRoot, mapping) };
+    },
     'projects.open': ({ path }) => opened(() => service.open(path)),
     'projects.openById': ({ projectId }) => opened(() => service.openById(projectId)),
     'projects.close': async () => {
@@ -2540,7 +2623,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       for (const column of data.columns) {
         for (const card of column.cards) {
           const s = states.get(card.storyId);
-          const state = s && { status: s.status, subState: s.subState, approval: s.approval, stageId: s.stageId ?? null };
+          const state = s && {
+            status: s.status,
+            subState: s.subState,
+            approval: s.approval,
+            stageId: s.stageId ?? null,
+            blocked: s.blocked ?? null,
+          };
           if (state) Object.assign(card, { targets: moveTargets(state, stages) });
           // US-167: Stage n of m and the stage actions (Move to <next>, Continue anyway, Back to Ready).
           if (column.status !== 'in_progress') continue;
@@ -2566,13 +2655,37 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'stories.continueAnyway': ({ projectId, storyId }) => stageGates.continueAnyway(projectId, storyId),
     'stories.backToReady': ({ projectId, storyId }) => stageGates.backToReady(projectId, storyId),
+    'mapping.save': ({ projectId, mapping, expectedHash }) => mappingSettings.save(projectId, mapping, expectedHash),
+    'mapping.reset': ({ projectId, expectedHash }) => mappingSettings.reset(projectId, expectedHash),
+    'epics.createFromNames': ({ projectId, names }) => createEpicsFromNames(projectId, names),
+    'stories.clearBlocked': ({ projectId, storyId }) => board.clearBlocked(projectId, storyId),
+    'stories.markBlocked': ({ projectId, storyId, reason }) => board.markBlocked(projectId, storyId, reason),
     'stories.returnToStage': ({ projectId, storyId, stageId, feedback, fresh }) =>
       returnToStage(projectId, storyId, stageId, feedback, fresh),
     'board.startEpic': ({ projectId, epicId }) => plans.startEpic(projectId, epicId),
     'plan.startWave': ({ projectId, wave }) => planCall(() => plans.startWave(projectId, wave)),
     'projects.gitAvailable': async () => ({ available: await service.gitAvailable() }),
     'projects.inspectFolder': ({ path }) => service.inspectFolder(path),
-    'projects.checkSpecRoot': async ({ path, specRoot }) => ({ problem: await service.specRootProblem(path, specRoot) }),
+    'projects.checkSpecRoot': ({ path, specRoot }) => service.checkSpecRoot(path, specRoot),
+    'mapping.get': ({ projectId }) => mappingSettings.get(projectId),
+    'epics.draftFromNames': async ({ projectId }) => ({ drafts: epicDrafts(projectId) }),
+    'mapping.previewProject': async ({ projectId, mapping: input }) => {
+      const checked = mappingFromDocument(input);
+      if (!checked.mapping || checked.issues.length > 0) return { ok: false as const, issues: checked.issues };
+      const root = specRootOf(projectId);
+      const files = new WorkspaceFiles(contexts.require(projectId).root, { artifactRoots: [root] });
+      return { ok: true as const, preview: await previewImport(files, root, checked.mapping) };
+    },
+    'mapping.preview': async ({ path, specRoot, mapping: input }) => {
+      const root = specLayout(specRoot).root;
+      const files = new WorkspaceFiles(path, { artifactRoots: [root] });
+      const checked = input ? mappingFromDocument(input) : null;
+      if (checked && !checked.mapping) {
+        throw new ProjectRegistryError('INVALID_MAPPING', checked.issues.map((i) => `${i.path}: ${i.message}`).join(' '));
+      }
+      const mapping = checked?.mapping ?? (await suggestImportMapping(files, root));
+      return { mapping, preview: await previewImport(files, root, mapping) };
+    },
     'shell.state': async () => {
       const current = currentProjectId ? await projects.get(currentProjectId) : undefined;
       return {

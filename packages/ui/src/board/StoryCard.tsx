@@ -64,7 +64,12 @@ export interface StoryCardProps {
   onStageAction?(action: StageAction): void;
   /** US-169 AC-1: the grouped view names the card's stage as a chip. */
   stageChip?: boolean;
+  /** US-181 AC-3: *Clear blocked* of a card with the Blocked marker. */
+  onClearBlocked?(): void;
 }
+
+/** US-181: the Blocked marker's text — `''` means no reason was given. */
+export const blockedTitle = (reason: string) => (reason ? `Blocked: ${reason}` : 'Blocked');
 
 export function StoryCard({
   card,
@@ -84,7 +89,9 @@ export function StoryCard({
   onStageAction,
   moveOptions,
   stageChip = false,
+  onClearBlocked,
 }: StoryCardProps) {
+  const blocked = card.blocked ?? null;
   const stage = card.stage ?? null;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: card.storyId });
   const badges = badgesFor(board, card.storyId);
@@ -158,6 +165,7 @@ export function StoryCard({
         ) : (
           <StatusBadge status="draft" tone="warning" label="Draft" />
         )}
+        {blocked !== null && <StatusBadge status="blocked_marker" tone="danger" label="Blocked" title={blockedTitle(blocked)} />}
         {badges.blockedBy > 0 && <StatusBadge status="blocked" tone="warning" label={`Blocked by ${badges.blockedBy}`} />}
         {badges.blocks > 0 && <StatusBadge status="blocks" label={`Blocks ${badges.blocks}`} />}
         {badges.related > 0 && <StatusBadge status="related" label="Related" title={`Related to ${card.related.join(', ')}`} />}
@@ -173,6 +181,12 @@ export function StoryCard({
           </button>
         )}
       </div>
+      {blocked && <p className="card-notice card-blocked">{blocked}</p>}
+      {blocked !== null && onClearBlocked && (
+        <button className="btn btn-secondary" type="button" aria-label={`Clear blocked: ${card.storyId}`} onClick={onClearBlocked}>
+          Clear blocked
+        </button>
+      )}
       {execution && !asking && <p className="card-execution">{execution}</p>}
       {asking && <AwaitingAnswerChip storyId={card.storyId} />}
       {conflict && (

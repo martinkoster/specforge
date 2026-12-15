@@ -15,7 +15,8 @@ import { markFirstScreen } from './splash.js';
 import type { ChatSelection } from './chat/ChatArea.js';
 import { PhaseStepper, type PhaseStatus } from './shell/PhaseStepper.js';
 import { CaptureIdeaDialog, type IdeaSource } from './features/CaptureIdeaDialog.js';
-import { AdoptProjectDialog, type AdoptFolder } from './projects/AdoptProjectDialog.js';
+import type { AdoptFolder, SpecImporter } from './projects/AdoptProjectDialog.js';
+import type { ImportPreview } from './projects/import-format.js';
 import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.js';
 import { StartWizard, type RecentProject } from './projects/StartWizard.js';
 import type { ThemeBridge } from './settings/AppearanceSettings.js';
@@ -30,6 +31,10 @@ const DecisionReview = lazy(() => import('./decisions/DecisionReview.js').then((
 const KanbanArea = lazy(() => import('./board/KanbanArea.js').then((m) => ({ default: m.KanbanArea })));
 const ExecutionsArea = lazy(() => import('./executions/ExecutionsArea.js').then((m) => ({ default: m.ExecutionsArea })));
 const IntentArea = lazy(() => import('./intent/IntentArea.js').then((m) => ({ default: m.IntentArea })));
+// US-179: the adopt / import dialogs are only needed when a folder is adopted.
+const AdoptProjectDialog = lazy(() => import('./projects/AdoptProjectDialog.js').then((m) => ({ default: m.AdoptProjectDialog })));
+const ImportSummaryDialog = lazy(() => import('./projects/ImportSummaryDialog.js').then((m) => ({ default: m.ImportSummaryDialog })));
+const EpicNamesDialog = lazy(() => import('./specs/EpicNamesDialog.js').then((m) => ({ default: m.EpicNamesDialog })));
 const CommitSpecDialog = lazy(() => import('./shell/CommitSpecDialog.js').then((m) => ({ default: m.CommitSpecDialog })));
 const ComponentGallery = lazy(() => import('./components/ComponentGallery.js').then((m) => ({ default: m.ComponentGallery })));
 const FeaturePage = lazy(() => import('./features/FeaturePage.js').then((m) => ({ default: m.FeaturePage })));
@@ -123,6 +128,10 @@ export function App({
   // US-079: a folder with existing code — offered for adoption, or shown in the adopt dialog.
   const [codeFolder, setCodeFolder] = useState<AdoptFolder | null>(null);
   const [adoptFolder, setAdoptFolder] = useState<AdoptFolder | null>(null);
+  /** US-179 AC-4: the summary shown after importing an existing specification. */
+  const [importSummary, setImportSummary] = useState<ImportPreview | null>(null);
+  /** US-183: *Create epic files for n epic names* from the import summary. */
+  const [epicNames, setEpicNames] = useState(false);
   const [gitAvailable, setGitAvailable] = useState(true);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | undefined>();
@@ -407,8 +416,28 @@ export function App({
   });
 
   const checkSpecRoot = useCallback(
-    async (path: string, specRoot: string): Promise<string | null> =>
-      (await session.client().query('projects.checkSpecRoot', { path, specRoot })).problem,
+    async (path: string, specRoot: string) => {
+      const { problem, importable } = await session.client().query('projects.checkSpecRoot', { path, specRoot });
+      return { problem, importable: importable ?? false };
+    },
+    [session],
+  );
+
+  /** US-179: preview and import of an existing specification from the adopt dialog. */
+  const importer = useMemo<SpecImporter>(
+    () => ({
+      preview: (path, specRoot, mapping) => session.client().query('mapping.preview', { path, specRoot, ...(mapping ? { mapping } : {}) }),
+      onImport: async (input, { analyze }) => {
+        const { summary, ...project } = await session.client().command('projects.import', input);
+        if (analyze) {
+          const started = await session.client().command('specs.analyze', { projectId: project.id });
+          if (!started.ok) setError(started.reason);
+        }
+        await opened(async () => project, 'dashboard');
+        setImportSummary(summary);
+      },
+    }),
+    // `opened` only uses state setters and `refresh`.
     [session],
   );
 
@@ -924,6 +953,7 @@ export function App({
                 gitAvailable={gitAvailable}
                 aiDisabledReason={aiDisabledReason}
                 checkSpecRoot={checkSpecRoot}
+                importer={importer}
                 onChangeFolder={pickAdoptFolder}
                 onAdopt={async (input, { analyze }) => {
                   const project = await session.client().command('projects.adopt', input);
@@ -935,6 +965,32 @@ export function App({
                   await opened(async () => project, 'intent');
                 }}
                 onCancel={() => setAdoptFolder(null)}
+              />
+            )}
+            {importSummary && (
+              <ImportSummaryDialog
+                summary={importSummary}
+                onCreateEpics={() => {
+                  setImportSummary(null);
+                  setEpicNames(true);
+                }}
+                onClose={(next) => {
+                  setImportSummary(null);
+                  if (next === 'board') {
+                    setBoardView('board');
+                    setActive('kanban');
+                  }
+                }}
+              />
+            )}
+            {epicNames && state.currentProjectId !== null && (
+              <EpicNamesDialog
+                session={session}
+                projectId={state.currentProjectId}
+                onClose={(created) => {
+                  setEpicNames(false);
+                  if (created) void refresh();
+                }}
               />
             )}
             {baselineOpen && state.currentProjectId !== null && (

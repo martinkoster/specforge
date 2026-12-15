@@ -165,6 +165,19 @@ describe('US-165 AC-5: no agent run may write the project pipeline (.specforge/p
   });
 });
 
+describe('US-177 AC-5: no agent run may write the specification mapping (.specforge/mapping.yaml)', () => {
+  const kinds = ['implement', 'correct', 'workshop', 'generate', 'refine', 'analyze', 'chat', 'quality_check'];
+  it.each(kinds)('%s runs are denied, whatever the write scope', (runKind) => {
+    for (const toolName of ['Write', 'Edit', 'MultiEdit'])
+      expect(builtInDenial(ctx({ runKind, toolName, writes: ['.specforge/mapping.yaml'], writeScope: '.specforge' }))).toMatch(
+        /\.specforge/,
+      );
+    expect(builtInDenial(ctx({ runKind, toolName: 'Write', writes: ['.specforge/mapping.yaml'], stageWriteScope: 'code' }))).toMatch(
+      /\.specforge/,
+    );
+  });
+});
+
 describe('US-166 AC-4: stage write scopes (ADR-033)', () => {
   it('write scope none denies every tool except the read-only tools and the question tool, without a prompt', () => {
     for (const toolName of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'TodoWrite'])

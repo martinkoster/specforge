@@ -1,6 +1,6 @@
 # SpecForge — Domain Model
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-15
 
 Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth, D2); **DB** = stored in the local database; **WS→DB** = workspace is source of truth, DB holds a rebuildable index.
 
@@ -107,7 +107,7 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 
 ## Story
 **Description**: An implementable work item with acceptance criteria; a card on the Kanban board.
-**Key Attributes**: storyId (e.g. `US-007`), epicId?, featureId?, reworks (storyId[]), title, description, acceptanceCriteria[], size?, boardStatus (`backlog` | `ready` | `in_progress` | `review` | `done`; from R4 `in_progress` means "in a work stage of the pipeline"), stageId? (Release 4: the current work stage, set exactly while `in_progress`), execSubState (`none` | `queued` | `blocked_conflict` | `preparing` | `running` | `awaiting_approval` | `awaiting_answer` (Release 4) | `checking` (Release 3) | `stage_done` (Release 4: a non-last stage completed and the next stage waits for a person — human gate; no run slot held) | `failed` | `interrupted`; FR-021 In Progress sub-states, `awaiting_approval` displayed as "Awaiting permission", `awaiting_answer` as "Awaiting answer"), approvalState, dependsOn (storyId[]), relatedTo (storyId[]), branch?, mergedAt?, rejectedBranches[], boardOrder (int), impactFlag.
+**Key Attributes**: storyId (e.g. `US-007`), epicId?, featureId?, reworks (storyId[]), title, description, acceptanceCriteria[], size?, boardStatus (`backlog` | `ready` | `in_progress` | `review` | `done`; from R4 `in_progress` means "in a work stage of the pipeline"), stageId? (Release 4: the current work stage, set exactly while `in_progress`), execSubState (`none` | `queued` | `blocked_conflict` | `preparing` | `running` | `awaiting_approval` | `awaiting_answer` (Release 4) | `checking` (Release 3) | `stage_done` (Release 4: a non-last stage completed and the next stage waits for a person — human gate; no run slot held) | `failed` | `interrupted`; FR-021 In Progress sub-states, `awaiting_approval` displayed as "Awaiting permission", `awaiting_answer` as "Awaiting answer"), approvalState, dependsOn (storyId[]), relatedTo (storyId[]), branch?, mergedAt?, rejectedBranches[], boardOrder (int), impactFlag, blocked? (Release 4, D43: the Blocked marker with its reason), epicName? (Release 4: a free `epic:` value that is no epic id).
 **Persistence**: WS story file front-matter for storyId, title, status, stage (Release 4; only while status is `in_progress`), approval, size, epic, feature, reworks, depends_on, related_to, requirement links, branch; DB for stageId (index cache `story.stage_id` of the front-matter `stage`), execSubState, boardOrder, rejectedBranches, mergedAt (derived, FR-115). Read only from the main workspace — run worktrees are never indexed (FR-116a).
 **Business Rules**:
 - Transitions per FR-021; `ready` requires approvalState = `approved` (artifact approval; there is no separate story approval).
@@ -116,6 +116,7 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 - An agent writing `status` in a story file is rejected (FR-023).
 - (Release 4) Stage moves follow the pinned stage list of the story's open PipelinePass: Ready → first stage (user only); stage → next stage (user for gate `human`, system for gate `auto` after success, user via *Continue anyway* after a failed condition); last stage → Review (system); Review → chosen stage (user: *Request corrections*, FR-144); any stage → Ready (user: cancel / discard / *Back to Ready*). `awaiting_answer` is entered from `running` (blocking question) and left to `running` (answer) or Ready (cancel); it pauses timeouts like `awaiting_approval`. An agent can never move a story between stages (NFR-037).
 - A story may start only if every `dependsOn` story is `done` (D11).
+- (Release 4, D43) A story with the Blocked marker stays in `backlog` and cannot be moved to `ready` until a User clears the marker; the marker comes from the status mapping (e.g. `status: blocked` → backlog + blocked) or the own-format key `blocked:`; its reason is the blocker section's text. Dependencies may also come from the mapping's dependencies section; front-matter `depends_on` wins.
 **Relationships**: Has many Runs; has many StoryDependencies (out/in); has many TraceLinks to ArtifactElements.
 
 ## Epic
@@ -415,3 +416,15 @@ stateDiagram-v2
   Review --> Stage: user (corrections, chosen stage)
   Review --> Ready: user (reject)
 ```
+
+## SpecificationMapping (Release 4)
+**Description**: How SpecForge reads a project's specification files that were not written in its own format (D43): which file is which artifact kind, which story status value means which board position, and where dependencies and blockers stand.
+**Key Attributes**: version (`1`), artifacts[] ({pattern (glob relative to the specification root), kind}) — ordered, first match wins; supporting[] (glob patterns of files that are no artifacts); storyStatus (foreign value → {status: BoardStatus, blocked?: true}); write? (BoardStatus → foreign value, overrides the derived reverse mapping); sections ({dependencies: heading, blockers: heading}); approvalDefaults (artifact kind → `approved` | `draft`); epicFiles (epic name → epic id, set when epic files are created for names); hash.
+**Persistence**: WS `.specforge/mapping.yaml` (source of truth, versioned); missing file = front matter only (kinds from `kind:`, as before Release 4); the standard layout (SpecForge's folders, own status values, `## Dependencies` / `## Blockers`, every kind `draft`) is the pre-fill of a new mapping. DB `project.mapping_hash` detects changes for re-indexing.
+**Business Rules**:
+- An explicit front-matter `kind:` always wins over a pattern; files without front matter are accepted; a story file needs an `id:` (`US-xxx`), its title falls back to the first `#` heading.
+- SpecForge's own status values map to themselves; an unknown value is an index issue and the story is shown in Backlog.
+- Reverse mapping for writes (FR-157): `write[status]`, else the first foreign value mapped to that status, else SpecForge's own value; the Blocked marker is written back as the foreign value mapped to `{backlog, blocked}` (or the key `blocked:` in own-format files).
+- `approvalDefaults` applies only to files without `approval:`; changing it re-indexes and never writes files.
+- Only SpecForge writes the file (Settings or the import dialog); agent runs are denied by the built-in rule on `.specforge/**`.
+**Relationships**: Belongs to Project; applied by the artifact indexer to every file under the specification root.

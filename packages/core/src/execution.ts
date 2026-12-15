@@ -26,7 +26,7 @@ import {
   INSTRUCTIONS_PATH,
   PROJECT_SKILLS_FOLDER,
   assembleContext,
-  editFrontMatter,
+  setFrontMatterKeys,
   extractElementSection,
   type SkillSource,
   type StoryInfo,
@@ -239,7 +239,8 @@ export class CoreExecutionSpaces implements ExecutionSpaces {
     if (!file) return;
     await ws.files.writeAtomic(
       path,
-      editFrontMatter(file.content, (doc) => doc.set('branch', branch)),
+      // US-180: one added line; merge detection reads it from the index (also for imported files).
+      setFrontMatterKeys(file.content, { branch }),
       { expectedHash: file.hash },
     );
     await ws.reindex(path);

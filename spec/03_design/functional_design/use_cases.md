@@ -1,7 +1,7 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-152), intent D1–D42  
-**Last updated:** 2026-12-08
+**Source:** `spec/02_requirements/` (FR-001 – FR-159), intent D1–D43  
+**Last updated:** 2026-12-15
 
 **Actors**
 - **User** — the human operator (architect, developer, tech lead). The only actor that may approve artifacts, move stories into *Ready* / *In Progress*, and accept work.
@@ -24,7 +24,7 @@
 4. System registers the project in the local database and opens it on the Intent screen.
 **Alternative Flows**:
 - 2a. Non-git folder: system shows the isolation warning and explains that parallel execution needs Git (D12); offers "Initialise Git repository" (runs `git init` + initial commit on confirmation).
-- 3a. Folder already contains a SpecForge structure: system imports existing artifacts instead of creating new ones (UC-002 step 3).
+- 3a. Folder already contains a SpecForge structure: system imports existing artifacts instead of creating new ones (UC-002 step 3). A folder with a specification but without `.specforge/` metadata is imported through UC-060 (Release 4, D43).
 - 3b. Folder not writable: error naming the folder; user selects another.
 **Postconditions**: Project exists, is listed, and is open.
 **Related Requirements**: FR-001, FR-004, FR-027, FR-058
@@ -206,7 +206,9 @@
 **Alternative Flows**:
 - 2a. Story not Approved: move refused with "Approve the story first" and a shortcut.
 - 2b. Story flagged *Potentially impacted*: warning; user confirms.
-**Related Requirements**: FR-019, FR-020, FR-021
+- 2c. From R4 (FR-155): story carries the *Blocked* marker: move refused with its reason and *Clear blocked*; clearing it is a human action written back to the file (FR-157).
+- 3a. From R4 (FR-157): an imported story file gets the status value of the project's reverse status mapping (e.g. `ready for development`), and only that line changes.
+**Related Requirements**: FR-019, FR-020, FR-021, FR-155, FR-157
 
 ## UC-015: Start implementation (move to In Progress)
 **Actor(s)**: User, Scheduler
@@ -439,7 +441,7 @@
 6. System opens the guided process at Intent (UC-031) with the drafts.
 **Alternative Flows**:
 - 1a. Folder is a subfolder of a Git repository: system explains that adoption needs the repository root (or a folder without version control) and offers *Choose another*.
-- 1b. Chosen specification folder is not empty, lies outside the workspace or inside `.specforge/`: validation message at the field; *Adopt* stays disabled.
+- 1b. Chosen specification folder lies outside the workspace or inside `.specforge/`: validation message at the field; *Adopt* stays disabled. A chosen folder that is not empty: up to Release 3 the same validation message; from Release 4 the dialog switches to import mode when the folder contains Markdown files (UC-060), otherwise the message stays.
 - 1c. Folder holds `.specforge/project.yaml` after all (e.g. created meanwhile): system opens it as an existing project (UC-002).
 - 3a. User unchecked analysis: the guided process starts with the intent template; *Analyse codebase* stays available on the Intent screen.
 - 3b. Large codebase: the agent summarises the top-level structure first; the user can limit the analysis to folders (passed in the run context). Normal timeouts and *Cancel* apply.
@@ -877,13 +879,33 @@
 **Postconditions**: Correction round recorded in the pass and the story's run history.
 **Related Requirements**: FR-144, FR-045, FR-148
 
+## UC-060: Import an existing specification (Release 4)
+**Actor(s)**: User
+**Trigger**: User adopts a folder (UC-030) whose specification folder already holds a specification written outside SpecForge, or opens *Specification mapping* in Settings → Project.
+**Preconditions**: Folder has no `.specforge/project.yaml`; it is a repository root or not in a repository (UC-030 rules).
+**Main Success Flow**:
+1. System inspects the folder and pre-fills the specification folder with a detected candidate (a folder holding `01_intent/` or `04_user_stories/`); the user may change it.
+2. Because the folder contains Markdown files, the dialog switches to **import mode** and shows the mapping preview (FR-154): files per artifact kind, files matching no pattern, supporting files; the foreign story status values found with their target column (FR-155), including values mapped to *Backlog + Blocked*; and the approval question per artifact kind (FR-156). *Analyse the codebase now* is off.
+3. User adjusts patterns, status targets or approval answers; the preview updates.
+4. User confirms *Import*. System writes `.specforge/project.yaml` (with `specRoot`) and `.specforge/mapping.yaml`, registers the project and indexes the specification through the mapping (dependencies section FR-158, epic names FR-159).
+5. System shows the import summary: artifacts per kind, stories per column, blocked stories with their reasons, files with issues, epic names without epic files (with *Create epic files*).
+6. User opens the board: stories appear in their mapped columns; blocked stories in Backlog with the *Blocked* badge.
+**Alternative Flows**:
+- 2a. The folder has no Markdown files: normal adoption (UC-030).
+- 3a. A status value is left unmapped: the preview marks it; after import such stories appear in Backlog with an index issue.
+- 5a. User chooses *Create epic files*: system drafts one epic per name as a reviewed specification change (keep / discard); story files stay unchanged.
+- 6a. User moves an imported story or clears its Blocked marker: system writes only the changed key in the file's own format (FR-157).
+- 7. Later, in Settings → Project → *Specification mapping*, the user edits patterns or status mapping; the preview shows the effect; saving re-indexes.
+**Postconditions**: Project registered with its specification root and mapping; no file outside `.specforge/` changed (NFR-041).
+**Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-079, NFR-041
+
 ## Coverage matrix (FR → UC)
 
 Generated from each use case's *Related Requirements*.
 
 | FR | UC | FR | UC | FR | UC |
 |---|---|---|---|---|---|
-| FR-001 | UC-001, UC-029 | FR-040 | UC-017, UC-024 | FR-079 | UC-030 |
+| FR-001 | UC-001, UC-029 | FR-040 | UC-017, UC-024 | FR-079 | UC-030, UC-060 |
 | FR-002 | UC-002, UC-029 | FR-041 | UC-002, UC-023, UC-024 | FR-080 | UC-031 |
 | FR-003 | UC-003 | FR-042 | UC-017, UC-057 | FR-081 | UC-031 |
 | FR-004 | UC-001, UC-002, UC-029 | FR-043 | UC-022 | FR-082 | UC-032, UC-040 |
@@ -957,3 +979,10 @@ Generated from each use case's *Related Requirements*.
 | FR-150 | UC-058 | | | | |
 | FR-151 | UC-058 | | | | |
 | FR-152 | UC-051, UC-056 | | | | |
+| FR-153 | UC-060, UC-030 | | | | |
+| FR-154 | UC-060 | | | | |
+| FR-155 | UC-014, UC-060 | | | | |
+| FR-156 | UC-060 | | | | |
+| FR-157 | UC-014, UC-060 | | | | |
+| FR-158 | UC-060 | | | | |
+| FR-159 | UC-060 | | | | |

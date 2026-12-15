@@ -3,7 +3,7 @@
 // to "No epic"), approve the epic structure, and Must-have requirements not covered by any epic.
 import { specLayout } from '@specforge/domain';
 import type { Document } from 'yaml';
-import { editFrontMatter } from '../stories/front-matter.js';
+import { editFrontMatter, setFrontMatterKeys } from '../stories/front-matter.js';
 
 export interface EpicSummary {
   id: string;
@@ -37,6 +37,7 @@ export interface EpicDeps {
 }
 
 const HEADING = /^#{1,6}\s+((?:FR|NFR)-\d{1,4}):/;
+const EPIC_ID = /^EP-\d+$/;
 const MUST = /\*\*Priority\*\*\s*:\s*Must Have/i;
 
 /** IDs of the requirements marked **Priority**: Must Have in a requirements document. */
@@ -54,6 +55,9 @@ export function mustHaveRequirementIds(content: string): string[] {
   }
   return ids;
 }
+
+/** A plain scalar when YAML reads it back unchanged, else a quoted one. */
+const yamlScalar = (value: string) => (/^[\p{L}\p{N}][\p{L}\p{N} _.&()/-]*$/u.test(value) ? value : JSON.stringify(value));
 
 const slug = (title: string) =>
   title
@@ -82,6 +86,51 @@ function epicTemplate(id: string, title: string): string {
     '- [ ] ',
     '',
   ].join('\n');
+}
+
+export interface EpicDraft {
+  name: string;
+  id: string;
+  path: string;
+  stories: string[];
+  content: string;
+}
+
+/**
+ * US-183 (FR-159): one Draft epic per epic name of imported stories — the next free EP ids in name order, the title from
+ * the name and the stories listed. Nothing is written here; the user keeps or discards the drafts.
+ */
+export function draftEpicsFromNames(input: {
+  names: readonly string[];
+  existingIds: readonly string[];
+  storiesByName: Readonly<Record<string, readonly string[]>>;
+  epicsFolder: string;
+}): EpicDraft[] {
+  let next = Math.max(0, ...input.existingIds.map((id) => Number(id.slice(3)) || 0));
+  return [...input.names]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => {
+      const id = `EP-${String(++next).padStart(3, '0')}`;
+      const stories = [...(input.storiesByName[name] ?? [])].sort();
+      const title = name.trim();
+      const content = [
+        '---',
+        'kind: epic',
+        `id: ${id}`,
+        `title: ${yamlScalar(title)}`,
+        'approval: draft',
+        'requirements: []',
+        '---',
+        `# ${id}: ${title}`,
+        '',
+        '## Goal',
+        '',
+        '## Stories',
+        ...stories.map((s) => `- ${s}`),
+        '',
+      ].join('\n');
+      return { name, id, path: `${input.epicsFolder}/${id}-${slug(title) || 'epic'}.md`, stories, content };
+    });
 }
 
 export class EpicService {
@@ -147,7 +196,8 @@ export class EpicService {
    * is confirmed or skipped clears that outcome: the epic is In progress again (FR-095).
    */
   async assign(projectId: string, storyId: string, epicId: string | null): Promise<void> {
-    if (epicId) this.epic(projectId, epicId);
+    // US-183: an epic name (imported stories without an epic file) is written as it is; epic ids must exist.
+    if (epicId && EPIC_ID.test(epicId)) this.epic(projectId, epicId);
     await this.moveStories(projectId, [storyId], epicId);
   }
 
@@ -180,7 +230,12 @@ export class EpicService {
     for (const storyId of storyIds) {
       const path = this.deps.index.storyPath(projectId, storyId);
       if (!path) continue;
-      await this.edit(projectId, path, (doc) => (epicId ? doc.set('epic', epicId) : doc.delete('epic')));
+      // US-180: one line, so imported story files keep their format.
+      const files = this.deps.files(projectId);
+      const file = await files.read(path);
+      if (!file) throw new Error(`${path} does not exist.`);
+      await files.writeAtomic(path, setFrontMatterKeys(file.content, { epic: epicId }), { expectedHash: file.hash });
+      await this.deps.reindex(projectId, path);
     }
     if (target && storyIds.length > 0) await this.reopen(projectId, target);
   }

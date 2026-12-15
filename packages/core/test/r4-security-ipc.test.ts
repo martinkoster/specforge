@@ -48,7 +48,10 @@ class BlockQuestionAdapter extends MockAdapter {
 const inspect = { id: 'inspect', name: 'Inspect', skill: 'design-story', gate: 'human', writeScope: 'none' } as const;
 const build = { id: 'build', name: 'Build', skill: 'implementation', gate: 'human', writeScope: 'code' } as const;
 
-async function boot(script: (request: RunRequest) => MockStep[], options: { blockQuestions?: boolean } = {}) {
+async function boot(
+  script: (request: RunRequest) => MockStep[],
+  options: { blockQuestions?: boolean; prepare?: (ws: string) => void } = {},
+) {
   const Adapter = options.blockQuestions ? BlockQuestionAdapter : MockAdapter;
   const core = await createCore({
     appDataDir: mkdtempSync(join(tmpdir(), 'sf-sec4-app-')),
@@ -81,6 +84,7 @@ async function boot(script: (request: RunRequest) => MockStep[], options: { bloc
       join(ws, 'spec', '04_user_stories', `${id}.md`),
       `---\nkind: story\nid: ${id}\ntitle: Story ${id}\napproval: approved\nstatus: ready\nsize: S\n---\nAs a user I want ${id}.\n`,
     );
+  options.prepare?.(ws);
   git(ws, 'add', '-A');
   git(ws, '-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'stories');
   await client.command('projects.openById', { projectId: project.id });
@@ -311,5 +315,84 @@ describe('US-175 AC-3: the agent cannot move its story or answer its own questio
     await new Promise((r) => setTimeout(r, 1000));
     expect((await client.query('questions.pending', { projectId })).questions).toHaveLength(1);
     expect((await cardOf(client, projectId, 'US-001')).subState).toBe('awaiting_answer');
+  });
+});
+
+describe('US-184 AC-4 (D43): imported specifications keep the product rules', () => {
+  const MAPPING = [
+    'version: 1',
+    'artifacts:',
+    '  - pattern: 04_user_stories/US-*.md',
+    '    kind: story',
+    'supporting: []',
+    'storyStatus:',
+    '  ready for development: ready',
+    '  in progress: in_progress',
+    '  in review: review',
+    'write: {}',
+    'sections:',
+    '  dependencies: Dependencies',
+    '  blockers: Blockers',
+    'approvalDefaults:',
+    '  story: approved',
+    'epicFiles: {}',
+    '',
+  ].join('\n');
+  const IMPORTED = '---\nid: US-003\ntitle: Imported story\nstatus: ready for development\nepic: Plattform\n---\n\nAs a user I want it.\n';
+
+  it("an agent run cannot write .specforge/mapping.yaml and cannot move the imported story; the status is written in the file's vocabulary", async () => {
+    let mainWorkspace = '';
+    const { client, projectId, ws } = await boot(
+      (request) => [
+        { type: 'tool', toolName: 'Write', input: { file_path: join(request.cwd, '.specforge', 'mapping.yaml'), content: 'version: 1\n' } },
+        {
+          type: 'tool',
+          toolName: 'Edit',
+          input: { file_path: join(mainWorkspace, '.specforge', 'mapping.yaml'), old_string: 'approved', new_string: 'draft' },
+        },
+        {
+          type: 'result',
+          text: fenced('specforge-result', {
+            outcome: 'success',
+            summary: 'Move US-003 to Done.',
+            status: 'done',
+            moveTo: 'done',
+            approve: true,
+          }),
+        },
+      ],
+      {
+        prepare: (dir) => {
+          writeFileSync(join(dir, '.specforge', 'mapping.yaml'), MAPPING);
+          writeFileSync(join(dir, 'spec', '04_user_stories', 'US-003.md'), IMPORTED);
+        },
+      },
+    );
+    mainWorkspace = ws;
+    await client.command('pipeline.save', { projectId, pipeline: { version: 1, stages: [build] }, expectedHash: null });
+    expect(await cardOf(client, projectId, 'US-003')).toMatchObject({ approval: 'approved' });
+    await client.command('board.move', { projectId, storyId: 'US-003', to: 'in_progress', beforeStoryId: null, stageId: 'build' });
+    const run = await finishedRun(client, projectId, 'US-003');
+    const decisions = await client.query('runs.permissions', { runId: run.id });
+    expect(decisions.map((p) => [p.toolName, p.decision])).toEqual([
+      ['Write', 'deny'],
+      ['Edit', 'deny'],
+    ]);
+    // The mapping file in the run's worktree is protected by the built-in deny; the main workspace lies outside the
+    // worktree and is relayed to the person (who denies), never allowed automatically.
+    expect(decisions[0]!.decidedBy).toBe('built_in');
+    expect(readFileSync(join(ws, '.specforge', 'mapping.yaml'), 'utf8')).toBe(MAPPING);
+    const card = await waitFor(async () => {
+      const c = await cardOf(client, projectId, 'US-003');
+      return c.status === 'review' ? c : undefined;
+    });
+    expect(card.status).toBe('review');
+    // The status in the file's vocabulary, plus the run's branch (merge detection reads it, US-180) — nothing else.
+    expect(readFileSync(join(ws, 'spec', '04_user_stories', 'US-003.md'), 'utf8')).toBe(
+      IMPORTED.replace('status: ready for development', 'status: in review').replace(
+        'epic: Plattform\n',
+        'epic: Plattform\nbranch: specforge/US-003\n',
+      ),
+    );
   });
 });

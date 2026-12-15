@@ -1,6 +1,6 @@
 # SpecForge — Data Model
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-15
 
 SpecForge has two persistence layers (D2, ADR-004):
 
@@ -19,7 +19,8 @@ SpecForge has two persistence layers (D2, ADR-004):
 │   ├── project.yaml          # id, name, schemaVersion, specRoot (default `spec`, D27), createdWith (release marker `R4`, Release 4)
 │   ├── instructions.md       # project instructions & conventions (FR-050)
 │   ├── skills/<name>/SKILL.md  # project skills (Release 3, ADR-027)
-│   └── pipeline.yaml         # story pipeline (Release 4, ADR-032; missing = default or Classic pipeline)
+│   ├── pipeline.yaml         # story pipeline (Release 4, ADR-032; missing = default or Classic pipeline)
+│   └── mapping.yaml          # specification mapping (Release 4, ADR-037; missing = front matter only)
 └── spec/                     # = specRoot; e.g. docs/spec/ for an adopted repository (ADR-024)
     ├── 01_intent/intent.md            # main intent
     ├── 01_intent/FI-xxx-<slug>.md     # feature intents (beside the main intent)
@@ -80,6 +81,8 @@ Rules:
 - `status` and `approval` are written only by SpecForge on human actions or system transitions. An externally made change to `status` is accepted only if it is a legal *human* transition (user editing the file manually) (FR-023).
 - Story status, approval, epic and dependencies are read **only from the main workspace** (FR-116a): run worktrees are never indexed, implementation runs cannot write `spec/**` or `.specforge/**` (built-in deny, ADR-013), and "Commit spec changes" (FR-072) commits on the current branch of the main workspace.
 - Execution sub-states (queued, running, failed …) are **not** written to files — they are DB-only and volatile per machine.
+- `blocked` (Release 4, D43, optional): the Blocked marker in SpecForge's own format — `blocked: "ADR-001 not yet approved"` (reason) or `blocked: true`; only with `status: backlog`; set and cleared only by a human action. Imported files express it through the status mapping instead (1.9).
+- Imported files (1.9): `kind`, `specforge` and `approval` may be missing; SpecForge writes only the key a human action changed, in the file's own vocabulary (FR-157).
 - `stage` (Release 4, ADR-032) is written by SpecForge together with `status` and only while `status` is `in_progress`; `in_progress` means "in one of the pipeline's work stages" (Classic pipeline: the single stage `in_progress`). A missing `stage` on an `in_progress` story means the first stage of the story's pinned pass (files written before R4). An external change of `stage` is accepted only if it is a legal human move (`moveToStage`).
 
 ### 1.4 Epic file
@@ -216,6 +219,37 @@ Rules (validated by `validatePipeline`, ADR-032):
 - Unknown keys are reported as issues.
 - Only SpecForge writes the file: Settings → Pipeline or a template. Agent runs are denied by the built-in rule on `.specforge/**`.
 
+### 1.9 Specification mapping file (`.specforge/mapping.yaml`, Release 4)
+
+```yaml
+# Written by the import (FR-153) or Settings → Project → Specification mapping; missing file = front matter only (`kind:`); this standard layout is the pre-fill
+version: 1
+artifacts:                         # glob relative to specRoot; first match wins; front-matter `kind:` always wins
+  - {pattern: 01_intent/intent.md, kind: intent}
+  - {pattern: 01_intent/FI-*.md, kind: feature_intent}
+  - {pattern: 02_requirements/**/*.md, kind: requirements}
+  - {pattern: 03_design/**/*.md, kind: design}
+  - {pattern: 04_user_stories/epics/EP-*.md, kind: epic}
+  - {pattern: 04_user_stories/US-*.md, kind: story}
+  - {pattern: 05_test_concepts/**/*.md, kind: test_concept}
+supporting: ['**/README.md', '**/backlog.md', '**/_TEMPLATE.md']   # indexed as files, no artifact
+storyStatus:                       # foreign value → board position (own values need no entry)
+  ready for development: ready
+  in progress: in_progress
+  blocked: {status: backlog, blocked: true}
+write: {}                          # optional reverse override, e.g. {ready: ready for development}
+sections: {dependencies: Dependencies, blockers: Blockers}   # headings (any level)
+approvalDefaults: {story: approved, intent: approved, requirements: draft, design: draft}
+epicFiles: {}                      # epic name → epic id, after "Create epic files" (FR-159)
+```
+
+Rules (validated by `validateMapping`, ADR-037):
+- `kind` ∈ the kinds of 1.2; patterns are relative and may not leave the specification root.
+- Board statuses ∈ `backlog` / `ready` / `in_progress` / `review` / `done`; `blocked: true` only with `backlog`.
+- Unknown keys are reported as issues; an invalid file keeps the last valid mapping in force (like the pipeline file).
+- Reverse mapping: `write[status]`, else the first `storyStatus` key mapped to that status, else the own value.
+- Only SpecForge writes the file; agent runs are denied by the built-in rule on `.specforge/**`.
+
 ## 2. Database schema (SQLite)
 
 Conventions: `TEXT` UUIDs, timestamps as ISO-8601 `TEXT` (UTC), JSON columns as `TEXT` with `json_valid` check. WAL mode, `foreign_keys=ON`. Migrations versioned (`schema_migrations`).
@@ -229,6 +263,7 @@ Conventions: `TEXT` UUIDs, timestamps as ISO-8601 `TEXT` (UTC), JSON columns as 
 | name | TEXT NOT NULL | |
 | workspace_path | TEXT NOT NULL UNIQUE | normalised absolute path |
 | spec_root | TEXT NOT NULL DEFAULT 'spec' | cached from `project.yaml` on open (Release 2, ADR-024) |
+| mapping_hash | TEXT NULL | hash of `.specforge/mapping.yaml` the index was built with (Release 4, D43; NULL = no mapping file, front matter only) |
 | vcs_mode | TEXT NOT NULL | `git` / `none` (last detected) |
 | base_branch | TEXT | |
 | created_at, last_opened_at | TEXT | |
@@ -357,6 +392,10 @@ Indexes: `(project_id, source_ref)`, `(project_id, target_ref)` — bidirectiona
 | title | TEXT | from file |
 | branch | TEXT | from file |
 | stage_id | TEXT NULL | from file (`stage:`, Release 4); only with board_status `in_progress` |
+| blocked_reason | TEXT NULL | Blocked marker (Release 4, D43): NULL = not blocked, else the reason (`''` without one); from the status mapping + blocker section or the key `blocked:` |
+| epic_name | TEXT NULL | free `epic:` value that is no epic id (Release 4, D43; swimlane by name) |
+| status_value | TEXT NULL | the status value as written in the file when it differs from board_status (Release 4; for write-back and issues) |
+| status_issue | TEXT NULL | why a foreign status value could not be mapped (Release 4; the story is shown in Backlog with this issue) |
 Indexes: `(project_id, board_status)`, `(project_id, epic_id, board_status)` — board rendering and lanes.
 
 **story_state** (DB-only, **not** part of the rebuildable index — survives "Rebuild index"; US-007)
@@ -936,6 +975,7 @@ app_setup (1 row) · permission_rule (global | project) ──n project_rule_ove
 | Story.stage | `stage:` front matter; story.stage_id (index) | WS |
 | AgentQuestion (incl. assumptions) | agent_question | DB |
 | RunDecision | run_decision; rule texts from run_skill.rules_json | DB |
+| SpecificationMapping | `.specforge/mapping.yaml`; project.mapping_hash | WS (DB = change detection) |
 
 ## 5. Migration notes
 
@@ -945,4 +985,4 @@ No predecessor system — no data migration. Schema evolution via numbered SQL m
 
 **Release 3 migrations**: create `run_skill`, `check_confirmation`, `check_result`, `workshop_session`, `workshop_turn`; add `run_result.dod_items` and `project_settings.setup_checklist_dismissed`. All are workflow/execution state and never touched by *Rebuild index*.
 
-**Release 4 migrations** (after migration 41 `artifact_file_stamp`; numbered in the delivery order of D42): **42 `run_skill_rules`** — add `run_skill.rules_json` (US-149). **43 `run_decision`** — create `run_decision` (US-151). **44 `agent_question`** — create `agent_question`; extend the `run.status` and `story_state.exec_substate` checks by `awaiting_answer` (SQLite: table rebuild of the check constraint inside the migration transaction) (US-156). **45 `assumption_review`** — add `agent_question.override_json` and `run_result.needs_correction` (US-162). **46 `story_stage`** — add the index column `story.stage_id` (US-164; also in the rebuild DDL). **47 `project_pipeline`** — create `project_pipeline` (US-165). **48 `pipeline`** — create `pipeline_pass` (partial unique index `pipeline_pass_open`); add `run.stage_id`, `run.pass_id`, `run.stage_seq`, `run.stage_transition` (index `run_pass`), `queue_entry.stage_id`, `queue_entry.stage_transition`, `run_result.plan`, `execution_space.stage_base_ref` (US-166). **49 `stage_commit`** — add `run.stage_commit` (US-171). Existing runs keep `stage_id` NULL and are shown as Classic (`in_progress`); no `pipeline_pass` rows are back-filled — stories in flight at the upgrade finish their current run as Classic. `project.yaml` files without `createdWith` are treated as pre-R4 (Classic pipeline); SpecForge writes `createdWith` only when creating or adopting a project, as the release marker `R4` (format `R<n>`; a missing, earlier or unrecognised marker means Classic). All new tables are workflow/execution state and never touched by *Rebuild index*; `story.stage_id` is index data refilled from the files.
+**Release 4 migrations** (after migration 41 `artifact_file_stamp`; numbered in the delivery order of D42): **42 `run_skill_rules`** — add `run_skill.rules_json` (US-149). **43 `run_decision`** — create `run_decision` (US-151). **44 `agent_question`** — create `agent_question`; extend the `run.status` and `story_state.exec_substate` checks by `awaiting_answer` (SQLite: table rebuild of the check constraint inside the migration transaction) (US-156). **45 `assumption_review`** — add `agent_question.override_json` and `run_result.needs_correction` (US-162). **46 `story_stage`** — add the index column `story.stage_id` (US-164; also in the rebuild DDL). **47 `project_pipeline`** — create `project_pipeline` (US-165). **48 `pipeline`** — create `pipeline_pass` (partial unique index `pipeline_pass_open`); add `run.stage_id`, `run.pass_id`, `run.stage_seq`, `run.stage_transition` (index `run_pass`), `queue_entry.stage_id`, `queue_entry.stage_transition`, `run_result.plan`, `execution_space.stage_base_ref` (US-166). **49 `stage_commit`** — add `run.stage_commit` (US-171). Existing runs keep `stage_id` NULL and are shown as Classic (`in_progress`); no `pipeline_pass` rows are back-filled — stories in flight at the upgrade finish their current run as Classic. `project.yaml` files without `createdWith` are treated as pre-R4 (Classic pipeline); SpecForge writes `createdWith` only when creating or adopting a project, as the release marker `R4` (format `R<n>`; a missing, earlier or unrecognised marker means Classic). All new tables are workflow/execution state and never touched by *Rebuild index*; `story.stage_id` is index data refilled from the files. **50 `specification_mapping`** (D43) — add `project.mapping_hash`, `story.blocked_reason` (NULL = not blocked; `''` = blocked without reason), `story.epic_name`, `story.status_value` and `story.status_issue`; the index is rebuilt (US-177).

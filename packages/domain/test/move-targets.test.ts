@@ -50,3 +50,10 @@ describe('US-168 AC-3/AC-4: allowed board targets per card (FR-143)', () => {
     });
   });
 });
+
+describe('US-181 AC-2: a blocked Backlog story has no allowed Ready target', () => {
+  it('gives the Blocked reason for Ready', () => {
+    const targets = moveTargets(state({ status: 'backlog', blocked: 'Waiting for legal' }), stages);
+    expect(targets['ready']).toBe('Blocked: Waiting for legal. Clear the Blocked marker before moving it to Ready.');
+  });
+});

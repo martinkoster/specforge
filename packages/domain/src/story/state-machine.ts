@@ -34,6 +34,8 @@ export interface StoryState {
   approval: Approval;
   /** US-164: the current work stage of the pipeline, set only while `in_progress` (absent before Release 4). */
   stageId?: string | null;
+  /** US-181 (FR-155): the Blocked marker of a Backlog story — its reason (`''` = none given); null/absent = not blocked. */
+  blocked?: string | null;
 }
 
 type Position = `${BoardStatus}/${ExecSubState}`;
@@ -109,6 +111,10 @@ export function applyStoryCommand(state: StoryState, command: StoryCommand, init
   const rule: Rule = RULES[command];
   if (rule.initiator !== initiator) return { ok: false, reason: `${command} can be performed only by the ${rule.initiator}.` };
   if (!rule.from.includes(position(state))) return { ok: false, reason: `${command} is not allowed from ${position(state)}.` };
+  if (command === 'approveForReady' && state.blocked != null) {
+    const why = state.blocked ? `Blocked: ${state.blocked}.` : 'Blocked.';
+    return { ok: false, reason: `${why} Clear the Blocked marker before moving it to Ready.` };
+  }
   if (command === 'approveForReady' && state.approval !== 'approved') {
     return { ok: false, reason: 'Approve this story before moving it to Ready.' };
   }

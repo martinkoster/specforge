@@ -13,6 +13,7 @@ import { EnvironmentStatus, type SetupStepTarget } from './EnvironmentStatus.js'
 import { ExecDefaultsForm } from './ExecDefaultsForm.js';
 import { ProjectSettingsForm, type ProjectSettingsView } from './ProjectSettingsForm.js';
 import { PipelineEditor } from './PipelineEditor.js';
+import { MappingEditor } from './MappingEditor.js';
 import { SkillsSettings, type SkillsSettingsProps } from './SkillsSettings.js';
 import { useSpecLayout } from '../specs/spec-layout-context.js';
 
@@ -129,6 +130,7 @@ export function SettingsArea({
           ...(theme ? [{ id: 'appearance', label: 'Appearance' }] : []),
           { id: 'agent', label: 'Agent' },
           ...(projectId ? [{ id: 'project', label: 'Project' }] : []),
+          ...(projectId ? [{ id: 'mapping', label: 'Specification mapping' }] : []),
           ...(projectId ? [{ id: 'skills', label: 'Skills' }] : []),
           ...(projectId ? [{ id: 'pipeline', label: 'Pipeline' }] : []),
           { id: 'execution', label: 'Execution' },
@@ -181,6 +183,11 @@ export function SettingsArea({
                   session.client().command('projectSettings.saveInstructions', { projectId, content, expectedHash })
                 }
               />
+            </div>
+          )}
+          {projectId && (
+            <div id="settings-mapping" className="settings-card">
+              <MappingEditor session={session} projectId={projectId} />
             </div>
           )}
           {projectId && (

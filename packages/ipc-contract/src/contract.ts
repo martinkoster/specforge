@@ -445,6 +445,44 @@ const PipelineStage = z.object({
 });
 const PipelineValue = z.object({ version: z.number(), stages: z.array(PipelineStage) });
 const PipelineIssue = z.object({ path: z.string(), message: z.string() });
+/** US-177 (ADR-037): the specification mapping (`.specforge/mapping.yaml`), validated again by the core. */
+const MappingKind = z.enum(['intent', 'feature_intent', 'requirements', 'design', 'epic', 'story', 'test_concept']);
+const StatusTargetValue = z.object({ status: BoardStatus, blocked: z.literal(true).optional() });
+const SpecMappingValue = z.object({
+  version: z.literal(1),
+  artifacts: z.array(z.object({ pattern: z.string(), kind: MappingKind })),
+  supporting: z.array(z.string()),
+  storyStatus: z.record(z.string(), StatusTargetValue),
+  write: z.record(z.string(), z.string()),
+  sections: z.object({ dependencies: z.string(), blockers: z.string() }),
+  approvalDefaults: z.record(z.string(), z.enum(['approved', 'draft'])),
+  epicFiles: z.record(z.string(), z.string()),
+});
+/** US-183: an epic file drafted from an epic name. */
+const EpicDraftValue = z.object({
+  name: z.string(),
+  id: z.string(),
+  path: z.string(),
+  stories: z.array(z.string()),
+  content: z.string(),
+});
+/** US-182: result of `mapping.save` / `mapping.reset`. */
+const MappingSaveResult = z.union([
+  z.object({ ok: z.literal(true), hash: z.string().nullable() }),
+  z.object({ ok: z.literal(false), kind: z.literal('invalid'), issues: z.array(PipelineIssue) }),
+  z.object({ ok: z.literal(false), kind: z.literal('conflict'), message: z.string() }),
+]);
+/** US-179 AC-2: what an import (or a changed mapping, US-182) reads. */
+const ImportPreviewValue = z.object({
+  kinds: z.record(z.string(), z.number().int()),
+  unmatched: z.array(z.string()),
+  supporting: z.array(z.string()),
+  statusValues: z.array(z.object({ value: z.string(), count: z.number().int(), target: StatusTargetValue.nullable() })),
+  columns: z.record(z.string(), z.number().int()),
+  blocked: z.array(z.object({ storyId: z.string(), reason: z.string() })),
+  epicNames: z.array(z.string()),
+  issues: z.array(PipelineIssue),
+});
 /** US-165 AC-4: result of `pipeline.save` / `pipeline.applyTemplate`. */
 const PipelineSaveResult = z.union([
   z.object({ ok: z.literal(true), hash: z.string() }),
@@ -492,6 +530,11 @@ export const CONTRACT = {
     'projects.adopt': {
       input: z.object({ name: z.string(), path: z.string().min(1), specRoot: z.string(), initGit: z.boolean() }),
       output: OpenedProject,
+    },
+    // US-179 (UC-060): adopt a folder with an existing specification as it is — writes only project.yaml + mapping.yaml.
+    'projects.import': {
+      input: z.object({ name: z.string(), path: z.string().min(1), specRoot: z.string(), mapping: SpecMappingValue, initGit: z.boolean() }),
+      output: OpenedProject.extend({ summary: ImportPreviewValue }),
     },
     'projects.open': {
       input: z.object({ path: z.string().min(1) }),
@@ -966,6 +1009,37 @@ export const CONTRACT = {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
       output: MoveOutcome,
     },
+    /**
+     * US-183 AC-2/AC-3: *Keep* — writes the drafted epic files for `names` and records name → id in the mapping's
+     * `epicFiles`; no story file changes. All or nothing.
+     */
+    'epics.createFromNames': {
+      input: z.object({ projectId: z.string().min(1), names: z.array(z.string().min(1)).min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), created: z.array(z.object({ name: z.string(), id: z.string(), path: z.string() })) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    /** US-182 AC-3: writes `.specforge/mapping.yaml` (optimistic concurrency) and re-indexes the project. */
+    'mapping.save': {
+      input: z.object({ projectId: z.string().min(1), mapping: z.unknown(), expectedHash: z.string().nullable() }),
+      output: MappingSaveResult,
+    },
+    /** US-182 AC-4: *Reset to standard layout* — removes the mapping file (front matter only again). */
+    'mapping.reset': {
+      input: z.object({ projectId: z.string().min(1), expectedHash: z.string().nullable() }),
+      output: MappingSaveResult,
+    },
+    /** US-181 AC-3 (FR-155): *Clear blocked* — a human command; writes the cleared marker back in the file's own format. */
+    'stories.clearBlocked': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: MoveOutcome,
+    },
+    /** US-181 AC-5: *Mark as blocked…* with a reason (Backlog only). */
+    'stories.markBlocked': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1), reason: z.string().max(500) }),
+      output: MoveOutcome,
+    },
     /** US-167 AC-2: a story in a work stage back to Ready; ends its pipeline pass (an active run is cancelled). */
     'stories.backToReady': {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
@@ -1150,12 +1224,47 @@ export const CONTRACT = {
         kind: z.enum(['project', 'empty', 'notEmpty']),
         git: z.enum(['none', 'root', 'subfolder']).optional(),
         suggestedSpecRoot: z.string().optional(),
+        /** US-179: an existing specification folder (holding `01_intent/` or `04_user_stories/`). */
+        detectedSpecRoot: z.string().nullable().optional(),
       }),
     },
     // US-079 AC-3: why a specification folder cannot be used for adopting `path` (null: valid).
     'projects.checkSpecRoot': {
       input: z.object({ path: z.string().min(1), specRoot: z.string() }),
-      output: z.object({ problem: z.string().nullable() }),
+      output: z.object({ problem: z.string().nullable(), importable: z.boolean().optional() }),
+    },
+    /**
+     * US-179 AC-2: the import preview of `specRoot` in the folder `path` (no project yet); without `mapping` the
+     * pre-filled one (standard layout + column suggestions + approval defaults, FR-156) is returned with it.
+     */
+    'mapping.preview': {
+      input: z.object({ path: z.string().min(1), specRoot: z.string(), mapping: SpecMappingValue.optional() }),
+      output: z.object({ mapping: SpecMappingValue, preview: ImportPreviewValue }),
+    },
+    /** US-183 AC-2 (FR-159): one Draft epic per epic name without an epic file — nothing is written. */
+    'epics.draftFromNames': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({ drafts: z.array(EpicDraftValue) }),
+    },
+    /** US-182: the project's mapping file (null mapping: no file — front matter only — or an invalid file). */
+    'mapping.get': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        mapping: SpecMappingValue.nullable(),
+        source: z.enum(['file', 'none']),
+        hash: z.string().nullable(),
+        valid: z.boolean(),
+        issues: z.array(PipelineIssue),
+        standard: SpecMappingValue,
+      }),
+    },
+    /** US-182 AC-2: the live preview of an unsaved mapping draft against the open project's files (nothing is written). */
+    'mapping.previewProject': {
+      input: z.object({ projectId: z.string().min(1), mapping: z.unknown() }),
+      output: z.union([
+        z.object({ ok: z.literal(true), preview: ImportPreviewValue }),
+        z.object({ ok: z.literal(false), issues: z.array(PipelineIssue) }),
+      ]),
     },
     'artifacts.list': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -2139,6 +2248,10 @@ export const CONTRACT = {
                 related: z.array(z.string()),
                 /** Epic of the story (US-039); null = No epic. */
                 epicId: z.string().nullable().optional(),
+                /** US-183 (FR-158): epic name of an imported story without an epic file (swimlane by name). */
+                epicName: z.string().nullable().optional(),
+                /** US-181 (FR-155): the Blocked marker's reason (`''` = none given); null = not blocked. */
+                blocked: z.string().nullable().optional(),
                 /** Potentially impacted flag (US-086). */
                 impact: z.object({ sourceRef: z.string(), reason: z.string() }).nullable().optional(),
                 /** Other active or unmerged stories changing the same files (US-107). */
@@ -2189,6 +2302,8 @@ export const CONTRACT = {
               colour: z.number().int().nullable(),
               /** Derived epic dependencies (US-101): "depends on EP-001". */
               dependsOn: z.array(z.string()).optional(),
+              /** US-183: a lane named after an epic name without an epic file (`epicId` is the name). */
+              named: z.boolean().optional(),
             }),
           )
           .optional(),
@@ -2339,6 +2454,8 @@ export const CONTRACT = {
     'features.impactUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
     /** The project pipeline changed: saved in SpecForge, edited outside, or its validity changed (US-165). */
     'pipeline.changed': z.object({ projectId: z.string() }),
+    /** US-182 AC-3/AC-4: the mapping file was saved, reset or edited outside SpecForge (the project was re-indexed). */
+    'mapping.changed': z.object({ projectId: z.string() }),
     /** Project skill files changed (settings or external edits, US-119 AC-5). */
     'skills.changed': z.object({ projectId: z.string() }),
     /** A workshop session changed: turn started or finished, undo, finish (US-127). */

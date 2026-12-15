@@ -17,7 +17,7 @@ afterEach(async () => {
 
 /** Presses Tab until the target has the focus (Shift+Tab with `back`). */
 async function tabTo(page: Page, target: Locator, back = false): Promise<void> {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 250; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
     await page.keyboard.press(back ? 'Shift+Tab' : 'Tab');
   }

@@ -44,7 +44,8 @@ jobs:
         if: runner.os != 'Linux'
         run: pnpm test:e2e
       # The runner has no secret service: without one Electron's safeStorage is unavailable and the vault refuses to store
-      # keys (the guided API key journey, US-136 AC-4). An unlocked gnome-keyring in a D-Bus session provides libsecret.
+      # keys (the guided API key journey, US-136 AC-4). An unlocked gnome-keyring in a D-Bus session provides libsecret;
+      # Chromium picks the libsecret backend only for a known desktop (no desktop → basic_text, which the vault refuses).
       - name: Secret service for Electron safeStorage (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus-x11 >/dev/null
@@ -53,7 +54,7 @@ jobs:
         run: |
           dbus-run-session -- bash -c '
             echo -n "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            xvfb-run -a pnpm test:e2e'
+            XDG_CURRENT_DESKTOP=GNOME xvfb-run -a pnpm test:e2e'
       # US-009: unsigned installers (NSIS / dmg / AppImage + deb) and a launch of the packaged app.
       - name: Package installers
         run: pnpm package

@@ -113,6 +113,8 @@ export async function allowPending(page: Page, options: { close?: boolean } = {}
   await counter.click();
   const panel = page.getByRole('dialog', { name: /^Pending decisions/ });
   const always = panel.getByRole('button', { name: 'Always allow for this project' });
+  // The panel reads the pending list after it opens: on a slow runner it can still be empty right after the click.
+  await always.first().waitFor({ timeout: 30_000 });
   // One prompt at a time: the answered prompt disappears when the pending list is re-read.
   for (let remaining = await always.count(); remaining > 0; remaining = await always.count()) {
     await always.first().click();

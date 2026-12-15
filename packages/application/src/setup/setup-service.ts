@@ -212,12 +212,15 @@ function baseProviderEnv(input: ProviderInput): { env: ProviderEnv[]; secrets: R
 
 export class SetupService {
   private current: Capabilities | null = null;
+  /** Number of the latest started check: an older check that finishes later must not overwrite its result. */
+  private checks = 0;
   private readonly listeners = new Set<(capabilities: Capabilities) => void>();
 
   constructor(private readonly deps: SetupDeps) {}
 
   /** Health check (startup, settings change, on demand): recomputes and publishes the capabilities. */
   async checkCapabilities(): Promise<Capabilities> {
+    const check = ++this.checks;
     const record = this.deps.store.setup();
     const [probe, git] = await Promise.all([this.deps.agent?.() ?? Promise.resolve(undefined), this.deps.gitVersion()]);
     const agentAvailable = probe ? (await probe.detect().catch(() => ({ found: false }))).found : false;
@@ -235,8 +238,9 @@ export class SetupService {
       aiAvailable: missing === null,
       missing,
     };
-    this.deps.store.saveCapabilities?.(checked);
     const next: Capabilities = { ...checked, verified: true };
+    if (check !== this.checks) return next;
+    this.deps.store.saveCapabilities?.(checked);
     const changed = JSON.stringify(next) !== JSON.stringify(this.current);
     this.current = next;
     if (changed) for (const listener of this.listeners) listener(next);

@@ -118,7 +118,8 @@ describe('US-156 over IPC', () => {
     const run = (await client.query('runs.list', { projectId: project.id }))[0]!;
     expect(run.status).toBe('awaiting_answer');
     expect(await client.query('shell.state', {})).toMatchObject({ runs: { running: 1 } });
-    expect(updates).toContain(run.id);
+    // Events are delivered asynchronously; on a slow runner the query replies above can arrive first.
+    await waitFor(async () => (updates.includes(run.id) ? true : undefined));
 
     expect(await client.command('questions.answer', { questionId: question.id, optionId: 'zz' })).toMatchObject({ ok: false });
     expect(await client.command('questions.answer', { questionId: question.id, text: 'Use Redis' })).toEqual({ ok: true });

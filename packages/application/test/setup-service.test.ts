@@ -213,6 +213,24 @@ describe('US-013 AC-1: capabilities after each health check (ADR-018)', () => {
     expect(seen).toEqual([true, false]);
     expect(service.capabilities()).toMatchObject({ aiAvailable: false });
   });
+
+  it('a check that started earlier but finishes later does not overwrite a newer result', async () => {
+    let releaseOld!: () => void;
+    const oldDetect = new Promise<{ found: boolean }>((resolve) => (releaseOld = () => resolve({ found: true })));
+    const detects = [() => oldDetect, async () => ({ found: false })];
+    const { service } = setup({ agent: async () => ({ detect: detects.shift()!, requiresProvider: false }) });
+    const seen: boolean[] = [];
+    service.onCapabilities((c) => seen.push(c.aiAvailable));
+
+    const older = service.checkCapabilities();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await service.checkCapabilities()).toMatchObject({ aiAvailable: false });
+    releaseOld();
+    await older;
+
+    expect(service.capabilities()).toMatchObject({ aiAvailable: false });
+    expect(seen).toEqual([false]);
+  });
 });
 
 describe('US-013 AC-2: services reject AI actions with CapabilityMissing', () => {

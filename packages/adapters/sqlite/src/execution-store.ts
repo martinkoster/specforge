@@ -1385,13 +1385,13 @@ export class PermissionRequestRepository implements PermissionStore {
 
   forRun(runId: string): PermissionRecord[] {
     return (
-      this.sqlite.prepare('select * from permission_request where run_id = ? order by requested_at, id').all(runId) as PermissionRow[]
+      this.sqlite.prepare('select * from permission_request where run_id = ? order by requested_at, rowid').all(runId) as PermissionRow[]
     ).map(toRecord);
   }
 
   undecided(): PermissionRecord[] {
     return (
-      this.sqlite.prepare('select * from permission_request where decision is null order by requested_at, id').all() as PermissionRow[]
+      this.sqlite.prepare('select * from permission_request where decision is null order by requested_at, rowid').all() as PermissionRow[]
     ).map(toRecord);
   }
 }

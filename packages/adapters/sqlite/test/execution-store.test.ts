@@ -69,6 +69,16 @@ describe('US-052 AC-3: permission requests are stored immutably', () => {
 
     expect(permissions.undecided().map((r) => r.id)).toEqual(['q1']);
   });
+
+  it('lists requests of the same millisecond in the order they were made, not by id', async () => {
+    const { store, permissions } = await setup();
+    const runId = store.createRun('p1', { storyId: 'US-001', kind: 'implement', startKind: 'implement', trigger: 'test' });
+    permissions.insert(record('z-first', runId));
+    permissions.insert(record('a-second', runId));
+
+    expect(permissions.forRun(runId).map((r) => r.id)).toEqual(['z-first', 'a-second']);
+    expect(permissions.undecided().map((r) => r.id)).toEqual(['z-first', 'a-second']);
+  });
 });
 
 describe('US-042: queue entries and runs', () => {

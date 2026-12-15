@@ -47,7 +47,7 @@ jobs:
       # keys (the guided API key journey, US-136 AC-4). An unlocked gnome-keyring in a D-Bus session provides libsecret.
       - name: Secret service for Electron safeStorage (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y -qq gnome-keyring dbus-x11 >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus-x11 >/dev/null
       - name: Electron end-to-end tests (Linux, virtual display)
         if: runner.os == 'Linux'
         run: |

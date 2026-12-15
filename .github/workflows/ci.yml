@@ -43,9 +43,17 @@ jobs:
       - name: Electron end-to-end tests (Windows/macOS)
         if: runner.os != 'Linux'
         run: pnpm test:e2e
+      # The runner has no secret service: without one Electron's safeStorage is unavailable and the vault refuses to store
+      # keys (the guided API key journey, US-136 AC-4). An unlocked gnome-keyring in a D-Bus session provides libsecret.
+      - name: Secret service for Electron safeStorage (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq gnome-keyring dbus-x11 >/dev/null
       - name: Electron end-to-end tests (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm test:e2e
+        run: |
+          dbus-run-session -- bash -c '
+            echo -n "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            xvfb-run -a pnpm test:e2e'
       # US-009: unsigned installers (NSIS / dmg / AppImage + deb) and a launch of the packaged app.
       - name: Package installers
         run: pnpm package

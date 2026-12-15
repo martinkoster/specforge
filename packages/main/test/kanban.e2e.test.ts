@@ -34,6 +34,9 @@ describe('US-038 end-to-end: Kanban drag & drop', () => {
 
     const drag = async (storyId: string, column: string) => {
       const handle = page.getByRole('button', { name: `Drag ${storyId}` });
+      // US-168: on a narrow window (the macOS runner's screen is 1024 px wide) empty columns are collapsed strips.
+      const strip = page.getByRole('button', { name: new RegExp(`^Expand ${column} \\(`) });
+      if (await strip.isVisible()) await strip.click();
       const target = page.getByRole('region', { name: new RegExp(`^${column} \\(`) });
       // Cards animate into place after a move (dnd-kit transitions); grab the handle once it stopped moving.
       let from = (await handle.boundingBox())!;

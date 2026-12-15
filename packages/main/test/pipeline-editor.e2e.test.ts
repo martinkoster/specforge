@@ -69,16 +69,12 @@ describe('US-173 AC-4: pipeline editor with the keyboard', () => {
     const named = editor.getByRole('complementary', { name: 'Stage Security review' });
     await named.waitFor();
 
-    // Skill: the base test skill (read the option label, then pick it with the arrow keys).
+    // Skill: the base test skill, picked by typing the start of its label (type-ahead on the closed select; on macOS the
+    // arrow keys open the native menu instead of changing the value).
     const skill = named.getByRole('combobox', { name: 'Skill' });
     await tabTo(page, skill);
-    const labels = await skill.locator('option').allTextContents();
-    const target = labels.findIndex((l) => l.startsWith('test ·'));
-    const current = labels.findIndex((l) => l.startsWith('implementation ·'));
-    expect(target).toBeGreaterThanOrEqual(0);
-    for (let i = current; i !== target; i += target > current ? 1 : -1) {
-      await page.keyboard.press(target > current ? 'ArrowDown' : 'ArrowUp');
-    }
+    expect((await skill.locator('option').allTextContents()).some((l) => l.startsWith('test ·'))).toBe(true);
+    await page.keyboard.type('test');
     await expect.poll(() => skill.inputValue()).toBe('test');
 
     // Gate: automatic after success (arrow keys inside the radio group).

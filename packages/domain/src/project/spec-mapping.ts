@@ -142,7 +142,10 @@ export function mappingFromDocument(doc: unknown): { mapping: SpecMapping | null
   for (const key of Object.keys(doc)) if (!KEYS.includes(key)) issues.push({ path: key, message: `Unknown key "${key}".` });
 
   if (issues.length > 0) return { mapping: null, issues };
-  return { mapping: { version: 1, artifacts, supporting, storyStatus, write, sections, approvalDefaults, epicFiles }, issues };
+  const mapping: SpecMapping = { version: 1, artifacts, supporting, storyStatus, write, sections, approvalDefaults, epicFiles };
+  // US-185 AC-3 (FR-160): a written value must read back into its own column.
+  const readBack = writeIssues(mapping);
+  return readBack.length > 0 ? { mapping: null, issues: readBack } : { mapping, issues };
 }
 
 /** The document written to `.specforge/mapping.yaml`; `{status}` targets are written as the plain column. */
@@ -199,6 +202,14 @@ export function mapStoryStatus(mapping: SpecMapping, value: string): StatusTarge
 }
 
 /** The status value SpecForge writes for a board position (FR-157). */
+/**
+ * US-192 (FR-165, D45): the project has its own status value for `column` — a `write` entry or a non-blocked status
+ * value mapped to it. Without one, SpecForge would write its own word (e.g. `backlog`) into the project's files.
+ */
+export function ownsStatusValue(mapping: SpecMapping, column: BoardStatus): boolean {
+  return mapping.write[column] !== undefined || Object.values(mapping.storyStatus).some((t) => t.status === column && !t.blocked);
+}
+
 export function reverseStatus(mapping: SpecMapping, status: BoardStatus, options: { blocked?: boolean } = {}): string {
   const entries = Object.entries(mapping.storyStatus);
   if (options.blocked) {
@@ -224,4 +235,27 @@ export function suggestStatusTarget(value: string): StatusTarget | null {
   if (/ready for dev/.test(v)) return { status: 'ready' };
   const hit = SUGGESTIONS.find(([re]) => re.test(v));
   return hit ? { ...hit[1] } : null;
+}
+
+const COLUMN_LABELS: Record<BoardStatus, string> = {
+  backlog: 'Backlog',
+  ready: 'Ready',
+  in_progress: 'In Progress',
+  review: 'Review',
+  done: 'Done',
+};
+
+/** US-185 AC-3: every `write` value must read back into its own column (Backlog: without the Blocked marker). */
+export function writeIssues(mapping: SpecMapping): MappingIssue[] {
+  const issues: MappingIssue[] = [];
+  for (const [column, value] of Object.entries(mapping.write) as [BoardStatus, string][]) {
+    const target = mapStoryStatus(mapping, value);
+    const path = `write.${column}`;
+    if (!target) issues.push({ path, message: `"${value}" is no known status value.` });
+    else if (target.status !== column || target.blocked) {
+      const label = target.blocked ? `${COLUMN_LABELS[target.status]} + Blocked` : COLUMN_LABELS[target.status];
+      issues.push({ path, message: `"${value}" reads back as ${label}.` });
+    }
+  }
+  return issues;
 }

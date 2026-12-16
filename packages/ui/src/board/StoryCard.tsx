@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Story card (US-038, US-041, US-043): ID, title, size, approval, execution/queue indicator, dependency badges,
 // conflict files with Re-check, rework links (US-092), drag handle and the accessible "Move to" control.
+import { blockedReasonText } from '@specforge/domain';
+import { BlockedReason } from './BlockedReason.js';
 import { OverlapWarning, type AddOverlapDependency } from './OverlapWarning.js';
 import { GripVertical, Link2, LoaderCircle } from 'lucide-react';
 import { StatusBadge, Tag, statusLabel, statusTone } from '../components/index.js';
@@ -69,7 +71,7 @@ export interface StoryCardProps {
 }
 
 /** US-181: the Blocked marker's text — `''` means no reason was given. */
-export const blockedTitle = (reason: string) => (reason ? `Blocked: ${reason}` : 'Blocked');
+export const blockedTitle = (reason: string) => (reason ? `Blocked: ${blockedReasonText(reason)}` : 'Blocked');
 
 export function StoryCard({
   card,
@@ -181,7 +183,7 @@ export function StoryCard({
           </button>
         )}
       </div>
-      {blocked && <p className="card-notice card-blocked">{blocked}</p>}
+      {blocked && <BlockedReason reason={blocked} className="card-notice card-blocked" />}
       {blocked !== null && onClearBlocked && (
         <button className="btn btn-secondary" type="button" aria-label={`Clear blocked: ${card.storyId}`} onClick={onClearBlocked}>
           Clear blocked

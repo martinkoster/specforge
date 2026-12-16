@@ -81,6 +81,45 @@ describe('US-075 AC-1: document layout', () => {
     expect(screen.getByRole('button', { name: 'constraints.md' })).toHaveAttribute('aria-current', 'true');
   });
 
+  it('US-190 AC-1: supporting files are a collapsed group without approval badges', async () => {
+    render(
+      <ArtifactList
+        groups={
+          [
+            {
+              kind: 'story',
+              label: 'Stories',
+              artifacts: [{ path: 'spec/04_user_stories/US-001.md', approval: 'approved', invalid: null }],
+            },
+            {
+              kind: 'supporting',
+              label: 'Supporting files',
+              artifacts: [
+                { path: 'spec/04_user_stories/README.md', approval: 'draft', invalid: null },
+                { path: 'spec/04_user_stories/backlog.md', approval: 'draft', invalid: null },
+              ],
+            },
+          ] as never
+        }
+        selected={null}
+        onSelect={() => undefined}
+      />,
+    );
+    const group = screen.getByRole('group', { name: 'Supporting files' });
+    const details = group.closest('details') ?? group.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(within(group).getByText('Supporting files (2)')).toBeInTheDocument();
+    expect(within(group).queryByText('Draft')).toBeNull();
+    expect(within(group).getByRole('button', { name: 'README.md', hidden: true })).toHaveClass('artifact-item');
+    expect(screen.getByText('Approved')).toBeInTheDocument();
+  });
+
+  it('US-190 AC-3: the import dialog keeps its footer visible while the content scrolls', () => {
+    const projects = readFileSync(join(__dirname, '..', 'src', 'styles', 'areas', 'projects.css'), 'utf8');
+    expect(projects).toMatch(/\.adopt-dialog \.dialog-footer \{[^}]*position: sticky;[^}]*bottom:/);
+  });
+
   it('the Markdown preview reads like a document; the specification styles define the readable column', () => {
     const specs = readFileSync(join(__dirname, '..', 'src', 'styles', 'areas', 'specs.css'), 'utf8');
     expect(specs).toMatch(/\.markdown-preview \{[^}]*max-width: 72ch/);

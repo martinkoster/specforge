@@ -10,6 +10,7 @@ import { parse, stringify } from 'yaml';
 export const SPEC_FOLDERS = ['01_intent', '02_requirements', '03_design', '04_user_stories', '05_test_concepts'] as const;
 const DESCRIPTOR = join('.specforge', 'project.yaml');
 const MAPPING = join('.specforge', 'mapping.yaml');
+const PIPELINE = join('.specforge', 'pipeline.yaml');
 const SKIPPED = new Set(['node_modules', '.git']);
 
 export class ProjectFolderProbe implements ProjectFolders, ProjectWorkspace {
@@ -63,12 +64,14 @@ export class ProjectFolderProbe implements ProjectFolders, ProjectWorkspace {
   }
 
   /** US-179 (FR-153): the import writes nothing but these two files. */
-  async writeImport(path: string, descriptor: ProjectDescriptor, mappingYaml: string): Promise<void> {
+  async writeImport(path: string, descriptor: ProjectDescriptor, mappingYaml: string, pipelineYaml?: string): Promise<void> {
     await this.writeDescriptor(path, descriptor);
     try {
       await writeFile(join(path, MAPPING), mappingYaml, { flag: 'wx' });
+      // US-188 (FR-163): the board workflow chosen at import, pinned (Classic).
+      if (pipelineYaml !== undefined) await writeFile(join(path, PIPELINE), pipelineYaml, { flag: 'wx' });
     } catch (e) {
-      await rm(join(path, DESCRIPTOR), { force: true });
+      await this.removeImport(path);
       throw e;
     }
   }
@@ -76,6 +79,7 @@ export class ProjectFolderProbe implements ProjectFolders, ProjectWorkspace {
   async removeImport(path: string): Promise<void> {
     await rm(join(path, DESCRIPTOR), { force: true });
     await rm(join(path, MAPPING), { force: true });
+    await rm(join(path, PIPELINE), { force: true });
     // Only an empty folder goes (another tool's files in .specforge/ stay).
     await rmdir(join(path, '.specforge')).catch(() => undefined);
   }

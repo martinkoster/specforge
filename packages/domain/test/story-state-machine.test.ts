@@ -239,4 +239,10 @@ describe('US-181 AC-2: the Blocked marker refuses Ready in the state machine (FR
       reason: 'Blocked. Clear the Blocked marker before moving it to Ready.',
     });
   });
+  it('US-189: a reason of several blocker lines is one sentence in the refusal', () => {
+    expect(applyStoryCommand({ ...blocked, blocked: 'ADR-001 open.\nTeam open' }, 'approveForReady', 'human')).toEqual({
+      ok: false,
+      reason: 'Blocked: ADR-001 open; Team open. Clear the Blocked marker before moving it to Ready.',
+    });
+  });
 });

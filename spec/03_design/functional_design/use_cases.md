@@ -1,6 +1,6 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-159), intent D1–D43  
+**Source:** `spec/02_requirements/` (FR-001 – FR-168), intent D1–D45  
 **Last updated:** 2026-12-15
 
 **Actors**
@@ -885,7 +885,7 @@
 **Preconditions**: Folder has no `.specforge/project.yaml`; it is a repository root or not in a repository (UC-030 rules).
 **Main Success Flow**:
 1. System inspects the folder and pre-fills the specification folder with a detected candidate (a folder holding `01_intent/` or `04_user_stories/`); the user may change it.
-2. Because the folder contains Markdown files, the dialog switches to **import mode** and shows the mapping preview (FR-154): files per artifact kind, files matching no pattern, supporting files; the foreign story status values found with their target column (FR-155), including values mapped to *Backlog + Blocked*; and the approval question per artifact kind (FR-156). *Analyse the codebase now* is off.
+2. Because the folder contains Markdown files, the dialog switches to **import mode** and shows the mapping preview (FR-154): files per artifact kind, files matching no pattern, supporting files; the foreign story status values found with their target column (FR-155), including values mapped to *Backlog + Blocked*, and per column the value SpecForge writes back (FR-160: from the files, else declared by the project's skills or index, else SpecForge's own word); the number of stories that only wait for dependencies (FR-161); the approval question per artifact kind (FR-156); and the board workflow, *Classic* pre-selected (FR-163). *Analyse the codebase now* is off.
 3. User adjusts patterns, status targets or approval answers; the preview updates.
 4. User confirms *Import*. System writes `.specforge/project.yaml` (with `specRoot`) and `.specforge/mapping.yaml`, registers the project and indexes the specification through the mapping (dependencies section FR-158, epic names FR-159).
 5. System shows the import summary: artifacts per kind, stories per column, blocked stories with their reasons, files with issues, epic names without epic files (with *Create epic files*).
@@ -894,10 +894,14 @@
 - 2a. The folder has no Markdown files: normal adoption (UC-030).
 - 3a. A status value is left unmapped: the preview marks it; after import such stories appear in Backlog with an index issue.
 - 5a. User chooses *Create epic files*: system drafts one epic per name as a reviewed specification change (keep / discard); story files stay unchanged.
+- 3b. A written-back value reads back into another column: the field shows the issue and *Import* stays disabled (FR-160).
 - 6a. User moves an imported story or clears its Blocked marker: system writes only the changed key in the file's own format (FR-157).
+- 6b. The story's file has a blocker section: *Clear blocked* asks *Also remove the Blockers section* (checked); confirming removes the section as well (FR-162). Without an own Backlog status value it also asks *Then*: *Move to Ready* (pre-selected) or *Keep in Backlog* (FR-165); neither the cleared nor the removed section flags dependents as potentially impacted (FR-166).
+- 6c. Every status SpecForge writes for an imported story is also written into the story's row and the status counts of the specification's index tables (FR-167).
+- 6d. The dashboard's next step skips earlier phases without artifacts when later ones exist (FR-168).
 - 7. Later, in Settings → Project → *Specification mapping*, the user edits patterns or status mapping; the preview shows the effect; saving re-indexes.
 **Postconditions**: Project registered with its specification root and mapping; no file outside `.specforge/` changed (NFR-041).
-**Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-079, NFR-041
+**Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-160, FR-161, FR-162, FR-163, FR-164, FR-165, FR-166, FR-167, FR-168, FR-079, NFR-041
 
 ## Coverage matrix (FR → UC)
 
@@ -986,3 +990,12 @@ Generated from each use case's *Related Requirements*.
 | FR-157 | UC-014, UC-060 | | | | |
 | FR-158 | UC-060 | | | | |
 | FR-159 | UC-060 | | | | |
+| FR-160 | UC-060 | | | | |
+| FR-161 | UC-060 | | | | |
+| FR-162 | UC-014, UC-060 | | | | |
+| FR-163 | UC-060 | | | | |
+| FR-164 | UC-060 | | | | |
+| FR-165 | UC-014, UC-060 | | | | |
+| FR-166 | UC-010, UC-060 | | | | |
+| FR-167 | UC-060 | | | | |
+| FR-168 | UC-060 | | | | |

@@ -25,7 +25,7 @@ export interface ProjectWorkspace {
   /** US-179: the folder holds a Markdown file (at any depth). */
   hasMarkdown(path: string): Promise<boolean>;
   /** US-179: writes `.specforge/project.yaml` and `.specforge/mapping.yaml` only (both must not exist yet). */
-  writeImport(path: string, descriptor: ProjectDescriptor, mappingYaml: string): Promise<void>;
+  writeImport(path: string, descriptor: ProjectDescriptor, mappingYaml: string, pipelineYaml?: string): Promise<void>;
   /** US-179: removes what `writeImport` wrote (a failed import leaves nothing behind). */
   removeImport(path: string): Promise<void>;
 }
@@ -112,6 +112,8 @@ export interface ImportProjectInput {
   specRoot: string;
   /** The serialised `.specforge/mapping.yaml`. */
   mappingYaml: string;
+  /** US-188 (FR-163): a pinned `.specforge/pipeline.yaml` (Classic); absent = the release default (`createdWith`). */
+  pipelineYaml?: string;
   /** Only honoured when the folder has no repository. */
   initGit: boolean;
 }
@@ -270,7 +272,7 @@ export class ProjectService {
       throw new ProjectRegistryError('INVALID_SPEC_ROOT', `${specRoot}/ holds no Markdown files to import.`);
     }
     const descriptor = { id: this.deps.newId(), name, specRoot };
-    await this.deps.workspace.writeImport(path, { ...descriptor, createdWith: SPECFORGE_RELEASE }, input.mappingYaml);
+    await this.deps.workspace.writeImport(path, { ...descriptor, createdWith: SPECFORGE_RELEASE }, input.mappingYaml, input.pipelineYaml);
     let vcs: VcsInfo;
     try {
       if (location === 'none' && input.initGit && (await this.deps.git.available())) {

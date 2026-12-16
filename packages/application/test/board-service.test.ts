@@ -17,9 +17,10 @@ function setup(
   dependencies: StoryDependency[] = [],
   aiDisabledReason: () => string | null = () => null,
   stageStartBlock?: () => Promise<string | null>,
-  options: { mapping?: SpecMapping; content?: (row: BoardStoryRow) => string } = {},
+  options: { mapping?: SpecMapping; content?: (row: BoardStoryRow) => string; supporting?: Record<string, string> } = {},
 ) {
   const passes: string[] = [];
+  const writes: string[] = [];
   const stories = new Map(rows.map((r) => [r.storyId, { ...r }]));
   const files = new Map(
     rows.map((r) => [
@@ -27,6 +28,7 @@ function setup(
       options.content?.(r) ?? `---\nid: ${r.storyId}\nstatus: ${r.status}\n# keep\n---\nBody\n`,
     ]),
   );
+  for (const [path, content] of Object.entries(options.supporting ?? {})) files.set(path, content);
   const index: BoardIndex = {
     stories: () => [...stories.values()],
     storyPath: (_p, id) => (stories.has(id) ? `spec/04_user_stories/${id}.md` : undefined),
@@ -41,6 +43,7 @@ function setup(
     files: () => ({
       read: async (path) => (files.has(path) ? { content: files.get(path)!, hash: `h-${files.get(path)!.length}` } : undefined),
       writeAtomic: async (path, content) => {
+        writes.push(path);
         files.set(path, content);
         return 'new-hash';
       },
@@ -66,12 +69,13 @@ function setup(
     aiDisabledReason,
     ...(stageStartBlock ? { stageStartBlock } : {}),
     ...(options.mapping ? { mapping: () => options.mapping! } : {}),
+    ...(options.supporting ? { supportingFiles: () => Object.keys(options.supporting!) } : {}),
     passes: {
       start: async (_p, storyId) => void passes.push(`start ${storyId}`),
       end: (_p, storyId, outcome) => void passes.push(`end ${storyId} ${outcome}`),
     },
   });
-  return { service, stories, files, transitions, passes };
+  return { service, stories, files, transitions, passes, writes };
 }
 
 const story = (storyId: string, status: BoardStatus, overrides: Partial<BoardStoryRow> = {}): BoardStoryRow => ({
@@ -764,6 +768,40 @@ describe('US-181: the Blocked marker on the board (FR-155)', () => {
   });
 });
 
+describe('US-187 (FR-162): Clear blocked can remove the Blockers section', () => {
+  const mapping: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { 'to do': { status: 'backlog' }, blocked: { status: 'backlog', blocked: true } },
+  };
+  const imported = (r: BoardStoryRow) =>
+    `---\r\nid: ${r.storyId}\r\nstatus: blocked\r\n---\r\n\r\n## Blockers\r\n- ADR-001 offen\r\n\r\n## Notes\r\nKeep.\r\n`;
+  const blocked = () =>
+    setup([story('US-001', 'backlog', { blocked: 'ADR-001 offen' })], [], () => null, undefined, { mapping, content: imported });
+
+  it('AC-1: blockerSection returns the heading and text of the section; null in the own format', async () => {
+    const { service } = blocked();
+    await expect(service.blockerSection('p1', 'US-001')).resolves.toEqual({ heading: 'Blockers', text: '- ADR-001 offen' });
+    const own = setup([story('US-001', 'backlog', { blocked: 'x' })], [], () => null, undefined, {
+      content: (r) => `---\nkind: story\nid: ${r.storyId}\nstatus: backlog\nblocked: x\n---\nBody\n`,
+    });
+    await expect(own.service.blockerSection('p1', 'US-001')).resolves.toBeNull();
+    await expect(own.service.blockerSection('p1', 'US-404')).resolves.toBeNull();
+  });
+
+  it('AC-2: with removeSection the status line changes and the section is removed; nothing else', async () => {
+    const { service, files } = blocked();
+    await expect(service.clearBlocked('p1', 'US-001', { removeSection: true })).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe('---\r\nid: US-001\r\nstatus: to do\r\n---\r\n\r\n## Notes\r\nKeep.\r\n');
+  });
+
+  it('AC-3: without it only the status line changes', async () => {
+    const { service, files } = blocked();
+    const before = files.get('spec/04_user_stories/US-001.md')!;
+    await service.clearBlocked('p1', 'US-001', { removeSection: false });
+    expect(files.get('spec/04_user_stories/US-001.md')).toBe(before.replace('status: blocked', 'status: to do'));
+  });
+});
+
 describe('US-183 AC-1: swimlanes by epic name (FR-158)', () => {
   it('stories with an epic name get lanes named after it (after the epic lanes, before No epic); cards carry the name', () => {
     const rows = [
@@ -795,5 +833,107 @@ describe('US-183 AC-1: swimlanes by epic name (FR-158)', () => {
   it('without epic files, epic names alone still make lanes', () => {
     const { service } = setup([story('US-001', 'ready', { epicId: null, epicName: 'Plattform' })]);
     expect(service.board('p1').lanes.map((l) => l.title)).toEqual(['Plattform', 'No epic']);
+  });
+});
+
+describe('US-192 (FR-165): Clear blocked in a vocabulary without a Backlog value', () => {
+  const pmd: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { blocked: { status: 'backlog', blocked: true }, 'ready for development': { status: 'ready' } },
+  };
+  const imported = (r: BoardStoryRow) => `---\r\nid: ${r.storyId}\r\nstatus: blocked\r\n---\r\n\r\n## Blockers\r\n- ADR-001 offen\r\n`;
+  const blocked = (mapping: SpecMapping, overrides: Partial<BoardStoryRow> = {}, more: BoardStoryRow[] = []) =>
+    setup([story('US-003', 'backlog', { blocked: 'ADR-001 offen', ...overrides }), ...more], [], () => null, undefined, {
+      mapping,
+      content: imported,
+    });
+
+  it('AC-1: clearOptions asks *Then* with the Backlog and Ready values when the project owns no Backlog value', async () => {
+    await expect(blocked(pmd).service.clearOptions('p1', 'US-003')).resolves.toEqual({
+      section: { heading: 'Blockers', text: '- ADR-001 offen' },
+      askThen: { backlog: 'backlog', ready: 'ready for development' },
+    });
+  });
+
+  it('AC-4: an own Backlog value (mapping entry or an unblocked Backlog story) needs no question', async () => {
+    const withWord = { ...pmd, storyStatus: { ...pmd.storyStatus, 'to do': { status: 'backlog' as const } } };
+    expect((await blocked(withWord).service.clearOptions('p1', 'US-003')).askThen).toBeNull();
+    expect((await blocked(pmd, {}, [story('US-009', 'backlog')]).service.clearOptions('p1', 'US-003')).askThen).toBeNull();
+  });
+
+  it('AC-2: then ready writes the Ready value in the same write as the section removal', async () => {
+    const { service, files } = blocked(pmd);
+    await expect(service.clearBlocked('p1', 'US-003', { removeSection: true, then: 'ready' })).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-003.md')).toBe('---\r\nid: US-003\r\nstatus: ready for development\r\n---\r\n');
+  });
+
+  it('AC-2: an unapproved story is refused and the file stays unchanged; AC-3: keep writes the Backlog value', async () => {
+    const draft = blocked(pmd, { approval: 'draft' });
+    const before = draft.files.get('spec/04_user_stories/US-003.md');
+    const refused = await draft.service.clearBlocked('p1', 'US-003', { then: 'ready' });
+    expect(refused.ok).toBe(false);
+    expect(draft.files.get('spec/04_user_stories/US-003.md')).toBe(before);
+    const keep = blocked(pmd);
+    await keep.service.clearBlocked('p1', 'US-003', {});
+    expect(keep.files.get('spec/04_user_stories/US-003.md')).toContain('status: backlog\r\n');
+  });
+});
+
+describe('US-194 (FR-167): index files follow the status writes of imported stories', () => {
+  const pmd: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: {
+      'to do': { status: 'backlog' },
+      blocked: { status: 'backlog', blocked: true },
+      'ready for development': { status: 'ready' },
+    },
+  };
+  const backlogMd = [
+    '| Status | Count |',
+    '|---|---|',
+    '| to do | 1 |',
+    '| blocked | 1 |',
+    '| ready for development | 0 |',
+    '| **Total** | **2** |',
+    '',
+    '| ID | Title | Status |',
+    '|---|---|---|',
+    '| US-003 | Modules | blocked |',
+    '| US-004 | Docs | to do |',
+    '',
+  ].join('\r\n');
+  const supporting = { 'spec/04_user_stories/backlog.md': backlogMd, 'spec/README.md': '# Spec\r\n\r\nUS-003 and US-004.\r\n' };
+  const imported = (r: BoardStoryRow) =>
+    `---\r\nid: ${r.storyId}\r\nstatus: ${r.storyId === 'US-003' ? 'blocked' : 'to do'}\r\n---\r\nBody\r\n`;
+  const project = (content = imported) =>
+    setup([story('US-003', 'backlog', { blocked: '' }), story('US-004', 'backlog')], [], () => null, undefined, {
+      mapping: pmd,
+      content,
+      supporting,
+    });
+
+  it('AC-1/AC-2: a move updates the row and the counts; AC-3: other supporting files are not written', async () => {
+    const { service, files, writes } = project();
+    await expect(service.move('p1', 'US-004', 'ready')).resolves.toEqual({ ok: true });
+    const lines = files.get('spec/04_user_stories/backlog.md')!.split('\r\n');
+    expect(lines).toContain('| US-004 | Docs | ready for development |');
+    expect(lines).toContain('| to do | 0 |');
+    expect(lines).toContain('| ready for development | 1 |');
+    expect(writes).toEqual(['spec/04_user_stories/US-004.md', 'spec/04_user_stories/backlog.md']);
+  });
+
+  it('AC-1: Clear blocked (and Mark as blocked) update the index too', async () => {
+    const { service, files } = project();
+    await service.clearBlocked('p1', 'US-003', {});
+    expect(files.get('spec/04_user_stories/backlog.md')).toContain('| US-003 | Modules | to do |');
+    expect(files.get('spec/04_user_stories/backlog.md')).toContain('| blocked | 0 |\r\n');
+    await service.markBlocked('p1', 'US-004', 'Waiting for legal');
+    expect(files.get('spec/04_user_stories/backlog.md')).toContain('| US-004 | Docs | blocked |');
+  });
+
+  it("AC-4: stories in SpecForge's own format never touch supporting files", async () => {
+    const { service, writes } = project((r) => `---\nkind: story\nid: ${r.storyId}\nstatus: backlog\n---\nBody\n`);
+    await service.move('p1', 'US-004', 'ready');
+    expect(writes).toEqual(['spec/04_user_stories/US-004.md']);
   });
 });

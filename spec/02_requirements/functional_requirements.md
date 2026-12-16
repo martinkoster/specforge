@@ -1,6 +1,6 @@
 # SpecForge — Functional Requirements
 
-**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D43)  
+**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D45)  
 **Last updated:** 2026-12-15
 
 Each requirement has a **Release** (R1 = MVP per intent §8, R2, R3, Later) and a MoSCoW **Priority** within that release. Capabilities deferred beyond the planned releases are listed as *Won't Have (MVP)* with Release *Later* so they stay traceable. The release overview is in `requirements_summary.md`.
@@ -1188,6 +1188,69 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Priority**: Should Have
 **Release**: R4
 **Acceptance**: Stories with `epic: plattform` and `epic: modularisierung` show two swimlanes *plattform* and *modularisierung* without link issues; *Create epic files* proposes `EP-001-plattform.md` and `EP-002-modularisierung.md` in a review; after *Keep*, the swimlanes show *EP-001 plattform* and the story files are unchanged.
+
+### FR-160: Written-back status values asked at import
+**Description**: The import dialog (FR-153) and *Specification mapping* in the settings show, per board column, the **status value SpecForge writes** when a story moves there (FR-157). The value is pre-filled from (1) a status value found in the files that maps to the column, else (2) a status value the project **declares** — a backticked or quoted word in a line mentioning *status* of the project's Claude skills (`.claude/skills/*/SKILL.md`) or of a supporting file of the specification (index, backlog), whose column suggestion (FR-155) is that column —, else (3) SpecForge's own word, marked *not used by the project*. Declared values that no file uses are added to the status mapping so that they read back. A written value must map back to the same column (and, for Backlog, not to the Blocked marker); otherwise the field shows the issue and *Import* / *Save* stay disabled. The values are stored as the mapping's `write` entries; SpecForge's own word needs no entry.
+**Source**: D44 (1) "written-back status values are asked at import … pre-filled from the values in the files, else from the status values the project declares … a written value must read back into the same column".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Importing a repository whose stories use only `blocked` and `done` and whose `.claude/skills/generate-userstories/SKILL.md` says the status must be `ready for development`, `blocked`, or `done` pre-fills *Ready → ready for development* and *Backlog → backlog (not used by the project)*; after the import, moving a story to Ready writes `status: ready for development`; entering `done` for Ready shows *"done" reads back as Done* and disables *Import*.
+
+### FR-161: Blocker lines that only wait for stories
+**Description**: A line of a story's blocker section (FR-155) that **only waits for other stories** — it references story ids and no other ids (e.g. `ADR-001`, `D1`), or no id at all while it names stories (*story*, *stories*, *Stories*) and the story has dependencies — is no Blocked reason: the story's dependencies (FR-158, FR-034) already express the wait. The Blocked reason consists of the remaining lines; a story whose blocker section holds only such lines gets **no Blocked marker** and sits in the column its status maps to without the marker (Backlog for a blocked value). The file is not changed. The import preview and summary say how many stories only wait for dependencies.
+**Source**: D44 (2) "blocker lines that only wait for stories … are not a Blocked reason … a story without any other blocker line gets no Blocked marker; the file is unchanged".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A story with `status: blocked`, `## Dependencies` listing US-002 and a `## Blockers` section with only *US-002 ist noch nicht done.* is shown in Backlog without *Blocked* and with *Blocked by 1*; a story whose blocker section also says *ADR-001 is not yet approved* is blocked with only that line as its reason.
+
+### FR-162: Removing the blocker section with Clear blocked
+**Description**: *Clear blocked* (FR-155) of a story whose file contains the blocker section asks *Clear the Blocked marker of US-xxx?* with the checkbox **Also remove the Blockers section** (checked) and the section's text. Confirming writes the status per FR-157 and, when checked, removes the section — its heading and all lines up to the next heading of the same or a higher level (subsections included) — and nothing else. A story in SpecForge's own format (`blocked:` key, no section) is cleared without the question.
+**Source**: D44 (3) "*Clear blocked* of a story whose file has a blocker section asks Also remove the Blockers section (checked by default) — the only write beyond the changed key, and only on that explicit choice".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Clearing an imported story with a `## Blockers` section and the checkbox left checked changes the status line and removes the section in `git diff`, the other sections stay byte-identical; with the checkbox unchecked only the status line changes.
+
+### FR-163: Board workflow chosen at import
+**Description**: The import dialog asks *Workflow on the board*: **Classic (In Progress)**, pre-selected, or **Default (Design → Build → Test)** (FR-138). Classic is pinned by writing the Classic template to `.specforge/pipeline.yaml`; Default needs no file (`createdWith: R4`). The dialog's note lists the files the import writes. The choice can be changed later in Settings → Pipeline (FR-139).
+**Source**: D44 (4) "the import dialog asks for the board workflow: Classic (In Progress) pre-selected, or Default (Design → Build → Test); Classic is pinned in `.specforge/pipeline.yaml`".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Importing with the pre-selection shows the board with an *In Progress* column and writes `.specforge/pipeline.yaml`; importing with *Default* shows *Design*, *Build* and *Test* columns and writes no pipeline file.
+
+### FR-164: Readable import results
+**Description**: (1) A Blocked reason made of several blocker lines is shown as a list — one item per line, as written — on the card, in the drawer and in the import summary; (2) the Backlog header's *n blocked* count stays on one line in narrow columns; (3) supporting files (FR-154) are listed apart from artifacts: Specifications shows them in a collapsed *Supporting files* group without approval badges, the dashboard's artifact list leaves them out; (4) the import dialog keeps *Cancel* / *Import* visible while its content scrolls.
+**Source**: D44 (5) "import results stay readable: several blocker lines are shown as a list, the Backlog's blocked count fits narrow columns, supporting files are listed apart from artifacts, the import dialog keeps its actions in view".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: A story with two blocker lines shows two list items on its card; at a 180 px column the header reads *Backlog 14 · 14 blocked* on one line; `spec/04_user_stories/README.md` appears under *Supporting files* and not in the dashboard's artifact list; at 1280 × 800 *Import* is visible without scrolling.
+
+### FR-165: Clearing a blocker without a Backlog status value
+**Description**: When an imported story is cleared (FR-155, FR-162) and the project has **no own status value for Backlog** — no `write` entry, no non-blocked status value mapped to Backlog, and no story whose file holds such a value —, the *Clear blocked* dialog asks *Then*: **Move to Ready** (pre-selected; writes the project's Ready value, FR-157) or *Keep in Backlog* (writes SpecForge's word, marked *not used by the project*). Move to Ready is the human transition Backlog → Ready (FR-030) in the same write and is refused for the same reasons (e.g. an unapproved story). With an own Backlog value the dialog does not ask.
+**Source**: D45 (1) "when the project has no own status value for Backlog … *Clear blocked* asks what follows: Move to Ready (pre-selected) … or Keep in Backlog".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In a project whose stories use only `blocked`, `done` and `ready for development`, *Clear blocked* of US-003 shows *Move to Ready (writes "ready for development")* selected; confirming moves the card to Ready and `git diff` shows `-status: blocked` / `+status: ready for development` only; choosing *Keep in Backlog* writes `status: backlog`.
+
+### FR-166: Status and blocker edits do not flag impact
+**Description**: The content hash of a story (FR-071) leaves out its blocker section (the mapping's `blockers` heading, default *Blockers*) — like the front matter, which already holds the status. Clearing a blocker, removing the blocker section or editing it therefore flags no dependent or downstream element as *Potentially impacted*; changes to the description, acceptance criteria or other sections still do.
+**Source**: D45 (2) "status and blocker edits are no content change: a story's Blockers section does not count for *Potentially impacted*".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: After *Clear blocked* with *Also remove the Blockers section* on an approved US-003 that US-004, US-012 and US-013 depend on, none of them is *Potentially impacted*; editing US-003's acceptance criteria still flags them as before.
+
+### FR-167: Index files kept in step with written statuses
+**Description**: When SpecForge writes the status of an **imported** story (a file without `kind:`, FR-157), it also updates the specification's supporting files (FR-154) that list the story: in a Markdown table with a *Status* column, the row containing the story id gets the new value — only if the cell held the old value —; in a table with a *Status* column followed by a *Count*/*Anzahl* column, the old value's count goes down and the new value's up (a missing row is added before the total row of a two-column table). Only those cells change (minimal line edits, CRLF and padding kept); nothing else in the file. SpecForge's own format is unchanged.
+**Source**: D45 (3) "when SpecForge writes an imported story's status, it also updates that story's status cell in the tables of the specification's supporting files … and the matching Status / Count rows — only cells that held the old value".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Moving imported US-003 from `blocked` to Ready changes `| US-003 | … | blocked |` to `… | ready for development |` in `backlog.md` and `README.md`, and the counts `blocked 14 → 13`, `ready for development 0 → 1`; `git diff` shows only those lines.
+
+### FR-168: Next step respects later phases
+**Description**: The next-step engine (FR-086) and the phase stepper (FR-080) skip an earlier specification phase that has **no artifacts** when a later specification phase has artifacts: it is not the current or recommended phase and no *Generate …* step is proposed for it. Generating it stays possible from Specifications.
+**Source**: D45 (4) "an earlier specification phase without artifacts is not recommended when a later phase already has artifacts".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: An imported project with an approved intent, two draft design files, stories and no requirements recommends *Review and approve the design*, not *Generate the requirements*; the stepper's recommended phase is Design.
 
 ---
 

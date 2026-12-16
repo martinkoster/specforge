@@ -88,3 +88,18 @@ describe('US-181 over IPC', () => {
     expect(await card(client, projectId)).toMatchObject({ blocked: 'Waiting for the API contract' });
   });
 });
+
+describe('US-187 over IPC', () => {
+  it('AC-1/AC-2: blockerSection returns the section; Clear blocked with removeSection removes it with the status change', async () => {
+    const { client, projectId, ws } = await boot();
+    expect(await client.query('stories.blockerSection', { projectId, storyId: 'US-001' })).toEqual({
+      section: { heading: 'Blockers', text: '- Waiting for the API contract' },
+      askThen: null,
+    });
+    expect(await client.command('stories.clearBlocked', { projectId, storyId: 'US-001', removeSection: true })).toEqual({ ok: true });
+    expect(readFileSync(join(ws, 'spec', '04_user_stories', 'US-001.md'), 'utf8')).toBe(
+      '---\nid: US-001\ntitle: Login\nstatus: to do\n---\n',
+    );
+    expect(await client.query('stories.blockerSection', { projectId, storyId: 'US-001' })).toEqual({ section: null, askThen: null });
+  });
+});

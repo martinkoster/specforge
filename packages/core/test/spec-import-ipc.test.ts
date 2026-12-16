@@ -103,7 +103,7 @@ describe('US-179 over IPC', () => {
       Object.keys(after)
         .filter((p) => !(p in before))
         .sort(),
-    ).toEqual(['.specforge/mapping.yaml', '.specforge/project.yaml']);
+    ).toEqual(['.specforge/mapping.yaml', '.specforge/pipeline.yaml', '.specforge/project.yaml']);
     for (const [path, hash] of Object.entries(before)) expect(after[path], path).toBe(hash);
 
     const board = await client.query('board.get', { projectId: project.id });
@@ -125,5 +125,112 @@ describe('US-179 over IPC', () => {
       client.command('projects.import', { name: 'P', path: ws, specRoot: 'spec', mapping: bad, initGit: false }),
     ).rejects.toThrow(/outside|inside the specification folder/);
     expect(Object.keys(hashes(ws))).toEqual(['spec/04_user_stories/US-001.md']);
+  });
+});
+
+describe('US-185 over IPC', () => {
+  it('AC-1/AC-2: mapping.preview reads the status values declared in the Claude skills; an import writes them back', async () => {
+    const client = await boot();
+    const ws = mkdtempSync(join(tmpdir(), 'sf-import-ws-'));
+    write(ws, 'spec/04_user_stories/US-001-login.md', story('US-001', 'blocked', 'Plattform', '\r\n## Blockers\r\n- ADR-001 offen\r\n'));
+    write(ws, 'spec/04_user_stories/US-002-done.md', story('US-002', 'done', 'Plattform'));
+    write(
+      ws,
+      '.claude/skills/generate-userstories/SKILL.md',
+      '---\nname: x\n---\nThe status must be `ready for development`, `blocked`, or `done`.\n',
+    );
+
+    const { mapping, preview } = await client.query('mapping.preview', { path: ws, specRoot: 'spec' });
+    expect(preview.declaredStatusValues).toEqual(['ready for development', 'blocked', 'done']);
+    expect(mapping.storyStatus).toMatchObject({ 'ready for development': { status: 'ready' } });
+
+    const project = await client.command('projects.import', { name: 'Declared', path: ws, specRoot: 'spec', mapping, initGit: false });
+    expect(await client.command('stories.clearBlocked', { projectId: project.id, storyId: 'US-001' })).toMatchObject({ ok: true });
+    expect(
+      await client.command('board.move', { projectId: project.id, storyId: 'US-001', to: 'ready', beforeStoryId: null }),
+    ).toMatchObject({ ok: true });
+    expect(readFileSync(join(ws, 'spec', '04_user_stories', 'US-001-login.md'), 'utf8')).toContain('status: ready for development\r\n');
+  });
+});
+
+describe('US-188 over IPC', () => {
+  const setupFolder = () => {
+    const ws = mkdtempSync(join(tmpdir(), 'sf-import-ws-'));
+    write(ws, 'spec/04_user_stories/US-001-login.md', story('US-001', 'ready for development', 'Plattform'));
+    return ws;
+  };
+
+  it('AC-2: Classic (the default) pins .specforge/pipeline.yaml; the board has In Progress', async () => {
+    const client = await boot();
+    const ws = setupFolder();
+    const { mapping } = await client.query('mapping.preview', { path: ws, specRoot: 'spec' });
+    const project = await client.command('projects.import', { name: 'C', path: ws, specRoot: 'spec', mapping, initGit: false });
+    expect(readFileSync(join(ws, '.specforge', 'pipeline.yaml'), 'utf8')).toContain('in_progress');
+    expect((await client.query('board.get', { projectId: project.id })).stages?.map((s) => s.id)).toEqual(['in_progress']);
+  });
+
+  it('AC-3: Default writes no pipeline file; the board has Design, Build and Test', async () => {
+    const client = await boot();
+    const ws = setupFolder();
+    const { mapping } = await client.query('mapping.preview', { path: ws, specRoot: 'spec' });
+    const project = await client.command('projects.import', {
+      name: 'D',
+      path: ws,
+      specRoot: 'spec',
+      mapping,
+      initGit: false,
+      pipeline: 'default',
+    });
+    expect(readdirSync(join(ws, '.specforge')).sort()).toEqual(['mapping.yaml', 'project.yaml']);
+    expect((await client.query('board.get', { projectId: project.id })).stages?.map((s) => s.name)).toEqual(['Design', 'Build', 'Test']);
+  });
+});
+
+describe('US-192 / US-193 / US-194 over IPC (D45)', () => {
+  it('Clear blocked → Move to Ready in a pmd-like project: one write per file, index files follow, no impact flags', async () => {
+    const client = await boot();
+    const ws = mkdtempSync(join(tmpdir(), 'sf-import-ws-'));
+    write(ws, 'spec/04_user_stories/US-002-boot.md', story('US-002', 'done', 'Plattform'));
+    write(
+      ws,
+      'spec/04_user_stories/US-003-modules.md',
+      story('US-003', 'blocked', 'Plattform', '\r\n## Dependencies\r\n- US-002\r\n\r\n## Blockers\r\n- ADR-001 offen\r\n'),
+    );
+    write(
+      ws,
+      'spec/04_user_stories/US-004-modulith.md',
+      story('US-004', 'blocked', 'Plattform', '\r\n## Dependencies\r\n- US-003\r\n\r\n## Blockers\r\n- ADR-001 offen\r\n'),
+    );
+    const backlog =
+      '| Status | Count |\r\n|---|---|\r\n| ready for development | 0 |\r\n| blocked | 2 |\r\n| done | 1 |\r\n| **Total** | **3** |\r\n\r\n' +
+      '| ID | Title | Status |\r\n|---|---|---|\r\n| US-002 | Boot | done |\r\n| US-003 | Modules | blocked |\r\n| US-004 | Modulith | blocked |\r\n';
+    write(ws, 'spec/04_user_stories/backlog.md', backlog);
+    write(ws, '.claude/skills/generate-userstories/SKILL.md', '---\nname: x\n---\nStatus: `ready for development`, `blocked` or `done`.\n');
+
+    const { mapping } = await client.query('mapping.preview', { path: ws, specRoot: 'spec' });
+    const project = await client.command('projects.import', { name: 'P', path: ws, specRoot: 'spec', mapping, initGit: false });
+    // US-192 AC-1: no own Backlog value → the dialog asks *Then*.
+    expect(await client.query('stories.blockerSection', { projectId: project.id, storyId: 'US-003' })).toEqual({
+      section: { heading: 'Blockers', text: '- ADR-001 offen' },
+      askThen: { backlog: 'backlog', ready: 'ready for development' },
+    });
+    expect(
+      await client.command('stories.clearBlocked', { projectId: project.id, storyId: 'US-003', removeSection: true, then: 'ready' }),
+    ).toEqual({ ok: true });
+
+    const file = readFileSync(join(ws, 'spec', '04_user_stories', 'US-003-modules.md'), 'utf8');
+    expect(file).toContain('status: ready for development\r\n');
+    expect(file).not.toContain('## Blockers');
+    const board = await client.query('board.get', { projectId: project.id });
+    expect(board.columns.find((c) => c.status === 'ready')!.cards.map((c) => c.storyId)).toEqual(['US-003']);
+    // US-194: the index file follows; US-193: US-004 (depends on US-003) is not potentially impacted.
+    const index = readFileSync(join(ws, 'spec', '04_user_stories', 'backlog.md'), 'utf8');
+    expect(index).toBe(
+      backlog
+        .replace('| ready for development | 0 |', '| ready for development | 1 |')
+        .replace('| blocked | 2 |', '| blocked | 1 |')
+        .replace('| US-003 | Modules | blocked |', '| US-003 | Modules | ready for development |'),
+    );
+    expect(await client.query('impact.flags', { projectId: project.id })).toEqual([]);
   });
 });

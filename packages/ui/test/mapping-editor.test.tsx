@@ -41,6 +41,8 @@ const PREVIEW = {
   statusValues: [],
   columns: { backlog: 1, ready: 1, in_progress: 0, review: 0, done: 0 },
   blocked: [{ storyId: 'US-002', reason: '' }],
+  declaredStatusValues: ['in review'],
+  dependencyWaits: [],
   epicNames: [],
   issues: [],
 };
@@ -92,6 +94,23 @@ describe('US-182 AC-1: the mapping form', () => {
     expect(screen.getByText('From .specforge/mapping.yaml')).toBeInTheDocument();
   });
 
+  it('US-185 AC-5: the written values show what SpecForge writes, with a hint for words the project does not use', async () => {
+    await renderEditor();
+    const group = screen.getByRole('group', { name: 'Status values SpecForge writes' });
+    const ready = within(group).getByRole('textbox', { name: 'Value written for Ready' });
+    expect(ready).toHaveValue('ready for development');
+    await waitFor(() =>
+      expect(within(group).getByRole('textbox', { name: 'Value written for Backlog' })).toHaveAccessibleDescription(
+        'not used by the project',
+      ),
+    );
+    expect(ready).toHaveAccessibleDescription('not used by the project');
+    const review = within(group).getByRole('textbox', { name: 'Value written for Review' });
+    await userEvent.clear(review);
+    await userEvent.type(review, 'in review');
+    expect(review).not.toHaveAccessibleDescription('not used by the project');
+  });
+
   it('a project without a file starts from the standard layout and says so', async () => {
     await renderEditor({ mapping: null, source: 'none', hash: null });
     expect(screen.getByText(/No mapping file: files are read by their front matter/)).toBeInTheDocument();
@@ -110,6 +129,7 @@ describe('US-182 AC-1: the mapping form', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add status value' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Status value 3' }), 'wip');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Column for "wip"' }), 'in_progress');
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Value written for Ready' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Value written for Ready' }), 'ready for development');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(save).toHaveBeenCalledWith(

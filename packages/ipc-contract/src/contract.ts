@@ -480,6 +480,10 @@ const ImportPreviewValue = z.object({
   statusValues: z.array(z.object({ value: z.string(), count: z.number().int(), target: StatusTargetValue.nullable() })),
   columns: z.record(z.string(), z.number().int()),
   blocked: z.array(z.object({ storyId: z.string(), reason: z.string() })),
+  /** US-185 (FR-160): status values the project declares (supporting files, Claude skills). */
+  declaredStatusValues: z.array(z.string()),
+  /** US-186 (FR-161): stories whose blocker lines only wait for other stories (no Blocked marker). */
+  dependencyWaits: z.array(z.string()),
   epicNames: z.array(z.string()),
   issues: z.array(PipelineIssue),
 });
@@ -533,7 +537,15 @@ export const CONTRACT = {
     },
     // US-179 (UC-060): adopt a folder with an existing specification as it is — writes only project.yaml + mapping.yaml.
     'projects.import': {
-      input: z.object({ name: z.string(), path: z.string().min(1), specRoot: z.string(), mapping: SpecMappingValue, initGit: z.boolean() }),
+      input: z.object({
+        name: z.string(),
+        path: z.string().min(1),
+        specRoot: z.string(),
+        mapping: SpecMappingValue,
+        initGit: z.boolean(),
+        /** US-188 (FR-163): the board workflow; Classic (the default) is pinned in `.specforge/pipeline.yaml`. */
+        pipeline: z.enum(['classic', 'default']).optional(),
+      }),
       output: OpenedProject.extend({ summary: ImportPreviewValue }),
     },
     'projects.open': {
@@ -1032,7 +1044,14 @@ export const CONTRACT = {
     },
     /** US-181 AC-3 (FR-155): *Clear blocked* — a human command; writes the cleared marker back in the file's own format. */
     'stories.clearBlocked': {
-      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      /** `removeSection` (US-187, FR-162): also remove the blocker section — only on the user's explicit choice. */
+      /** `then: 'ready'` (US-192, FR-165): move on to Ready in the same write (a project without its own Backlog value). */
+      input: z.object({
+        projectId: z.string().min(1),
+        storyId: z.string().min(1),
+        removeSection: z.boolean().optional(),
+        then: z.literal('ready').optional(),
+      }),
       output: MoveOutcome,
     },
     /** US-181 AC-5: *Mark as blocked…* with a reason (Backlog only). */
@@ -2226,6 +2245,15 @@ export const CONTRACT = {
           items: z.array(PendingItem),
         }),
       ),
+    },
+    /** US-187 (FR-162): the blocker section *Clear blocked* offers to remove; null in SpecForge's own format. */
+    'stories.blockerSection': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({
+        section: z.object({ heading: z.string(), text: z.string() }).nullable(),
+        /** US-192 (FR-165): set when the project has no own Backlog status value — the dialog asks *Then*. */
+        askThen: z.object({ backlog: z.string(), ready: z.string() }).nullable().optional(),
+      }),
     },
     'board.get': {
       input: z.object({ projectId: z.string().min(1) }),

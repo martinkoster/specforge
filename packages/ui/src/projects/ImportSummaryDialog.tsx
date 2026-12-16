@@ -2,7 +2,8 @@
 // Import summary (US-179 AC-4, UC-060 step 7): artifacts per kind, stories per column, blocked stories, files with
 // issues and epic names without epic files.
 import { Dialog } from '../components/index.js';
-import { columnsLine, filesLine, kindsLine, type ImportPreview } from './import-format.js';
+import { BlockedReason } from '../board/BlockedReason.js';
+import { columnsLine, dependencyWaitsLine, filesLine, kindsLine, type ImportPreview } from './import-format.js';
 
 export interface ImportSummaryDialogProps {
   summary: ImportPreview;
@@ -32,10 +33,19 @@ export function ImportSummaryDialog({ summary, onClose, onCreateEpics }: ImportS
             <dd>
               <ul>
                 {summary.blocked.map((b) => (
-                  <li key={b.storyId}>{b.reason ? `${b.storyId}: ${b.reason}` : b.storyId}</li>
+                  <li key={b.storyId}>
+                    <span className="mono">{b.storyId}</span>
+                    <BlockedReason reason={b.reason} />
+                  </li>
                 ))}
               </ul>
             </dd>
+          </>
+        )}
+        {summary.dependencyWaits.length > 0 && (
+          <>
+            <dt>Waiting for dependencies</dt>
+            <dd>{dependencyWaitsLine(summary.dependencyWaits)}</dd>
           </>
         )}
         {summary.issues.length > 0 && (

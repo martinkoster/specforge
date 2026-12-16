@@ -130,6 +130,7 @@ describe('US-183 AC-2–AC-4: drafting, keeping and discarding epic files', () =
           statusValues: [],
           columns: { backlog: 3, ready: 0, in_progress: 0, review: 0, done: 0 },
           blocked: [],
+          dependencyWaits: [],
           epicNames: ['Audit', 'Plattform'],
           issues: [],
         }}

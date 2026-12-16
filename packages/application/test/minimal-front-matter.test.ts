@@ -3,7 +3,7 @@
 // preserves every other byte — line endings, comments, key order, quoting and the body.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { FrontMatterError, isOwnFormat, setFrontMatterKeys } from '../src/index.js';
+import { FrontMatterError, isOwnFormat, removeSection, sectionText, setFrontMatterKeys } from '../src/index.js';
 
 const SKILL_STORY = [
   '---',
@@ -114,5 +114,45 @@ describe('US-180 AC-4: property — only the target key line changes', () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('US-187 (FR-162): removing the blocker section', () => {
+  const story = [
+    '---',
+    'id: US-003',
+    'status: blocked',
+    '---',
+    '',
+    '## Description',
+    'Text.',
+    '',
+    '## Blockers',
+    '- ADR-001 offen',
+    '',
+    '### Detail',
+    'More.',
+    '',
+    '## Implementation Details',
+    '_tbd_',
+    '',
+  ];
+
+  it('AC-2: removes the heading and its lines up to the next heading of the same or a higher level (subsections included)', () => {
+    const content = story.join('\r\n');
+    const after = removeSection(content, 'Blockers');
+    expect(after).toBe(
+      ['---', 'id: US-003', 'status: blocked', '---', '', '## Description', 'Text.', '', '## Implementation Details', '_tbd_', ''].join(
+        '\r\n',
+      ),
+    );
+    expect(sectionText(content, 'blockers')).toBe('- ADR-001 offen\r\n\r\n### Detail\r\nMore.');
+  });
+
+  it('a section at the end of the file and a missing section', () => {
+    const content = 'Intro\n\n# Blockers\n- x\n';
+    expect(removeSection(content, 'Blockers')).toBe('Intro\n');
+    expect(removeSection('Intro\n', 'Blockers')).toBe('Intro\n');
+    expect(sectionText('Intro\n', 'Blockers')).toBeNull();
   });
 });

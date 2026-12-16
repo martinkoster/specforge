@@ -8,6 +8,7 @@ import type { CommandOutput } from '@specforge/ipc-contract';
 import { DependencyEditor, type DependencyEditorProps } from '../stories/DependencyEditor.js';
 import { COLUMN_LABELS, type BoardCard as Card, type BoardData } from './types.js';
 import { blockedTitle, type StageAction } from './StoryCard.js';
+import { BlockedReason } from './BlockedReason.js';
 import { StatusBadge } from '../components/index.js';
 import { queueLabel } from './dependencies.js';
 
@@ -41,9 +42,10 @@ function BlockedMarker({ card, onAction }: { card: Card; onAction(action: Blocke
     return (
       <div className="drawer-blocked">
         <p>
-          <StatusBadge status="blocked_marker" tone="danger" label="Blocked" title={blockedTitle(blocked)} />{' '}
-          {blocked || 'Blocked — no reason given'}
+          <StatusBadge status="blocked_marker" tone="danger" label="Blocked" title={blockedTitle(blocked)} />
+          {blocked ? '' : ' Blocked — no reason given'}
         </p>
+        {blocked && <BlockedReason reason={blocked} />}
         <button className="btn btn-secondary" type="button" onClick={() => onAction({ kind: 'clear' })}>
           Clear blocked
         </button>
@@ -115,7 +117,7 @@ export function StoryDrawer({
       {onBlockedAction ? (
         <BlockedMarker card={card} onAction={onBlockedAction} />
       ) : (
-        card.blocked != null && <p>{card.blocked ? `Blocked: ${card.blocked}` : 'Blocked — no reason given'}</p>
+        card.blocked != null && (card.blocked ? <BlockedReason reason={card.blocked} /> : <p>Blocked — no reason given</p>)
       )}
       {(card.reworkedBy?.length ?? 0) > 0 && <p>Reworked by {card.reworkedBy!.join(', ')}</p>}
       {(card.reworks?.length ?? 0) > 0 && <p>Reworks {card.reworks!.join(', ')} (stays Done)</p>}

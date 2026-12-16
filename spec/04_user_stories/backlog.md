@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-12-15_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 182 |
-| **Total** | **184** |
+| done | 193 |
+| **Total** | **195** |
 
 ## Stories
 
@@ -200,3 +200,14 @@ _Last updated: 2026-12-15_
 | US-182 | Edit the specification mapping in the settings | Import an existing specification (Release 4) | M | done |
 | US-183 | Epic names as swimlanes and epic files from names | Import an existing specification (Release 4) | S | done |
 | US-184 | Import journeys end to end and fidelity checks | Import an existing specification (Release 4) | M | done |
+| US-185 | Written-back status values asked at import | Import an existing specification (Release 4) | M | done |
+| US-186 | Blocker lines that only wait for stories | Import an existing specification (Release 4) | S | done |
+| US-187 | Remove the Blockers section with Clear blocked | Import an existing specification (Release 4) | S | done |
+| US-188 | Board workflow chosen at import | Import an existing specification (Release 4) | S | done |
+| US-189 | Readable blocked reasons and blocked count | Import an existing specification (Release 4) | S | done |
+| US-190 | Supporting files apart and import actions in view | Import an existing specification (Release 4) | S | done |
+| US-191 | Import refinements end to end | Import an existing specification (Release 4) | S | done |
+| US-192 | Clear blocked without a Backlog status value | Import an existing specification (Release 4) | S | done |
+| US-193 | Blocker edits do not flag impact | Import an existing specification (Release 4) | S | done |
+| US-194 | Index files kept in step with written statuses | Import an existing specification (Release 4) | M | done |
+| US-195 | Next step respects later phases | Import an existing specification (Release 4) | S | done |

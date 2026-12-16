@@ -1016,6 +1016,13 @@ export const MIGRATIONS: readonly Migration[] = [
     alter table story add column status_value text;
     alter table story add column status_issue text;`,
   },
+  {
+    version: 51,
+    name: 'story_hash_without_blockers',
+    // US-193 (FR-166, D45): story content hashes no longer include the blocker section. Forgetting the stored ones lets
+    // the next index store the new hash without reporting a change (no impact flags caused by the upgrade).
+    sql: `update element set content_hash = null where type = 'story';`,
+  },
 ];
 
 /** "Rebuild index": drops and recreates all workspace index tables in one transaction. */

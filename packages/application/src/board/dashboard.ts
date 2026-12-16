@@ -86,7 +86,8 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     artifacts: PHASES.map((phase) => ({
       phase,
       items: input.artifacts
-        .filter((a) => a.path.startsWith(`${layout.folders[phase]}/`))
+        // US-190 AC-2: supporting files are no specification artifacts.
+        .filter((a) => a.kind !== 'supporting' && a.path.startsWith(`${layout.folders[phase]}/`))
         .map((a) => ({ path: a.path, approval: a.approval, impacted: a.impacted })),
     })),
     epics: input.lanes

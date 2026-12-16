@@ -15,23 +15,18 @@ import {
   kindsLine,
   optionTarget,
   targetOption,
+  usedStatusValues,
+  withWrittenInput,
   type ImportKind,
   type ImportPreview,
   type SpecMapping,
   type TargetOption,
 } from '../projects/import-format.js';
+import { WrittenValues } from '../projects/WrittenValues.js';
 
 type View = QueryOutput<'mapping.get'>;
 type Issue = { path: string; message: string };
 type Column = 'backlog' | 'ready' | 'in_progress' | 'review' | 'done';
-
-const COLUMNS: [Column, string][] = [
-  ['backlog', 'Backlog'],
-  ['ready', 'Ready'],
-  ['in_progress', 'In Progress'],
-  ['review', 'Review'],
-  ['done', 'Done'],
-];
 
 interface Draft {
   artifacts: { pattern: string; kind: ImportKind }[];
@@ -58,8 +53,8 @@ function toDraft(mapping: SpecMapping): Draft {
   };
 }
 
-function fromDraft(draft: Draft): SpecMapping {
-  const write = Object.fromEntries(Object.entries(draft.write).filter(([, v]) => v && v.trim() !== ''));
+/** The draft without its typed write values: the pre-fill of *Value written for <column>* (US-185). */
+function baseOf(draft: Draft): SpecMapping {
   return {
     version: 1,
     artifacts: draft.artifacts,
@@ -67,12 +62,15 @@ function fromDraft(draft: Draft): SpecMapping {
     storyStatus: Object.fromEntries(
       draft.statuses.filter((s) => s.value.trim() !== '').map((s) => [s.value.trim(), optionTarget(s.option)]),
     ),
-    write,
+    write: {},
     sections: draft.sections,
     approvalDefaults: draft.approvalDefaults,
     epicFiles: draft.epicFiles,
   };
 }
+
+/** US-185: typed write values apply through `withWrittenValue` (a new word becomes a status value of its column). */
+const fromDraft = (draft: Draft): SpecMapping => withWrittenInput(baseOf(draft), draft.write);
 
 const approvalLabel = (kind: ImportKind, heading: string) =>
   `${heading} ${kind === 'intent' || kind === 'design' ? 'counts' : 'count'} as approved`;
@@ -162,7 +160,10 @@ export function MappingEditor({ session, projectId }: MappingEditorProps) {
     return issue ? <p className="field-error">{issue.message}</p> : null;
   };
   const known = (path: string) =>
-    /^artifacts\[\d+\]\.(pattern|kind)$/.test(path) || /^supporting\[\d+\]$/.test(path) || path.startsWith('sections.');
+    /^artifacts\[\d+\]\.(pattern|kind)$/.test(path) ||
+    /^supporting\[\d+\]$/.test(path) ||
+    path.startsWith('sections.') ||
+    path.startsWith('write.');
   const general = issues.filter((i) => !known(i.path));
   const update = (change: (d: Draft) => Draft) => setDraft((d) => (d ? change(d) : d));
 
@@ -349,19 +350,12 @@ export function MappingEditor({ session, projectId }: MappingEditorProps) {
         >
           Add status value
         </button>
-        <div className="mapping-write">
-          {COLUMNS.map(([column, label]) => (
-            <label key={column} className="field">
-              <span>Value written for {label}</span>
-              <input
-                className="input"
-                placeholder="(first matching value)"
-                value={draft.write[column] ?? ''}
-                onChange={(e) => update((d) => ({ ...d, write: { ...d.write, [column]: e.target.value } }))}
-              />
-            </label>
-          ))}
-        </div>
+        <WrittenValues
+          mapping={baseOf(draft)}
+          input={draft.write}
+          used={preview ? usedStatusValues(preview) : null}
+          onChange={(write) => update((d) => ({ ...d, write }))}
+        />
       </fieldset>
 
       <fieldset className="mapping-group">

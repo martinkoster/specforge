@@ -81,6 +81,15 @@ describe('US-179: import writes only the two .specforge files', () => {
     expect(existsSync(join(dir, '.specforge'))).toBe(false);
   });
 
+  it('US-188 AC-2: writeImport with a pipeline writes .specforge/pipeline.yaml; removeImport removes it too', async () => {
+    const dir = temp();
+    const probe = new ProjectFolderProbe();
+    await probe.writeImport(dir, { id: 'p1', name: 'PMD', specRoot: 'spec' }, 'version: 1\n', 'stages: []\n');
+    expect(readFileSync(join(dir, '.specforge', 'pipeline.yaml'), 'utf8')).toBe('stages: []\n');
+    await probe.removeImport(dir);
+    expect(existsSync(join(dir, '.specforge'))).toBe(false);
+  });
+
   it('removeImport keeps other files of an existing .specforge folder', async () => {
     const dir = temp();
     mkdirSync(join(dir, '.specforge'));

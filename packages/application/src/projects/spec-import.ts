@@ -4,6 +4,7 @@
 import {
   BOARD_STATUSES,
   STANDARD_MAPPING,
+  declaredStatusValues,
   mapStoryStatus,
   suggestStatusTarget,
   type BoardStatus,
@@ -18,6 +19,8 @@ import { ArtifactParseError, parseArtifact, type ParsedArtifact } from '../index
 export interface ImportFiles {
   list(): Promise<string[]>;
   read(path: string): Promise<{ content: string } | undefined>;
+  /** US-185 (FR-160): texts that may declare the project's status values — its Claude skills (`SKILL.md`). */
+  declarations?(): Promise<string[]>;
 }
 
 export interface ImportPreview {
@@ -30,6 +33,10 @@ export interface ImportPreview {
   statusValues: { value: string; count: number; target: StatusTarget | null }[];
   columns: Record<BoardStatus, number>;
   blocked: { storyId: string; reason: string }[];
+  /** US-185: status values the project declares in its supporting files and Claude skills. */
+  declaredStatusValues: string[];
+  /** US-186 (FR-161): stories with a blocked status whose blocker lines only wait for other stories (no marker). */
+  dependencyWaits: string[];
   /** `epic:` values that name no epic file (FR-158). */
   epicNames: string[];
   /** Files that cannot be read as artifacts. */
@@ -59,6 +66,18 @@ async function scan(files: ImportFiles, specRoot: string, mapping: SpecMapping |
   return result;
 }
 
+/** US-185 AC-1: status values declared in the supporting files of the specification and the project's Claude skills. */
+async function declaredValues(files: ImportFiles, scanned: Scanned[]): Promise<string[]> {
+  const texts: string[] = [];
+  for (const { path, parsed } of scanned) {
+    if (parsed?.kind !== 'supporting') continue;
+    const content = (await files.read(path))?.content;
+    if (content !== undefined) texts.push(content);
+  }
+  texts.push(...((await files.declarations?.()) ?? []));
+  return declaredStatusValues(texts);
+}
+
 /** The status value as written in the file. */
 const valueOf = (story: NonNullable<ParsedArtifact['story']>) => story.statusValue ?? story.status;
 
@@ -79,6 +98,10 @@ export async function suggestImportMapping(
     if (mapStoryStatus({ ...base, storyStatus }, value)) continue;
     storyStatus[value] = suggestStatusTarget(value) ?? { status: 'backlog' };
   }
+  // US-185 AC-2: declared values no file uses read back too (after the file values, which reverse mapping prefers).
+  for (const value of await declaredValues(files, scanned)) {
+    if (!mapStoryStatus({ ...base, storyStatus }, value)) storyStatus[value] = suggestStatusTarget(value)!;
+  }
   const mapping: SpecMapping = { ...base, storyStatus };
   const stories = scanned.flatMap(({ parsed }) => (parsed?.story ? [parsed.story] : []));
   const beyondBacklog = stories.some((s) => (mapStoryStatus(mapping, valueOf(s))?.status ?? 'backlog') !== 'backlog');
@@ -90,12 +113,14 @@ export async function suggestImportMapping(
 /** What the import would read with `mapping` (US-179 AC-2, US-182 live preview). */
 export async function previewImport(files: ImportFiles, specRoot: string, mapping: SpecMapping): Promise<ImportPreview> {
   const scanned = await scan(files, specRoot, mapping);
+  const declared = await declaredValues(files, scanned);
   const kinds: Record<string, number> = {};
   const unmatched: string[] = [];
   const supporting: string[] = [];
   const values = new Map<string, number>();
   const columns = Object.fromEntries(BOARD_STATUSES.map((s) => [s, 0])) as Record<BoardStatus, number>;
   const blocked: ImportPreview['blocked'] = [];
+  const dependencyWaits: string[] = [];
   const epicNames = new Set<string>();
   const issues: ImportPreview['issues'] = [];
   for (const { path, parsed, error } of scanned) {
@@ -115,6 +140,7 @@ export async function previewImport(files: ImportFiles, specRoot: string, mappin
     values.set(value, (values.get(value) ?? 0) + 1);
     columns[story.status] += 1;
     if (story.blocked !== undefined) blocked.push({ storyId: story.id, reason: story.blocked });
+    if (story.dependencyWait) dependencyWaits.push(story.id);
     if (story.epicName) epicNames.add(story.epicName);
   }
   return {
@@ -126,6 +152,8 @@ export async function previewImport(files: ImportFiles, specRoot: string, mappin
       .map(([value, count]) => ({ value, count, target: mapStoryStatus(mapping, value) })),
     columns,
     blocked,
+    declaredStatusValues: declared,
+    dependencyWaits,
     epicNames: [...epicNames].sort((a, b) => a.localeCompare(b)),
     issues,
   };

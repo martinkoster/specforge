@@ -7,6 +7,7 @@ import {
   mapStoryStatus,
   mappingFromDocument,
   mappingToDocument,
+  ownsStatusValue,
   reverseStatus,
   suggestStatusTarget,
   type SpecMapping,
@@ -119,5 +120,21 @@ describe('US-177 AC-3: classifyPath, mapStoryStatus and reverseStatus', () => {
     expect(suggestStatusTarget('in review')).toEqual({ status: 'review' });
     expect(suggestStatusTarget('todo')).toEqual({ status: 'backlog' });
     expect(suggestStatusTarget('something odd')).toBeNull();
+  });
+});
+
+describe('US-192 (FR-165): does the project own a status value for a column?', () => {
+  it('a write entry or a non-blocked status value mapped to the column counts; a Blocked value does not', () => {
+    const pmd = {
+      ...STANDARD_MAPPING,
+      storyStatus: {
+        blocked: { status: 'backlog' as const, blocked: true as const },
+        'ready for development': { status: 'ready' as const },
+      },
+    };
+    expect(ownsStatusValue(pmd, 'backlog')).toBe(false);
+    expect(ownsStatusValue(pmd, 'ready')).toBe(true);
+    expect(ownsStatusValue({ ...pmd, write: { backlog: 'offen' } }, 'backlog')).toBe(true);
+    expect(ownsStatusValue({ ...pmd, storyStatus: { ...pmd.storyStatus, 'to do': { status: 'backlog' } } }, 'backlog')).toBe(true);
   });
 });

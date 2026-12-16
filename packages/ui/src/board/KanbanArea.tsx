@@ -13,6 +13,8 @@ import { ReviewPanel } from '../review/ReviewPanel.js';
 import { StageTimeline } from '../review/StageTimeline.js';
 import { RejectedBranches } from '../review/RejectedBranches.js';
 import { RunRecoveryDialog } from './RunRecoveryDialog.js';
+import { ClearBlockedDialog } from './ClearBlockedDialog.js';
+import type { CommandOutput } from '@specforge/ipc-contract';
 import { TracePanel, type TraceNode } from '../specs/TracePanel.js';
 
 export interface KanbanAreaProps {
@@ -86,6 +88,13 @@ export function KanbanArea({
   };
   const [error, setError] = useState<string | undefined>();
   const [recovering, setRecovering] = useState<string | null>(null);
+  // US-187 / US-192: the open *Clear blocked* question (blocker section and/or *Then*).
+  const [clearing, setClearing] = useState<{
+    storyId: string;
+    section: { heading: string; text: string } | null;
+    askThen: { backlog: string; ready: string } | null;
+    resolve(outcome: CommandOutput<'stories.clearBlocked'>): void;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -115,6 +124,16 @@ export function KanbanArea({
     await load();
     if (outcome.ok) onChanged();
     return outcome;
+  };
+
+  /**
+   * US-187 (FR-162): with a blocker section in the file, ask whether to remove it too; US-192 (FR-165): without an own
+   * Backlog value, ask what follows; otherwise clear at once.
+   */
+  const clearBlocked = async (storyId: string): Promise<CommandOutput<'stories.clearBlocked'>> => {
+    const { section, askThen = null } = await session.client().query('stories.blockerSection', { projectId, storyId });
+    if (!section && !askThen) return change(() => session.client().command('stories.clearBlocked', { projectId, storyId }));
+    return new Promise((resolve) => setClearing({ storyId, section, askThen, resolve }));
   };
 
   if (error) return <p role="alert">{error}</p>;
@@ -252,11 +271,9 @@ export function KanbanArea({
             )
           }
           onBlockedAction={(storyId, action) =>
-            change(() =>
-              action.kind === 'clear'
-                ? session.client().command('stories.clearBlocked', { projectId, storyId })
-                : session.client().command('stories.markBlocked', { projectId, storyId, reason: action.reason }),
-            )
+            action.kind === 'clear'
+              ? clearBlocked(storyId)
+              : change(() => session.client().command('stories.markBlocked', { projectId, storyId, reason: action.reason }))
           }
           onAddDependency={(from, d) =>
             change(() =>
@@ -307,6 +324,28 @@ export function KanbanArea({
                 onChanged();
               })
               .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+          }}
+        />
+      )}
+      {clearing && (
+        <ClearBlockedDialog
+          storyId={clearing.storyId}
+          section={clearing.section}
+          askThen={clearing.askThen}
+          onCancel={() => {
+            setClearing(null);
+            clearing.resolve({ ok: true });
+          }}
+          onConfirm={({ removeSection, then }) => {
+            setClearing(null);
+            void change(() =>
+              session.client().command('stories.clearBlocked', {
+                projectId,
+                storyId: clearing.storyId,
+                ...(clearing.section ? { removeSection } : {}),
+                ...(then === 'ready' ? { then } : {}),
+              }),
+            ).then(clearing.resolve, () => clearing.resolve({ ok: false, reason: 'The Blocked marker could not be cleared.' }));
           }}
         />
       )}

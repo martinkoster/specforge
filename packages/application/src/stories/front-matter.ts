@@ -75,3 +75,50 @@ export function isOwnFormat(content: string): boolean {
   const close = lines.indexOf('---', 1);
   return lines.slice(1, close < 0 ? undefined : close).some((l) => /^kind\s*:/.test(l));
 }
+
+const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+
+/** The line range of the section under the heading `title` (any level, case-insensitive): heading … before the next heading of the same or a higher level. */
+function sectionRange(lines: string[], title: string): { start: number; end: number } | null {
+  const want = title.trim().toLowerCase();
+  const start = lines.findIndex((l) => HEADING.exec(l)?.[2]?.toLowerCase() === want);
+  if (start < 0) return null;
+  const level = HEADING.exec(lines[start]!)![1]!.length;
+  let end = start + 1;
+  while (end < lines.length) {
+    const m = HEADING.exec(lines[end]!);
+    if (m && m[1]!.length <= level) break;
+    end += 1;
+  }
+  return { start, end };
+}
+
+/** US-187 (FR-162): the text of a section (without its heading and surrounding blank lines); null when absent. */
+export function sectionText(content: string, title: string): string | null {
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(eol);
+  const range = sectionRange(lines, title);
+  if (!range) return null;
+  const body = lines.slice(range.start + 1, range.end);
+  while (body.length > 0 && body[0]!.trim() === '') body.shift();
+  while (body.length > 0 && body.at(-1)!.trim() === '') body.pop();
+  return body.join(eol);
+}
+
+/**
+ * US-187 (FR-162, ADR-037 7c): removes a section — its heading and every line up to the next heading of the same or a
+ * higher level (subsections included); every other byte stays. A section at the end leaves the file's last newline.
+ */
+export function removeSection(content: string, title: string): string {
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(eol);
+  const range = sectionRange(lines, title);
+  if (!range) return content;
+  const kept = [...lines.slice(0, range.start), ...lines.slice(range.end)];
+  // At the end of the file: keep exactly one trailing newline (the blank line before the heading becomes it).
+  if (range.end === lines.length) {
+    while (kept.length > 1 && kept.at(-1) === '' && kept.at(-2) === '') kept.pop();
+    if (kept.at(-1) !== '') kept.push('');
+  }
+  return kept.join(eol);
+}

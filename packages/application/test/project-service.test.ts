@@ -44,9 +44,9 @@ function setup(
     entries: async (path) => fs.dirs.get(path)?.files ?? [],
     hasMarkdown: async (path) =>
       [...fs.dirs].some(([dir, d]) => (dir === path || dir.startsWith(`${path}/`)) && d.files.some((f) => f.endsWith('.md'))),
-    writeImport: async (path, descriptor, mappingYaml) => {
+    writeImport: async (path, descriptor, mappingYaml, pipelineYaml) => {
       if (options.failImport) throw new Error('disk full');
-      calls.push(`import ${path} ${descriptor.specRoot} ${mappingYaml.length > 0}`);
+      calls.push(`import ${path} ${descriptor.specRoot} ${mappingYaml.length > 0}${pipelineYaml ? ' +pipeline' : ''}`);
       const dir = fs.dirs.get(path) ?? { files: [] };
       fs.dirs.set(path, { ...dir, files: [...dir.files, '.specforge/project.yaml', '.specforge/mapping.yaml'], descriptor });
     },
@@ -538,6 +538,12 @@ describe('US-179: import a folder with an existing specification (UC-060, FR-153
     ]);
     expect(rows.get('proj-1')).toMatchObject({ specRoot: 'spec', workspacePath: '/work/pmd' });
     expect(indexed).toEqual(['proj-1']);
+  });
+
+  it('US-188 AC-2: a pinned pipeline is written with the import', async () => {
+    const { service, calls } = setup({ existing: pmd });
+    await service.importProject({ name: 'PMD', path: '/work/pmd', specRoot: 'spec', mappingYaml: 'v', pipelineYaml: 'p', initGit: false });
+    expect(calls[0]).toBe('import /work/pmd spec true +pipeline');
   });
 
   it('refuses a specification folder without Markdown files, an empty name and a folder inside a repository', async () => {

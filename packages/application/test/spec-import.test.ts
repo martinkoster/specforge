@@ -71,3 +71,59 @@ describe('US-179 AC-2: the preview of an existing specification', () => {
     expect(preview.columns.backlog).toBe(3);
   });
 });
+
+describe('US-186 (FR-161) / US-189 (FR-164): blocker lines in the index and the preview', () => {
+  const blockedStory = (id: string, deps: string, blockers: string) =>
+    `${skillStory(id, 'blocked')}\n## Dependencies\n${deps}\n## Blockers\n${blockers}\n`;
+  const files = folder({
+    'spec/04_user_stories/US-001.md': skillStory('US-001', 'done'),
+    'spec/04_user_stories/US-002.md': blockedStory('US-002', '- US-001 (Java)', '- US-001 ist noch nicht `done`.'),
+    'spec/04_user_stories/US-003.md': blockedStory(
+      'US-003',
+      '- US-002',
+      '- Abhängige Stories sind noch nicht `done`.\n- ADR-001 ist offen.\n- Team nicht entschieden.',
+    ),
+    'spec/04_user_stories/US-004.md': `${skillStory('US-004', 'blocked')}\n## Blockers\n`,
+  });
+
+  it('US-186 AC-1/AC-2/AC-3, US-189 AC-1: only real blocker lines block; several lines are newline-separated; story waits are counted', async () => {
+    const mapping = await suggestImportMapping(files, 'spec');
+    const preview = await previewImport(files, 'spec', mapping);
+    expect(preview.blocked).toEqual([
+      { storyId: 'US-003', reason: 'ADR-001 ist offen.\nTeam nicht entschieden.' },
+      { storyId: 'US-004', reason: '' },
+    ]);
+    expect(preview.dependencyWaits).toEqual(['US-002']);
+    expect(preview.columns).toMatchObject({ backlog: 3, done: 1 });
+  });
+});
+
+describe('US-185 (FR-160): status values the project declares', () => {
+  const declaring = (skills: string[]) => ({
+    ...folder({
+      'spec/04_user_stories/US-001.md': `${skillStory('US-001', 'blocked')}\n## Blockers\n- Legal\n`,
+      'spec/04_user_stories/US-002.md': skillStory('US-002', 'done'),
+      'spec/04_user_stories/README.md': '# Index\n\nStatus values: `ready for development`, `blocked`, `done`.\n',
+    }),
+    declarations: async () => skills,
+  });
+
+  it('AC-1/AC-2: declared values from supporting files and Claude skills join the status mapping; the counts stay', async () => {
+    const files = declaring(['The status is `in progress` while implementing.']);
+    const mapping = await suggestImportMapping(files, 'spec');
+    expect(mapping.storyStatus).toEqual({
+      blocked: { status: 'backlog', blocked: true },
+      'ready for development': { status: 'ready' },
+      'in progress': { status: 'in_progress' },
+    });
+    expect(mapping.write).toEqual({});
+    const preview = await previewImport(files, 'spec', mapping);
+    expect(preview.declaredStatusValues).toEqual(['ready for development', 'blocked', 'done', 'in progress']);
+    expect(preview.statusValues.map((v) => v.value)).toEqual(['blocked', 'done']);
+  });
+
+  it('a folder without declarations works as before', async () => {
+    const preview = await previewImport(PMD, 'spec', await suggestImportMapping(PMD, 'spec'));
+    expect(preview.declaredStatusValues).toEqual([]);
+  });
+});

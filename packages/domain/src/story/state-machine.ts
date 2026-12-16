@@ -2,6 +2,7 @@
 // Story board state machine (FR-021, FR-023, FR-025): pure, framework-free domain logic. Release 4 (US-164, FR-142,
 // ADR-032): the In Progress column holds the work stages of the project pipeline; the stage commands below move a story
 // through them, and the classic commands keep their FR-021 behaviour.
+import { blockedReasonText } from '../project/blocker-lines.js';
 import type { Stage } from '../pipeline/pipeline.js';
 
 export const BOARD_STATUSES = ['backlog', 'ready', 'in_progress', 'review', 'done'] as const;
@@ -112,7 +113,9 @@ export function applyStoryCommand(state: StoryState, command: StoryCommand, init
   if (rule.initiator !== initiator) return { ok: false, reason: `${command} can be performed only by the ${rule.initiator}.` };
   if (!rule.from.includes(position(state))) return { ok: false, reason: `${command} is not allowed from ${position(state)}.` };
   if (command === 'approveForReady' && state.blocked != null) {
-    const why = state.blocked ? `Blocked: ${state.blocked}.` : 'Blocked.';
+    // US-189: several blocker lines read as one sentence (trailing full stops dropped).
+    const reason = blockedReasonText(state.blocked);
+    const why = reason ? `Blocked: ${reason}.` : 'Blocked.';
     return { ok: false, reason: `${why} Clear the Blocked marker before moving it to Ready.` };
   }
   if (command === 'approveForReady' && state.approval !== 'approved') {

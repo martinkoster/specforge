@@ -30,6 +30,16 @@
     letter-spacing: 0.02em;
   }
 
+  /* US-190: supporting files, collapsed by default and styled like a group heading. */
+  .artifact-supporting summary {
+    margin: var(--space-3) 0 var(--space-1);
+    color: var(--text-subtle);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.02em;
+    cursor: pointer;
+  }
+
   .artifact-list ul {
     margin: 0;
     padding: 0;

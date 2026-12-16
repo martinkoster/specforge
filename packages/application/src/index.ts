@@ -12,6 +12,7 @@ export * from './indexing/mapping-yaml.js';
 export * from './indexing/mapping-settings.js';
 export * from './stories/dependency-service.js';
 export * from './stories/front-matter.js';
+export * from './stories/index-tables.js';
 export * from './permissions/rule-suggestions.js';
 export * from './indexing/external-changes.js';
 export * from './indexing/open-documents.js';

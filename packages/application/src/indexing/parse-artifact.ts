@@ -3,8 +3,10 @@
 import {
   BOARD_STATUSES,
   FEATURE_STATUSES,
+  blockerReason,
   classifyPath,
   mapStoryStatus,
+  STANDARD_MAPPING,
   type BoardStatus,
   type FeatureStatus,
   type SpecMapping,
@@ -33,8 +35,10 @@ export interface ParsedStory {
   reworks: string[];
   /** US-164: the `stage` front-matter of an In Progress story (pipeline work stage). */
   stageId?: string;
-  /** US-178 (D43): the Blocked marker — its reason, `''` without one. */
+  /** US-178 (D43): the Blocked marker — its reason, `''` without one; several blocker lines newline-separated (US-189). */
   blocked?: string;
+  /** US-186 (FR-161): a blocked status whose blocker lines all wait for other stories — no marker. */
+  dependencyWait?: true;
   /** US-178: a free `epic:` value that is no epic id. */
   epicName?: string;
   /** US-178: the status as written in the file when it differs from the board status. */
@@ -225,6 +229,7 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
     const written = str(data.status) ?? 'backlog';
     let status = written as BoardStatus;
     let blocked: string | undefined;
+    let blockerSection: string[] | undefined;
     let statusIssue: string | undefined;
     if (!BOARD_STATUSES.includes(status)) {
       if (!mapping) throw new ArtifactParseError(path, `Invalid story status "${written}"`);
@@ -232,7 +237,7 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
       const target = mapStoryStatus(mapping, written);
       status = target?.status ?? 'backlog';
       if (!target) statusIssue = `Unknown status "${written}"`;
-      if (target?.blocked) blocked = (sectionLines(body, mapping.sections.blockers) ?? []).map((l) => l.replace(LIST_ITEM, '')).join('; ');
+      if (target?.blocked) blockerSection = (sectionLines(body, mapping.sections.blockers) ?? []).map((l) => l.replace(LIST_ITEM, ''));
     }
     // The Blocked marker in SpecForge's own format (`blocked: reason` or `blocked: true`), only in Backlog.
     if (status === 'backlog' && (data.blocked === true || str(data.blocked))) blocked = str(data.blocked) ?? '';
@@ -278,6 +283,12 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
         result.dependencies.push({ from: id, to: item[1]!, type: 'blocking', rationale: rationale === '' ? null : rationale });
       }
     }
+    // US-186 (FR-161): blocker lines that only wait for other stories are no Blocked reason (the dependencies cover them).
+    if (blockerSection && blocked === undefined) {
+      const reason = blockerReason(blockerSection, { hasDependencies: result.dependencies.some((d) => d.type === 'blocking') });
+      if (reason === null) result.story.dependencyWait = true;
+      else result.story.blocked = reason;
+    }
     result.elements.push({ id, type: 'story', title, anchor: null });
     primary = id;
     frontMatterRefs.push(...ids(data.requirements), ...ids(data.design), ...(result.story.epicId ? [result.story.epicId] : []));
@@ -321,8 +332,17 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
   let current = primary;
   // US-086: the text of every element; primary elements (story, epic, feature intent) own the whole body.
   const texts = new Map<string, string[]>(primary ? [[primary, []]] : []);
+  // US-193 (FR-166, D45): a story's blocker section is workflow state, not content — it never flags impact.
+  const blockersHeading = kind === 'story' ? (mapping ?? STANDARD_MAPPING).sections.blockers.trim().toLowerCase() : null;
+  let skipLevel: number | null = null;
   for (const line of body.split('\n')) {
-    if (primary) texts.get(primary)!.push(line);
+    const markdownHeading = blockersHeading !== null ? MARKDOWN_HEADING.exec(line) : null;
+    if (markdownHeading) {
+      const level = markdownHeading[1]!.length;
+      if (skipLevel !== null && level <= skipLevel) skipLevel = null;
+      if (skipLevel === null && markdownHeading[2]!.trim().toLowerCase() === blockersHeading) skipLevel = level;
+    }
+    if (primary && skipLevel === null) texts.get(primary)!.push(line);
     const heading = HEADING.exec(line);
     if (heading) {
       const [, id, title] = heading as unknown as [string, string, string];
@@ -343,6 +363,8 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
   result.elementHashes = Object.fromEntries([...texts].map(([id, lines]) => [id, contentHash(lines)]));
   return result;
 }
+
+const MARKDOWN_HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 
 /** FNV-1a over the trimmed, non-empty lines: whitespace-only edits are no content change. */
 function contentHash(lines: readonly string[]): string {

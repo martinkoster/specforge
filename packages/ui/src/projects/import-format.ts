@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-179: one-line summaries of an import preview, shared by the adopt dialog's import mode and the import summary.
+import { reverseStatus, withWrittenValue, writeIssues, type BoardStatus, type SpecMapping as DomainMapping } from '@specforge/domain';
 import type { QueryOutput } from '@specforge/ipc-contract';
 
 export type ImportPreview = QueryOutput<'mapping.preview'>['preview'];
@@ -18,13 +19,37 @@ export const IMPORT_KINDS = [
 
 export type ImportKind = (typeof IMPORT_KINDS)[number][0];
 
-const COLUMNS = [
+export const WRITE_COLUMNS = [
   ['backlog', 'Backlog'],
   ['ready', 'Ready'],
   ['in_progress', 'In Progress'],
   ['review', 'Review'],
   ['done', 'Done'],
 ] as const;
+
+/** Text typed into the *Value written for <column>* fields (US-185); untouched columns have no entry. */
+export type WrittenInput = Partial<Record<BoardStatus, string>>;
+
+const asDomain = (mapping: SpecMapping) => mapping as unknown as DomainMapping;
+
+/** US-185: the mapping with the typed values applied (a new word becomes a status value of its column). */
+export function withWrittenInput(mapping: SpecMapping, input: WrittenInput): SpecMapping {
+  let next = asDomain(mapping);
+  for (const [column, value] of Object.entries(input) as [BoardStatus, string][]) next = withWrittenValue(next, column, value);
+  return next as unknown as SpecMapping;
+}
+
+/** US-185 AC-3: the read-back issue per column (`write.<column>`). */
+export function writtenIssues(mapping: SpecMapping): Partial<Record<BoardStatus, string>> {
+  return Object.fromEntries(writeIssues(asDomain(mapping)).map((i) => [i.path.replace(/^write\./, ''), i.message]));
+}
+
+/** The value SpecForge writes for a column with this mapping. */
+export const writtenValue = (mapping: SpecMapping, column: BoardStatus) => reverseStatus(asDomain(mapping), column);
+
+/** US-185 AC-1: the words the project uses — in its files or declared by its skills and index files. */
+export const usedStatusValues = (preview: ImportPreview): string[] =>
+  [...preview.statusValues.map((v) => v.value), ...preview.declaredStatusValues].map((v) => v.trim().toLowerCase());
 
 /** `1 intent · 2 requirements · 3 stories` (files without a kind count as *other*). */
 export function kindsLine(kinds: ImportPreview['kinds']): string {
@@ -44,9 +69,13 @@ export function filesLine(preview: ImportPreview): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
+/** US-186 AC-3: `1 story only waits for dependencies (no Blocked marker): US-002`. */
+export const dependencyWaitsLine = (ids: readonly string[]) =>
+  `${ids.length} ${ids.length === 1 ? 'story only waits' : 'stories only wait'} for dependencies (no Blocked marker): ${ids.join(', ')}`;
+
 /** `Backlog 1 · Ready 1 · In Progress 0 · Review 0 · Done 1 · 1 blocked`. */
 export function columnsLine(preview: ImportPreview): string {
-  const line = COLUMNS.map(([status, label]) => `${label} ${preview.columns[status] ?? 0}`).join(' · ');
+  const line = WRITE_COLUMNS.map(([status, label]) => `${label} ${preview.columns[status] ?? 0}`).join(' · ');
   return preview.blocked.length ? `${line} · ${preview.blocked.length} blocked` : line;
 }
 
@@ -68,6 +97,6 @@ export const targetOption = (target: Target | null): TargetOption | '' =>
 export const optionTarget = (option: TargetOption): Target =>
   option === 'backlog_blocked' ? { status: 'backlog', blocked: true } : { status: option };
 
-const OWN_VALUES = new Set<string>(COLUMNS.map(([s]) => s));
+const OWN_VALUES = new Set<string>(WRITE_COLUMNS.map(([s]) => s));
 /** SpecForge's own status values map to themselves and cannot be changed in the mapping. */
 export const isOwnStatus = (value: string) => OWN_VALUES.has(value.trim().toLowerCase());

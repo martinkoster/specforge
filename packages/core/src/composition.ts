@@ -12,7 +12,9 @@ import {
   MappingSettingsService,
   draftEpicsFromNames,
   previewImport,
+  type ImportFiles,
   serializeMappingYaml,
+  serializePipelineYaml,
   suggestImportMapping,
   specTargetFolder,
   specCommitMessage,
@@ -87,6 +89,7 @@ import {
 import { ExecutionSpaceManager, FileHistory, GitClient, GitVcs, SpecBaselines, SpecCommits, WorkspaceTrees } from '@specforge/git';
 import {
   DEFAULT_SPEC_ROOT,
+  classicPipeline,
   maintenanceMode,
   moveTargets,
   nextStep,
@@ -225,6 +228,15 @@ async function mapped<T>(fn: () => Promise<T>): Promise<T> {
     throw e;
   }
 }
+
+/**
+ * The files an import reads (US-179): the Markdown below the specification root, and the project's Claude skills as
+ * texts that may declare its status values (US-185, FR-160; read as text only, never as agent settings — NFR-034).
+ */
+const importFiles = (root: string, specRoot: string): ImportFiles =>
+  Object.assign(new WorkspaceFiles(root, { artifactRoots: [specRoot] }), {
+    declarations: async () => (await claudeSkillFiles(root)).map((f) => f.content),
+  });
 
 /** Display names of agent runtimes: usage is labelled "as reported by <runtime>" (US-109). */
 const RUNTIME_NAMES: Record<string, string> = { 'claude-code': 'Claude Code', mock: 'the test agent' };
@@ -455,6 +467,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   const board = new BoardService({
     mapping: mappingOf,
+    // US-194 (FR-167): the specification's index files follow the status writes of imported stories.
+    supportingFiles: (projectId) =>
+      index
+        .artifacts(projectId)
+        .filter((a) => a.kind === 'supporting')
+        .map((a) => a.path),
     inFlight: (projectId) =>
       new Map(
         [...inFlightDecisions.latestByStory(projectId)].map(([storyId, d]) => [storyId, { decision: d.decision, featureId: d.featureId }]),
@@ -1867,14 +1885,18 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'projects.create': (input) => opened(() => service.create(input)),
     'projects.adopt': (input) => opened(() => service.adopt(input)),
     // US-179 (UC-060): only .specforge/project.yaml and .specforge/mapping.yaml are written; the summary is the preview.
-    'projects.import': async ({ mapping: input, ...rest }) => {
+    'projects.import': async ({ mapping: input, pipeline, ...rest }) => {
       const checked = mappingFromDocument(input);
       if (!checked.mapping) {
         throw new ProjectRegistryError('INVALID_MAPPING', checked.issues.map((i) => `${i.path}: ${i.message}`).join(' '));
       }
       const mapping = checked.mapping;
-      const project = await opened(() => service.importProject({ ...rest, mappingYaml: serializeMappingYaml(mapping) }));
-      const files = new WorkspaceFiles(project.path, { artifactRoots: [project.specRoot] });
+      // US-188 (FR-163): Classic is pinned in .specforge/pipeline.yaml; Default follows `createdWith: R4`.
+      const pipelineYaml = pipeline === 'default' ? undefined : serializePipelineYaml(classicPipeline);
+      const project = await opened(() =>
+        service.importProject({ ...rest, mappingYaml: serializeMappingYaml(mapping), ...(pipelineYaml ? { pipelineYaml } : {}) }),
+      );
+      const files = importFiles(project.path, project.specRoot);
       return { ...project, summary: await previewImport(files, project.specRoot, mapping) };
     },
     'projects.open': ({ path }) => opened(() => service.open(path)),
@@ -2614,6 +2636,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'projectSettings.save': ({ projectId, settings: input }) => projectSettings.save(projectId, input),
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),
+    'stories.blockerSection': ({ projectId, storyId }) => board.clearOptions(projectId, storyId),
     'board.get': async ({ projectId }) => {
       contexts.require(projectId);
       const data = await board.board(projectId);
@@ -2658,7 +2681,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'mapping.save': ({ projectId, mapping, expectedHash }) => mappingSettings.save(projectId, mapping, expectedHash),
     'mapping.reset': ({ projectId, expectedHash }) => mappingSettings.reset(projectId, expectedHash),
     'epics.createFromNames': ({ projectId, names }) => createEpicsFromNames(projectId, names),
-    'stories.clearBlocked': ({ projectId, storyId }) => board.clearBlocked(projectId, storyId),
+    'stories.clearBlocked': ({ projectId, storyId, removeSection, then }) =>
+      board.clearBlocked(projectId, storyId, {
+        ...(removeSection === undefined ? {} : { removeSection }),
+        ...(then === undefined ? {} : { then }),
+      }),
     'stories.markBlocked': ({ projectId, storyId, reason }) => board.markBlocked(projectId, storyId, reason),
     'stories.returnToStage': ({ projectId, storyId, stageId, feedback, fresh }) =>
       returnToStage(projectId, storyId, stageId, feedback, fresh),
@@ -2673,12 +2700,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const checked = mappingFromDocument(input);
       if (!checked.mapping || checked.issues.length > 0) return { ok: false as const, issues: checked.issues };
       const root = specRootOf(projectId);
-      const files = new WorkspaceFiles(contexts.require(projectId).root, { artifactRoots: [root] });
+      const files = importFiles(contexts.require(projectId).root, root);
       return { ok: true as const, preview: await previewImport(files, root, checked.mapping) };
     },
     'mapping.preview': async ({ path, specRoot, mapping: input }) => {
       const root = specLayout(specRoot).root;
-      const files = new WorkspaceFiles(path, { artifactRoots: [root] });
+      const files = importFiles(path, root);
       const checked = input ? mappingFromDocument(input) : null;
       if (checked && !checked.mapping) {
         throw new ProjectRegistryError('INVALID_MAPPING', checked.issues.map((i) => `${i.path}: ${i.message}`).join(' '));

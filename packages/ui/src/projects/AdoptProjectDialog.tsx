@@ -10,16 +10,21 @@ import {
   IMPORT_KINDS,
   TARGET_OPTIONS,
   columnsLine,
+  dependencyWaitsLine,
   filesLine,
   isOwnStatus,
   kindsLine,
   optionTarget,
   targetOption,
+  usedStatusValues,
+  withWrittenInput,
   type ImportKind,
   type ImportPreview,
   type SpecMapping,
   type TargetOption,
+  type WrittenInput,
 } from './import-format.js';
+import { WrittenValues, writtenValuesValid } from './WrittenValues.js';
 import { folderBaseName } from './CreateProjectDialog.js';
 
 export type AdoptProjectInput = CommandInput<'projects.adopt'>;
@@ -79,6 +84,10 @@ export function AdoptProjectDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const [importable, setImportable] = useState(false);
   const [imported, setImported] = useState<{ mapping: SpecMapping; preview: ImportPreview } | null>(null);
+  // US-185: text typed into the *Value written for <column>* fields.
+  const [written, setWritten] = useState<WrittenInput>({});
+  // US-188: the workflow pinned for the imported project (Classic writes .specforge/pipeline.yaml).
+  const [pipeline, setPipeline] = useState<'classic' | 'default'>('classic');
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
   const [initGit, setInitGit] = useState(true);
@@ -128,6 +137,7 @@ export function AdoptProjectDialog({
   };
   useEffect(() => {
     setImported(null);
+    setWritten({});
     if (importMode && !checking) loadPreview();
     // loadPreview reads the current folder and root; re-run only when they or the mode change.
   }, [importMode, checking, folder.path, specRoot]);
@@ -149,7 +159,12 @@ export function AdoptProjectDialog({
 
   const showGit = folder.git === 'none' && gitAvailable;
   const ready =
-    name.trim() !== '' && problem === null && !checking && folder.git !== 'subfolder' && !busy && (!importMode || imported !== null);
+    name.trim() !== '' &&
+    problem === null &&
+    !checking &&
+    folder.git !== 'subfolder' &&
+    !busy &&
+    (!importMode || (imported !== null && writtenValuesValid(imported.mapping, written)));
 
   const changeFolder = async (): Promise<void> => {
     try {
@@ -171,7 +186,8 @@ export function AdoptProjectDialog({
     try {
       const input = { name: name.trim(), path: folder.path, specRoot, initGit: showGit && initGit };
       const options = { analyze: aiDisabledReason === null && analyze };
-      if (importMode && imported) await importer.onImport({ ...input, mapping: imported.mapping }, options);
+      if (importMode && imported)
+        await importer.onImport({ ...input, mapping: withWrittenInput(imported.mapping, written), pipeline }, options);
       else await onAdopt(input, options);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -181,7 +197,12 @@ export function AdoptProjectDialog({
   };
 
   return (
-    <Dialog title={importMode ? 'Import existing specification' : 'Adopt existing code'} onClose={onCancel} busy={busy}>
+    <Dialog
+      title={importMode ? 'Import existing specification' : 'Adopt existing code'}
+      className="adopt-dialog"
+      onClose={onCancel}
+      busy={busy}
+    >
       <form onSubmit={(e) => void submit(e)}>
         <div>
           <span>Folder</span> <span className="path">{folder.path}</span>{' '}
@@ -218,8 +239,10 @@ export function AdoptProjectDialog({
           </p>
         ) : importMode ? (
           <p id="adopt-spec-root-hint" className="field-hint">
-            {specRoot}/ already holds a specification. It is imported as it is: SpecForge writes only .specforge/project.yaml and
-            .specforge/mapping.yaml.
+            {specRoot}/ already holds a specification. It is imported as it is: SpecForge writes only{' '}
+            {pipeline === 'classic'
+              ? '.specforge/project.yaml, .specforge/mapping.yaml and .specforge/pipeline.yaml.'
+              : '.specforge/project.yaml and .specforge/mapping.yaml.'}
           </p>
         ) : (
           <p id="adopt-spec-root-hint" className="field-hint">
@@ -230,7 +253,27 @@ export function AdoptProjectDialog({
           </p>
         )}
         {importMode && (
-          <ImportPreviewPanel imported={imported} error={previewError} onChangeTarget={changeTarget} onChangeApproval={changeApproval} />
+          <ImportPreviewPanel
+            imported={imported}
+            error={previewError}
+            written={written}
+            onChangeWritten={setWritten}
+            onChangeTarget={changeTarget}
+            onChangeApproval={changeApproval}
+          />
+        )}
+        {importMode && (
+          <fieldset role="radiogroup" aria-label="Workflow on the board" className="import-workflow">
+            <legend>Workflow on the board</legend>
+            <label className="radio-option">
+              <input type="radio" name="import-workflow" checked={pipeline === 'classic'} onChange={() => setPipeline('classic')} />
+              Classic (In Progress)
+            </label>
+            <label className="radio-option">
+              <input type="radio" name="import-workflow" checked={pipeline === 'default'} onChange={() => setPipeline('default')} />
+              Default (Design → Build → Test)
+            </label>
+          </fieldset>
         )}
         {showGit && (
           <label>
@@ -267,11 +310,15 @@ export function AdoptProjectDialog({
 function ImportPreviewPanel({
   imported,
   error,
+  written,
+  onChangeWritten,
   onChangeTarget,
   onChangeApproval,
 }: {
   imported: { mapping: SpecMapping; preview: ImportPreview } | null;
   error: string | null;
+  written: WrittenInput;
+  onChangeWritten(input: WrittenInput): void;
   onChangeTarget(value: string, option: TargetOption | ''): void;
   onChangeApproval(kind: ImportKind, approved: boolean): void;
 }) {
@@ -331,7 +378,9 @@ function ImportPreviewPanel({
           </tbody>
         </table>
       )}
+      <WrittenValues mapping={mapping} input={written} used={usedStatusValues(preview)} onChange={onChangeWritten} />
       <p>{columnsLine(preview)}</p>
+      {preview.dependencyWaits.length > 0 && <p className="field-hint">{dependencyWaitsLine(preview.dependencyWaits)}</p>}
       {kinds.length > 0 && (
         <fieldset className="import-approval">
           <legend>Treat the existing specification as approved?</legend>

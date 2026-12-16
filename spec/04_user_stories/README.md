@@ -1,8 +1,8 @@
 # User Stories — SpecForge
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-184, intent D42 and D43 (import an existing specification, US-177 – US-184): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-195, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -370,6 +370,17 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | [US-182](US-182-mapping-settings-editor.md) | Edit the specification mapping in the settings | M | done |
 | [US-183](US-183-epic-files-from-names.md) | Epic names as swimlanes and epic files from names | S | done |
 | [US-184](US-184-import-e2e-fidelity.md) | Import journeys end to end and fidelity checks | M | done |
+| [US-185](US-185-written-back-status-values.md) | Written-back status values asked at import | M | done |
+| [US-186](US-186-dependency-only-blockers.md) | Blocker lines that only wait for stories | S | done |
+| [US-187](US-187-clear-blocked-removes-section.md) | Remove the Blockers section with Clear blocked | S | done |
+| [US-188](US-188-workflow-choice-at-import.md) | Board workflow chosen at import | S | done |
+| [US-189](US-189-readable-blocked-reasons.md) | Readable blocked reasons and blocked count | S | done |
+| [US-190](US-190-supporting-files-apart.md) | Supporting files apart and import actions in view | S | done |
+| [US-191](US-191-import-refinements-e2e.md) | Import refinements end to end | S | done |
+| [US-192](US-192-clear-blocked-then-ready.md) | Clear blocked without a Backlog status value | S | done |
+| [US-193](US-193-blocker-edits-no-impact.md) | Blocker edits do not flag impact | S | done |
+| [US-194](US-194-index-tables-in-step.md) | Index files kept in step with written statuses | M | done |
+| [US-195](US-195-next-step-later-phases.md) | Next step respects later phases | S | done |
 
 ## Dependency summary
 
@@ -543,6 +554,17 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | US-182 Edit the specification mapping in the settings | US-178, US-016 |
 | US-183 Epic names as swimlanes and epic files from names | US-178, US-039, US-023 |
 | US-184 Import journeys end to end and fidelity checks | US-179, US-181, US-182, US-183 |
+| US-185 Written-back status values asked at import | US-179, US-180, US-182 |
+| US-186 Blocker lines that only wait for stories | US-178, US-181 |
+| US-187 Remove the Blockers section with Clear blocked | US-181, US-180 |
+| US-188 Board workflow chosen at import | US-179, US-165 |
+| US-189 Readable blocked reasons and blocked count | US-181 |
+| US-190 Supporting files apart and import actions in view | US-178, US-179 |
+| US-191 Import refinements end to end | US-185, US-186, US-187, US-188, US-189, US-190 |
+| US-192 Clear blocked without a Backlog status value | US-187, US-185 |
+| US-193 Blocker edits do not flag impact | US-086, US-187 |
+| US-194 Index files kept in step with written statuses | US-180, US-178 |
+| US-195 Next step respects later phases | US-060 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
@@ -603,6 +625,8 @@ Skills come first because the workshop takes its key points from the intent skil
 | R4-3 | Pipeline model, stage runs and board | US-163 → US-164, US-165 → US-166 → US-167 → US-170; US-168 → US-169; US-171; US-172 |
 | R4-4 | Pipeline editor, default pipeline and release checks | US-173 → US-174; US-175; US-176 |
 | R4-5 | Import an existing specification (D43) | US-177 → US-178 → US-179; US-180 → US-181; US-182; US-183; US-184 |
+| R4-6 | Import refinements (D44) | US-185; US-186 → US-189; US-187; US-188; US-190; US-191 |
+| R4-7 | Second pmd trial (D45) | US-192; US-193; US-194; US-195 |
 
 The question channel (R4-2) improves the existing implementation and spec runs on its own and ships before the pipeline; US-164 needs its *awaiting answer* sub-state. US-166 is sized L (execution space reuse, handover and per-stage commit belong together; split candidate noted in the story).
 
@@ -611,16 +635,16 @@ The question channel (R4-2) improves the existing implementation and spec runs o
 | Size | Count |
 |---|---|
 | XS | 1 |
-| S | 61 |
-| M | 116 |
+| S | 70 |
+| M | 118 |
 | L | 6 |
 | XL | 0 |
-| **Total** | **184** |
+| **Total** | **195** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 182 |
+| done | 193 |
 | in progress | 0 |
 | ready for development | 1 |
 
@@ -697,7 +721,7 @@ All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all thr
 
 ## Requirement coverage (Release 4)
 
-All 23 Release 4 functional requirements (FR-137 – FR-159) and all five Release 4 NFRs (NFR-037 – NFR-041) are referenced by at least one story.
+All 32 Release 4 functional requirements (FR-137 – FR-168) and all five Release 4 NFRs (NFR-037 – NFR-041) are referenced by at least one story.
 
 | Requirement | Stories |
 |---|---|
@@ -724,8 +748,17 @@ All 23 Release 4 functional requirements (FR-137 – FR-159) and all five Releas
 | FR-157 | US-180, US-181, US-184 |
 | FR-158 | US-178 |
 | FR-159 | US-178, US-183 |
+| FR-160 | US-185, US-191 |
+| FR-161 | US-186, US-191 |
+| FR-162 | US-187, US-191 |
+| FR-163 | US-188, US-191 |
+| FR-164 | US-189, US-190, US-191 |
+| FR-165 | US-192 |
+| FR-166 | US-193 |
+| FR-167 | US-194 |
+| FR-168 | US-195 |
 | NFR-037 | US-156, US-163, US-164, US-165, US-175 |
 | NFR-038 | US-158, US-176 |
 | NFR-039 | US-176 |
 | NFR-040 | US-149, US-151, US-152 |
-| NFR-041 | US-177, US-178, US-179, US-180, US-184 |
+| NFR-041 | US-177, US-178, US-179, US-180, US-184, US-191 |

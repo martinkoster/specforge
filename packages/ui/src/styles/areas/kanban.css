@@ -90,6 +90,7 @@
 
   .column h2 {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     margin: var(--space-1) var(--space-1) var(--space-3);
@@ -181,9 +182,56 @@
     color: var(--text-muted);
   }
 
+  /* US-189 (FR-164): pills in a column heading keep their text on one line; in a narrow column they wrap as a whole. */
+  .column h2 .pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   /* US-181: the Blocked marker's reason on the card and in the drawer. */
   .card-blocked {
     color: var(--danger);
+  }
+
+  /* US-187: the blocker section *Clear blocked* offers to remove. */
+  /* US-192: *Then* of the Clear blocked dialog. */
+  .clear-then {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .clear-then legend {
+    padding: 0 var(--space-1);
+    font-weight: var(--weight-medium);
+  }
+
+  .clear-then .radio-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .blocker-section {
+    max-height: 12rem;
+    overflow: auto;
+    margin: var(--space-2) 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+  }
+
+  /* US-189: several blocker lines as a compact list. */
+  .blocked-reasons {
+    margin: 0;
+    padding-left: var(--space-4);
   }
 
   .drawer-blocked {

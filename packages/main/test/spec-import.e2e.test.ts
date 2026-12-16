@@ -3,8 +3,11 @@
 // whose 16 stories were written by Claude skills (no `kind:`, foreign status values, blockers and dependencies sections,
 // free epic names). Import mode → summary → board columns, Blocked reasons; *Clear blocked* and Backlog → Ready change
 // one line each in `git diff`; the repository's Claude skills are offered for import; contrast in light and dark.
+// US-191 (D44): like pmd, no story uses *ready for development* — only the story skill declares it, and it becomes the
+// value written for Ready; Classic is pinned by default; a story whose blockers only name stories (US-017) gets no Blocked
+// marker; *Clear blocked* also removes the Blockers section; the dialog keeps Cancel / Import visible at 1280 × 800.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Locator, Page } from 'playwright-core';
@@ -37,8 +40,8 @@ async function contrastInBothThemes(page: Page, selector: string): Promise<strin
   return violations;
 }
 
-/** 16 stories: 4 blocked (with a Blockers section), 4 done, 6 ready for development, 2 to do; two epic names. */
-const STATUSES = ['blocked', 'done', 'ready for development', 'ready for development', 'blocked', 'done', 'ready for development', 'to do'];
+/** 16 stories: 4 blocked (with a Blockers section), 4 done, 8 to do; two epic names. US-017 only waits for US-016. */
+const STATUSES = ['blocked', 'done', 'to do', 'to do', 'blocked', 'done', 'to do', 'to do'];
 const status = (n: number) => STATUSES[(n - 1) % STATUSES.length]!;
 const id = (n: number) => `US-${String(n).padStart(3, '0')}`;
 
@@ -61,9 +64,20 @@ function fixture(): string {
       `---\nid: ${id(n)}\ntitle: Story ${n}\nstatus: ${status(n)}\nsize: S\nepic: ${n <= 8 ? 'Plattform' : 'Reporting'}\n---\n\n## Business Value\nValue ${n}.\n${deps}${blockers}`,
     );
   }
+  // US-194: the project's own backlog index, kept in step with SpecForge's status writes.
+  const rows = Array.from({ length: 16 }, (_, i) => `| ${id(i + 1)} | Story ${i + 1} | ${status(i + 1)} |`).join('\n');
+  write(
+    'spec/04_user_stories/backlog.md',
+    `# Backlog\n\n| Status | Count |\n|---|---|\n| to do | 8 |\n| blocked | 4 |\n| done | 4 |\n| **Total** | **16** |\n\n| ID | Title | Status |\n|---|---|---|\n${rows}\n`,
+  );
+  write(
+    'spec/04_user_stories/US-017-story-17.md',
+    `---\nid: US-017\ntitle: Story 17\nstatus: blocked\nsize: S\nepic: Reporting\n---\n\n## Business Value\nValue 17.\n\n## Dependencies\n- US-016 — needs the previous story\n\n## Blockers\n- Waiting for US-016.\n`,
+  );
   write(
     '.claude/skills/generate-userstories/SKILL.md',
-    '---\nname: generate-userstories\ndescription: Writes INVEST user stories.\n---\n\nWrite stories with business value.\n',
+    '---\nname: generate-userstories\ndescription: Writes INVEST user stories.\n---\n\nWrite stories with business value.\n' +
+      'New stories get the status `ready for development`, finished ones `done`.\n',
   );
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'add', '-A');
@@ -86,9 +100,17 @@ describe('US-184: import an existing specification end to end', () => {
     const dialog = page.getByRole('dialog', { name: 'Import existing specification' });
     await dialog.waitFor({ timeout: 30_000 });
     expect(await dialog.getByRole('textbox', { name: 'Specification folder' }).inputValue()).toBe('spec');
-    await dialog.getByText('1 intent · 16 stories').waitFor({ timeout: 30_000 });
-    expect(await dialog.getByRole('combobox', { name: 'Column for "blocked" (4 stories)' }).inputValue()).toBe('backlog_blocked');
-    expect(await dialog.getByRole('combobox', { name: 'Column for "ready for development" (6 stories)' }).inputValue()).toBe('ready');
+    await dialog.getByText('1 intent · 17 stories').waitFor({ timeout: 30_000 });
+    expect(await dialog.getByRole('combobox', { name: 'Column for "blocked" (5 stories)' }).inputValue()).toBe('backlog_blocked');
+    // US-191 AC-1: the value written for Ready comes from the story skill; Classic is the default workflow.
+    expect(await dialog.getByRole('textbox', { name: 'Value written for Ready' }).inputValue()).toBe('ready for development');
+    expect(await dialog.getByRole('radio', { name: 'Classic (In Progress)' }).isChecked()).toBe(true);
+    await dialog.getByText('1 story only waits for dependencies (no Blocked marker): US-017').waitFor();
+    // US-190 AC-3: at 1280 × 800 the footer stays inside the window while the dialog scrolls.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1280, 800));
+    await dialog.evaluate((el) => el.scrollTo(0, 0));
+    const footerBox = await dialog.getByRole('button', { name: 'Import', exact: true }).boundingBox();
+    expect(footerBox && footerBox.y + footerBox.height).toBeLessThanOrEqual(800);
     expect(await dialog.getByRole('checkbox', { name: /Analyse the codebase now/ }).isChecked()).toBe(false);
     expect(await dialog.getByRole('checkbox', { name: 'Stories' }).isChecked()).toBe(true);
     expect(await contrastInBothThemes(page, '[role="dialog"]')).toEqual([]);
@@ -100,30 +122,50 @@ describe('US-184: import an existing specification end to end', () => {
 
     const summary = page.getByRole('dialog', { name: 'Specification imported' });
     await summary.waitFor({ timeout: 30_000 });
-    expect(await summary.getByText('Backlog 6 · Ready 6 · In Progress 0 · Review 0 · Done 4 · 4 blocked').isVisible()).toBe(true);
+    expect(await summary.getByText('Backlog 13 · Ready 0 · In Progress 0 · Review 0 · Done 4 · 4 blocked').isVisible()).toBe(true);
     expect(await summary.getByText('Plattform, Reporting').isVisible()).toBe(true);
     // Only .specforge/ is new; the user's files are untouched.
     expect(git(workspace, 'status', '--porcelain')).toBe('?? .specforge/\n');
+    expect(existsSync(join(workspace, '.specforge', 'pipeline.yaml'))).toBe(true);
     const openBoard = summary.getByRole('button', { name: 'Open the board' });
     await openBoard.focus();
     await page.keyboard.press('Enter');
 
     await waitForColumn(page, 'US-016', 'Backlog');
+    // Classic: one In Progress column (an empty column may be a collapsed strip).
+    await page.locator('section[aria-label*="In Progress ("], button.column-strip[aria-label*="In Progress ("]').first().waitFor();
+    expect(await page.locator('section[aria-label*="Design ("], button.column-strip[aria-label*="Design ("]').count()).toBe(0);
+    expect(await columnOf(page, 'US-017')).toMatch(/(^|· )Backlog/);
+    expect(await page.getByRole('button', { name: 'Clear blocked: US-017' }).count()).toBe(0);
     for (let n = 1; n <= 16; n++) {
-      const expected = { blocked: 'Backlog', done: 'Done', 'ready for development': 'Ready', 'to do': 'Backlog' }[status(n)]!;
+      const expected = { blocked: 'Backlog', done: 'Done', 'to do': 'Backlog' }[status(n)]!;
       expect(await columnOf(page, id(n)), id(n)).toMatch(new RegExp(`(^|· )${expected}`));
     }
     const blocked = page.getByRole('article', { name: 'US-001 Story 1' });
     expect(await blocked.getByText('Waiting for decision 1').isVisible()).toBe(true);
 
-    // AC-2: Clear blocked, then Backlog → Ready — one changed line each.
+    // US-191 AC-2: Clear blocked (also removing the Blockers section), then Backlog → Ready.
     const clear = page.getByRole('button', { name: 'Clear blocked: US-001' });
     await clear.focus();
     await page.keyboard.press('Enter');
+    const confirm = page.getByRole('dialog', { name: 'Clear the Blocked marker of US-001?' });
+    await confirm.waitFor({ timeout: 30_000 });
+    expect(await confirm.getByRole('checkbox', { name: 'Also remove the Blockers section' }).isChecked()).toBe(true);
+    expect(await contrastInBothThemes(page, '[role="dialog"]')).toEqual([]);
+    const confirmClear = confirm.getByRole('button', { name: 'Clear blocked' });
+    await confirmClear.focus();
+    await page.keyboard.press('Enter');
     await blocked.getByText('Waiting for decision 1').waitFor({ state: 'detached', timeout: 30_000 });
     const file = 'spec/04_user_stories/US-001-story-1.md';
-    expect(git(workspace, 'diff', '--numstat', '--', file).trim()).toBe(`1\t1\t${file}`);
-    expect(git(workspace, 'diff', '-U0', '--', file)).toMatch(/-status: blocked\n\+status: to do\n/);
+    const changed = git(workspace, 'diff', '-U0', '--', file)
+      .split('\n')
+      .filter((l) => /^[-+]/.test(l) && !/^(---|\+\+\+) /.test(l));
+    expect(changed.filter((l) => l.startsWith('+'))).toEqual(['+status: to do']);
+    expect(changed.filter((l) => l.startsWith('-') && l.trim() !== '-')).toEqual([
+      '-status: blocked',
+      '-## Blockers',
+      '-- Waiting for decision 1',
+    ]);
     git(workspace, '-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-q', '-am', 'unblocked');
 
     const move = page.getByRole('combobox', { name: 'Move US-001 to', exact: true });
@@ -132,6 +174,18 @@ describe('US-184: import an existing specification end to end', () => {
     await waitForColumn(page, 'US-001', 'Ready');
     expect(git(workspace, 'diff', '--numstat', '--', file).trim()).toBe(`1\t1\t${file}`);
     expect(git(workspace, 'diff', '-U0', '--', file)).toMatch(/-status: to do\n\+status: ready for development\n/);
+    // US-194 (FR-167): the backlog index follows — the story's row and the status counts, nothing else.
+    const index = 'spec/04_user_stories/backlog.md';
+    const indexLines = git(workspace, 'diff', '-U0', '--', index)
+      .split('\n')
+      .filter((l) => /^[-+]/.test(l) && !/^(---|\+\+\+) /.test(l));
+    expect(indexLines).toEqual([
+      '-| to do | 9 |',
+      '+| to do | 8 |',
+      '+| ready for development | 1 |',
+      '-| US-001 | Story 1 | to do |',
+      '+| US-001 | Story 1 | ready for development |',
+    ]);
 
     // AC-1: the repository's Claude skills are offered for import; AC-5: the mapping editor passes the contrast check.
     await page.keyboard.press('Control+8');

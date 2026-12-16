@@ -9,7 +9,7 @@ Last updated: 2026-12-15
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
 | R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint, focused dashboard and chat area, faster start with splash screen) | 10 | 9 | 1 | 0 |
-| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping | 18 | 5 | 0 | 0 |
+| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping | 19 | 11 | 2 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -177,6 +177,15 @@ Priorities are MoSCoW within the release they belong to.
 | FR-157 | Write-back in the file's own format | Must Have | R4 | Active |
 | FR-158 | Dependencies from a Markdown section | Should Have | R4 | Active |
 | FR-159 | Epic names without epic files | Should Have | R4 | Active |
+| FR-160 | Written-back status values asked at import | Must Have | R4 | Active |
+| FR-161 | Blocker lines that only wait for stories | Should Have | R4 | Active |
+| FR-162 | Removing the blocker section with Clear blocked | Should Have | R4 | Active |
+| FR-163 | Board workflow chosen at import | Should Have | R4 | Active |
+| FR-164 | Readable import results | Could Have | R4 | Active |
+| FR-165 | Clearing a blocker without a Backlog status value | Should Have | R4 | Active |
+| FR-166 | Status and blocker edits do not flag impact | Should Have | R4 | Active |
+| FR-167 | Index files kept in step with written statuses | Should Have | R4 | Active |
+| FR-168 | Next step respects later phases | Could Have | R4 | Active |
 
 ## Non-Functional Requirements
 
@@ -291,3 +300,5 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-12-02 | Intent D35 (faster start and splash screen, R3 refinement): added FR-136 (startup splash screen, Should, R3) and NFR-036 (startup time budget, Should, R3); NFR-003 unchanged. R3: 10 Must, 9 Should, 1 Could. |
 | 2026-12-08 | Intent D36–D42 (Release 4: configurable story pipeline, stage runs on one story branch, questions from the AI, decisions follow skill rules, default pipeline, shipped skills from SpecForge's own workflow, R4 scope and order): added FR-137–FR-152 (new §15 "Configurable story pipeline"; deferred capabilities moved to §16) and NFR-037–NFR-040; FR-019, FR-021, FR-022, FR-033, FR-036, FR-042, FR-045, FR-047 and FR-123 refer to the R4 extensions; assumptions A14–A16. R4: 13 Must, 3 Should. |
 | 2026-12-15 | Intent D43 (import an existing specification, added to Release 4): added FR-153–FR-159 (new §16 "Import an existing specification"; deferred capabilities moved to §17) and NFR-041; FR-079 references the import mode. R4 counts 18 Must / 5 Should. |
+| 2026-12-16 | Intent D44 (import refinements after the pmd trial, Release 4): added FR-160 (written-back status values asked at import, Must), FR-161 (blocker lines that only wait for stories, Should), FR-162 (removing the blocker section with Clear blocked, Should), FR-163 (board workflow chosen at import, Should), FR-164 (readable import results, Could); R4 totals 19 Must / 8 Should / 1 Could. |
+| 2026-12-16 | Intent D45 (second pmd trial, Release 4): added FR-165 (clearing a blocker without a Backlog status value, Should), FR-166 (status and blocker edits do not flag impact, Should), FR-167 (index files kept in step with written statuses, Should), FR-168 (next step respects later phases, Could); R4 totals 19 Must / 11 Should / 2 Could. |

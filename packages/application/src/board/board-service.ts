@@ -4,6 +4,7 @@ import {
   BOARD_STATUSES,
   STANDARD_MAPPING,
   mapStoryStatus,
+  ownsStatusValue,
   reverseStatus,
   type SpecMapping,
   applyStageCommand,
@@ -26,7 +27,8 @@ import {
 } from '@specforge/domain';
 import type { ArtifactFiles } from '../stories/dependency-service.js';
 import { splitFrontMatter } from '../indexing/parse-artifact.js';
-import { isOwnFormat, setFrontMatterKeys, type FrontMatterValue } from '../stories/front-matter.js';
+import { isOwnFormat, removeSection, sectionText, setFrontMatterKeys, type FrontMatterValue } from '../stories/front-matter.js';
+import { updateIndexTables } from '../stories/index-tables.js';
 
 export interface BoardStoryRow {
   storyId: string;
@@ -141,6 +143,8 @@ export interface BoardServiceDeps {
   stageStartBlock?(projectId: string): Promise<string | null>;
   /** US-180 (D43): the project's specification mapping; statuses are written through its reverse mapping. */
   mapping?(projectId: string): SpecMapping | null;
+  /** US-194 (FR-167): workspace paths of the specification's supporting files (index, backlog) — kept in step. */
+  supportingFiles?(projectId: string): string[];
   /** Pipeline passes (US-166, ADR-032): pinned when a story leaves Ready, ended at Review or back in Ready. */
   passes?: {
     start(projectId: string, storyId: string): Promise<unknown>;
@@ -309,18 +313,79 @@ export class BoardService {
     });
   }
 
-  /** US-181 AC-3: *Clear blocked* — removes `blocked:` and turns a Blocked status value into the mapped Backlog value. */
-  async clearBlocked(projectId: string, storyId: string): Promise<MoveOutcome> {
-    return this.serial(projectId, async (): Promise<MoveOutcome> => {
-      const story = this.deps.index.stories(projectId).find((r) => r.storyId === storyId);
+  /**
+   * US-187 (FR-162): the blocker section of an imported story's file — what *Clear blocked* offers to remove; null in
+   * SpecForge's own format (the `blocked:` key) or without the section.
+   */
+  async blockerSection(projectId: string, storyId: string): Promise<{ heading: string; text: string } | null> {
+    const path = this.deps.index.storyPath(projectId, storyId);
+    const file = path ? await this.deps.files(projectId).read(path) : undefined;
+    if (!file || isOwnFormat(file.content)) return null;
+    const heading = (this.deps.mapping?.(projectId) ?? STANDARD_MAPPING).sections.blockers;
+    const text = sectionText(file.content, heading);
+    return text === null ? null : { heading, text };
+  }
+
+  /**
+   * What *Clear blocked* asks (US-187, US-192): the blocker section, and — for an imported story in a project without
+   * its own Backlog status value (no mapping entry, no unblocked story in Backlog) — the values of *Then*.
+   */
+  async clearOptions(
+    projectId: string,
+    storyId: string,
+  ): Promise<{ section: { heading: string; text: string } | null; askThen: { backlog: string; ready: string } | null }> {
+    const section = await this.blockerSection(projectId, storyId);
+    const path = this.deps.index.storyPath(projectId, storyId);
+    const file = path ? await this.deps.files(projectId).read(path) : undefined;
+    if (!file || isOwnFormat(file.content)) return { section, askThen: null };
+    const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
+    const inUse = this.deps.index.stories(projectId).some((r) => r.status === 'backlog' && r.blocked == null);
+    const askThen =
+      ownsStatusValue(mapping, 'backlog') || inUse
+        ? null
+        : { backlog: reverseStatus(mapping, 'backlog'), ready: reverseStatus(mapping, 'ready') };
+    return { section, askThen };
+  }
+
+  /**
+   * US-181 AC-3: *Clear blocked* — removes `blocked:` and turns a Blocked status value into the mapped Backlog value;
+   * with `removeSection` (US-187, the user's explicit choice) the blocker section goes too; with `then: 'ready'`
+   * (US-192) the story moves on to Ready in the same write — the human transition, validated by the domain.
+   */
+  async clearBlocked(projectId: string, storyId: string, options: { removeSection?: boolean; then?: 'ready' } = {}): Promise<MoveOutcome> {
+    const outcome = await this.serial(projectId, async (): Promise<MoveOutcome & { command?: StoryCommand }> => {
+      const rows = this.deps.index.stories(projectId);
+      const story = rows.find((r) => r.storyId === storyId);
       if (!story) return { ok: false, reason: `Unknown story ${storyId}.` };
       if (story.blocked == null) return { ok: false, reason: `${storyId} is not blocked.` };
-      return this.writeKeys(projectId, storyId, (content, mapping, path) => {
-        const value = splitFrontMatter(path, content).data['status'];
-        const target = typeof value === 'string' ? mapStoryStatus(mapping, value) : null;
-        return { blocked: null, ...(target?.blocked ? { status: reverseStatus(mapping, 'backlog') } : {}) };
-      });
+      let command: StoryCommand | undefined;
+      if (options.then === 'ready') {
+        const moved = moveStory(
+          { status: story.status, subState: story.subState, approval: story.approval, blocked: null },
+          'ready',
+          'human',
+        );
+        if (!moved.ok) return moved;
+        command = moved.command;
+      }
+      const written = await this.writeKeys(
+        projectId,
+        storyId,
+        (content, mapping, path) => {
+          if (options.then === 'ready') return { blocked: null, status: reverseStatus(mapping, 'ready') };
+          const value = splitFrontMatter(path, content).data['status'];
+          const target = typeof value === 'string' ? mapStoryStatus(mapping, value) : null;
+          return { blocked: null, ...(target?.blocked ? { status: reverseStatus(mapping, 'backlog') } : {}) };
+        },
+        options.removeSection ? (content, mapping) => removeSection(content, mapping.sections.blockers) : undefined,
+      );
+      if (!written.ok || options.then !== 'ready') return written;
+      this.place(projectId, rows, story, 'ready', null);
+      return command ? { ok: true, command } : { ok: true };
     });
+    if (!outcome.ok) return outcome;
+    if (outcome.command) await this.deps.onTransition(projectId, storyId, outcome.command);
+    return { ok: true };
   }
 
   /** Writes front-matter keys line by line (US-180) and re-indexes the story. */
@@ -328,17 +393,43 @@ export class BoardService {
     projectId: string,
     storyId: string,
     changes: (content: string, mapping: SpecMapping, path: string) => Record<string, FrontMatterValue> | string,
+    body?: (content: string, mapping: SpecMapping) => string,
   ): Promise<MoveOutcome> {
     const path = this.deps.index.storyPath(projectId, storyId);
     if (!path) return { ok: false, reason: `The file of ${storyId} is not indexed.` };
     const files = this.deps.files(projectId);
     const file = await files.read(path);
     if (!file) return { ok: false, reason: `The file of ${storyId} no longer exists.` };
-    const keys = changes(file.content, this.deps.mapping?.(projectId) ?? STANDARD_MAPPING, path);
+    const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
+    const keys = changes(file.content, mapping, path);
     if (typeof keys === 'string') return { ok: false, reason: keys };
-    await files.writeAtomic(path, setFrontMatterKeys(file.content, keys), { expectedHash: file.hash });
-    await this.deps.reindex(projectId, path);
+    const written = setFrontMatterKeys(file.content, keys);
+    await this.writeStory(projectId, storyId, path, file, body ? body(written, mapping) : written);
     return { ok: true };
+  }
+
+  /**
+   * Writes a story file and re-indexes it; US-194 (FR-167): for an imported story whose status value changed, the
+   * specification's index files listing it follow (row status and *Status / Count*), each with its expected hash.
+   */
+  private async writeStory(projectId: string, storyId: string, path: string, file: { content: string; hash: string }, content: string) {
+    const files = this.deps.files(projectId);
+    await files.writeAtomic(path, content, { expectedHash: file.hash });
+    await this.deps.reindex(projectId, path);
+    if (isOwnFormat(file.content)) return;
+    const statusOf = (text: string) => {
+      const value = splitFrontMatter(path, text).data['status'];
+      return typeof value === 'string' ? value : null;
+    };
+    const from = statusOf(file.content);
+    const to = statusOf(content);
+    if (from === null || to === null || from === to) return;
+    for (const supporting of this.deps.supportingFiles?.(projectId) ?? []) {
+      const index = await files.read(supporting);
+      if (!index?.content.includes(storyId)) continue;
+      const updated = updateIndexTables(index.content, { storyId, from, to });
+      if (updated !== null) await files.writeAtomic(supporting, updated, { expectedHash: index.hash });
+    }
   }
 
   private async startBlock(projectId: string): Promise<string | null> {
@@ -454,10 +545,13 @@ export class BoardService {
     // US-180 (FR-157): only the changed keys, in the file's own status vocabulary.
     const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
     const stage = status !== 'in_progress' ? null : stageId ? stageId : undefined;
-    await files.writeAtomic(path, setFrontMatterKeys(file.content, { status: reverseStatus(mapping, status), stage }), {
-      expectedHash: file.hash,
-    });
-    await this.deps.reindex(projectId, path);
+    await this.writeStory(
+      projectId,
+      storyId,
+      path,
+      file,
+      setFrontMatterKeys(file.content, { status: reverseStatus(mapping, status), stage }),
+    );
     this.deps.index.setSubState(projectId, storyId, subState);
     return { ok: true };
   }

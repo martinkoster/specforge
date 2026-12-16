@@ -36,8 +36,11 @@ describe('US-038 end-to-end: Kanban drag & drop', () => {
       const handle = page.getByRole('button', { name: `Drag ${storyId}` });
       // US-168: on a narrow window (the macOS runner's screen is 1024 px wide) empty columns are collapsed strips.
       const strip = page.getByRole('button', { name: new RegExp(`^Expand ${column} \\(`) });
-      if (await strip.isVisible()) await strip.click();
       const target = page.getByRole('region', { name: new RegExp(`^${column} \\(`) });
+      // Wait for the board before deciding: isVisible() answers at once, even while the board is still loading.
+      await handle.waitFor();
+      await target.or(strip).first().waitFor();
+      if (await strip.isVisible()) await strip.click();
       // Keep the drop point away from the viewport edges: near them dnd-kit auto-scrolls the page during the drag and the
       // pointer ends up outside the column (the macOS runner's window is only 643 px high).
       await target.evaluate((el) => el.scrollIntoView({ block: 'center' }));

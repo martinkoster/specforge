@@ -110,7 +110,7 @@ describe('US-184 AC-3 (NFR-041): import fidelity and speed', () => {
       Object.keys(after)
         .filter((p) => !(p in before))
         .sort(),
-    ).toEqual(['.specforge/mapping.yaml', '.specforge/project.yaml']);
+    ).toEqual(['.specforge/mapping.yaml', '.specforge/pipeline.yaml', '.specforge/project.yaml']);
     for (const [path, hash] of Object.entries(before)) expect(after[path], path).toBe(hash);
   });
 });

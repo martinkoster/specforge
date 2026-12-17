@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-16_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-195, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-202, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195) and D46 (third pmd trial, US-196 – US-198) and D47 (fourth pmd trial, US-199 – US-202): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -381,6 +381,13 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | [US-193](US-193-blocker-edits-no-impact.md) | Blocker edits do not flag impact | S | done |
 | [US-194](US-194-index-tables-in-step.md) | Index files kept in step with written statuses | M | done |
 | [US-195](US-195-next-step-later-phases.md) | Next step respects later phases | S | done |
+| [US-196](US-196-dependency-waits-no-backlog-value.md) | Dependency waits are no own Backlog value | S | done |
+| [US-197](US-197-words-in-project-spelling.md) | SpecForge's words in the project's spelling | S | done |
+| [US-198](US-198-no-empty-count-rows.md) | No empty count rows of SpecForge's words | S | done |
+| [US-199](US-199-what-runs-do-not-see.md) | What runs do not see | M | done |
+| [US-200](US-200-classic-runs-commit.md) | Classic runs commit their work | S | done |
+| [US-201](US-201-settled-blockers-on-ready.md) | Settled blocker sections on Move to Ready | S | done |
+| [US-202](US-202-count-rows-wide-tables.md) | Count rows in wide tables | XS | done |
 
 ## Dependency summary
 
@@ -565,6 +572,13 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | US-193 Blocker edits do not flag impact | US-086, US-187 |
 | US-194 Index files kept in step with written statuses | US-180, US-178 |
 | US-195 Next step respects later phases | US-060 |
+| US-196 Dependency waits are no own Backlog value | US-192, US-186 |
+| US-197 SpecForge's words in the project's spelling | US-185, US-180 |
+| US-198 No empty count rows of SpecForge's words | US-194, US-197 |
+| US-199 What runs do not see | US-023, US-179 |
+| US-200 Classic runs commit their work | US-166 |
+| US-201 Settled blocker sections on Move to Ready | US-186, US-187 |
+| US-202 Count rows in wide tables | US-198 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
@@ -627,6 +641,8 @@ Skills come first because the workshop takes its key points from the intent skil
 | R4-5 | Import an existing specification (D43) | US-177 → US-178 → US-179; US-180 → US-181; US-182; US-183; US-184 |
 | R4-6 | Import refinements (D44) | US-185; US-186 → US-189; US-187; US-188; US-190; US-191 |
 | R4-7 | Second pmd trial (D45) | US-192; US-193; US-194; US-195 |
+| R4-8 | Third pmd trial (D46) | US-196; US-197 → US-198 |
+| R4-9 | Fourth pmd trial (D47) | US-199; US-200; US-201; US-202 |
 
 The question channel (R4-2) improves the existing implementation and spec runs on its own and ships before the pipeline; US-164 needs its *awaiting answer* sub-state. US-166 is sized L (execution space reuse, handover and per-stage commit belong together; split candidate noted in the story).
 
@@ -634,17 +650,17 @@ The question channel (R4-2) improves the existing implementation and spec runs o
 
 | Size | Count |
 |---|---|
-| XS | 1 |
-| S | 70 |
-| M | 118 |
+| XS | 2 |
+| S | 75 |
+| M | 119 |
 | L | 6 |
 | XL | 0 |
-| **Total** | **195** |
+| **Total** | **202** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 193 |
+| done | 200 |
 | in progress | 0 |
 | ready for development | 1 |
 
@@ -721,7 +737,7 @@ All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all thr
 
 ## Requirement coverage (Release 4)
 
-All 32 Release 4 functional requirements (FR-137 – FR-168) and all five Release 4 NFRs (NFR-037 – NFR-041) are referenced by at least one story.
+All 39 Release 4 functional requirements (FR-137 – FR-175) and all five Release 4 NFRs (NFR-037 – NFR-041) are referenced by at least one story.
 
 | Requirement | Stories |
 |---|---|
@@ -757,6 +773,13 @@ All 32 Release 4 functional requirements (FR-137 – FR-168) and all five Releas
 | FR-166 | US-193 |
 | FR-167 | US-194 |
 | FR-168 | US-195 |
+| FR-169 | US-196 |
+| FR-170 | US-197 |
+| FR-171 | US-198 |
+| FR-172 | US-199 |
+| FR-173 | US-200 |
+| FR-174 | US-201 |
+| FR-175 | US-202 |
 | NFR-037 | US-156, US-163, US-164, US-165, US-175 |
 | NFR-038 | US-158, US-176 |
 | NFR-039 | US-176 |

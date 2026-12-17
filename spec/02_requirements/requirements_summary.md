@@ -1,6 +1,6 @@
 # Requirements Summary
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Releases
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-15
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
 | R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint, focused dashboard and chat area, faster start with splash screen) | 10 | 9 | 1 | 0 |
-| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping | 19 | 11 | 2 | 0 |
+| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping | 20 | 15 | 4 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -186,6 +186,13 @@ Priorities are MoSCoW within the release they belong to.
 | FR-166 | Status and blocker edits do not flag impact | Should Have | R4 | Active |
 | FR-167 | Index files kept in step with written statuses | Should Have | R4 | Active |
 | FR-168 | Next step respects later phases | Could Have | R4 | Active |
+| FR-169 | Dependency waits are no own Backlog value | Should Have | R4 | Active |
+| FR-170 | SpecForge's words in the project's spelling | Should Have | R4 | Active |
+| FR-171 | No empty count rows of SpecForge's words | Could Have | R4 | Active |
+| FR-172 | What runs do not see | Should Have | R4 | Active |
+| FR-173 | Classic runs commit their work | Must Have | R4 | Active |
+| FR-174 | Settled blocker sections on Move to Ready | Should Have | R4 | Active |
+| FR-175 | Count rows in wide tables | Could Have | R4 | Active |
 
 ## Non-Functional Requirements
 
@@ -302,3 +309,5 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-12-15 | Intent D43 (import an existing specification, added to Release 4): added FR-153–FR-159 (new §16 "Import an existing specification"; deferred capabilities moved to §17) and NFR-041; FR-079 references the import mode. R4 counts 18 Must / 5 Should. |
 | 2026-12-16 | Intent D44 (import refinements after the pmd trial, Release 4): added FR-160 (written-back status values asked at import, Must), FR-161 (blocker lines that only wait for stories, Should), FR-162 (removing the blocker section with Clear blocked, Should), FR-163 (board workflow chosen at import, Should), FR-164 (readable import results, Could); R4 totals 19 Must / 8 Should / 1 Could. |
 | 2026-12-16 | Intent D45 (second pmd trial, Release 4): added FR-165 (clearing a blocker without a Backlog status value, Should), FR-166 (status and blocker edits do not flag impact, Should), FR-167 (index files kept in step with written statuses, Should), FR-168 (next step respects later phases, Could); R4 totals 19 Must / 11 Should / 2 Could. |
+| 2026-12-16 | Intent D46 (third pmd trial, Release 4): added FR-169 (dependency waits are no own Backlog value, Should), FR-170 (SpecForge's words in the project's spelling, Should), FR-171 (no empty count rows of SpecForge's words, Could); R4 totals 19 Must / 13 Should / 3 Could. |
+| 2026-12-16 | Intent D47 (fourth pmd trial, Release 4): added FR-172 (what runs do not see, Should), FR-173 (Classic runs commit their work, Must), FR-174 (settled blocker sections on Move to Ready, Should), FR-175 (count rows in wide tables, Could); R4 totals 20 Must / 15 Should / 4 Could. |

@@ -1295,3 +1295,51 @@ describe('US-166: stage runs', () => {
     expect(order).toEqual(['stageCompleted (run running)', 'after (run completed)']);
   });
 });
+
+describe('US-200 (FR-173, D47): a Classic run’s changes are committed on the story branch', () => {
+  function classicSetup(changes: { path: string; change: 'A' | 'M' | 'D'; additions: number; deletions: number }[]) {
+    const order: string[] = [];
+    const commits: unknown[] = [];
+    const s = setup({
+      spaces: {
+        prepare: async () => ({ kind: 'ready', cwd: '/wt/US-001', workspaceRoot: '/wt/US-001', nonGit: false }),
+        changes: async () => changes,
+        commitStage: async (_r, info) => {
+          order.push(`commit ${info.stageName}: ${info.summary}`);
+          return 'def456';
+        },
+      },
+      transitions: { completed: async () => void order.push('completed') },
+    });
+    s.deps.store.setStageCommit = (runId, sha) => void commits.push({ runId, sha });
+    return { s, order, commits };
+  }
+
+  it('AC-1: after a completed implementation run with changes, "Implementation" is committed before Review', async () => {
+    const { s, order, commits } = classicSetup([{ path: 'src/a.ts', change: 'A', additions: 1, deletions: 0 }]);
+    const done = s.service.launch({ ...request, startKind: 'implement' });
+    await tick();
+    s.adapter.complete();
+    await done;
+    expect(order).toEqual(['commit Implementation: Done.', 'completed']);
+    expect(commits).toEqual([]);
+    expect(s.events.map((e) => (e.payload as { text?: string }).text)).toContain(
+      'Committed the run’s changes on the story branch (def456).',
+    );
+  });
+
+  it('AC-2: a correction run commits "Corrections"; a run without changes commits nothing', async () => {
+    const correction = classicSetup([{ path: 'src/a.ts', change: 'M', additions: 1, deletions: 1 }]);
+    const done = correction.s.service.launch({ ...request, startKind: 'correct' });
+    await tick();
+    correction.s.adapter.complete();
+    await done;
+    expect(correction.order[0]).toBe('commit Corrections: Done.');
+    const none = classicSetup([]);
+    const done2 = none.s.service.launch({ ...request, startKind: 'implement' });
+    await tick();
+    none.s.adapter.complete();
+    await done2;
+    expect(none.order).toEqual(['completed']);
+  });
+});

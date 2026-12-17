@@ -82,6 +82,13 @@ async function declaredValues(files: ImportFiles, scanned: Scanned[]): Promise<s
 const valueOf = (story: NonNullable<ParsedArtifact['story']>) => story.statusValue ?? story.status;
 
 /**
+ * A value the mapping already lists, or SpecForge's own word as written. US-197 (FR-170): a board word in another
+ * spelling (`in progress`) still becomes an entry, so the project owns it.
+ */
+const known = (storyStatus: Record<string, StatusTarget>, value: string) =>
+  (BOARD_STATUSES as readonly string[]).includes(value) || Object.keys(storyStatus).some((key) => key.trim().toLowerCase() === value);
+
+/**
  * The mapping the import dialog starts with (FR-153, FR-156): the standard layout, a column suggestion for every
  * foreign status value found, and `approved` for stories (when one is beyond Backlog) and the intent (when stories exist).
  */
@@ -95,12 +102,12 @@ export async function suggestImportMapping(
   for (const { parsed } of scanned) {
     if (!parsed?.story) continue;
     const value = valueOf(parsed.story).trim().toLowerCase();
-    if (mapStoryStatus({ ...base, storyStatus }, value)) continue;
+    if (known(storyStatus, value)) continue;
     storyStatus[value] = suggestStatusTarget(value) ?? { status: 'backlog' };
   }
   // US-185 AC-2: declared values no file uses read back too (after the file values, which reverse mapping prefers).
   for (const value of await declaredValues(files, scanned)) {
-    if (!mapStoryStatus({ ...base, storyStatus }, value)) storyStatus[value] = suggestStatusTarget(value)!;
+    if (!known(storyStatus, value)) storyStatus[value] = suggestStatusTarget(value)!;
   }
   const mapping: SpecMapping = { ...base, storyStatus };
   const stories = scanned.flatMap(({ parsed }) => (parsed?.story ? [parsed.story] : []));

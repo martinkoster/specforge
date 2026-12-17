@@ -196,7 +196,9 @@ const normal = (value: string) => value.trim().toLowerCase();
 /** Board position of a story status value: own values map to themselves; null = unknown value. */
 export function mapStoryStatus(mapping: SpecMapping, value: string): StatusTarget | null {
   const v = normal(value);
-  if (isStatus(v)) return { status: v };
+  // US-197 (FR-170): a board word in the project's spelling (`in progress`, `in-progress`) is the board word.
+  const word = v.replace(/[\s-]+/g, '_');
+  if (isStatus(word)) return { status: word };
   const entry = Object.entries(mapping.storyStatus).find(([key]) => normal(key) === v);
   return entry ? { ...entry[1] } : null;
 }
@@ -216,7 +218,24 @@ export function reverseStatus(mapping: SpecMapping, status: BoardStatus, options
     const blocked = entries.find(([, t]) => t.status === status && t.blocked)?.[0];
     if (blocked) return blocked;
   }
-  return mapping.write[status] ?? entries.find(([, t]) => t.status === status && !t.blocked)?.[0] ?? status;
+  return mapping.write[status] ?? entries.find(([, t]) => t.status === status && !t.blocked)?.[0] ?? spelled(mapping, status);
+}
+
+/**
+ * US-197 (FR-170, D46): SpecForge's word for a column the project has no value for, in the project's spelling — with
+ * a space when its status values use spaces (`ready for development` → `in progress`), with a hyphen when they use
+ * hyphens, otherwise unchanged. `mapStoryStatus` reads every spelling back into the column.
+ */
+function spelled(mapping: SpecMapping, status: BoardStatus): string {
+  const values = [...Object.keys(mapping.storyStatus), ...Object.values(mapping.write)];
+  const separator = values.some((v) => /\s/.test(v.trim())) ? ' ' : values.some((v) => v.includes('-')) ? '-' : '_';
+  return status.replace(/_/g, separator);
+}
+
+/** US-198 (FR-171, D46): a value of the project's own vocabulary — mapped or written —, not one of SpecForge's words. */
+export function isProjectStatusValue(mapping: SpecMapping, value: string): boolean {
+  const v = normal(value);
+  return [...Object.keys(mapping.storyStatus), ...Object.values(mapping.write)].some((known) => normal(known) === v);
 }
 
 const SUGGESTIONS: readonly [RegExp, StatusTarget][] = [

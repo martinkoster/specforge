@@ -82,7 +82,7 @@ Rules:
 - Story status, approval, epic and dependencies are read **only from the main workspace** (FR-116a): run worktrees are never indexed, implementation runs cannot write `spec/**` or `.specforge/**` (built-in deny, ADR-013), and "Commit spec changes" (FR-072) commits on the current branch of the main workspace.
 - Execution sub-states (queued, running, failed …) are **not** written to files — they are DB-only and volatile per machine.
 - `blocked` (Release 4, D43, optional): the Blocked marker in SpecForge's own format — `blocked: "ADR-001 not yet approved"` (reason) or `blocked: true`; only with `status: backlog`; set and cleared only by a human action. Imported files express it through the status mapping instead (1.9).
-- Imported files (1.9): `kind`, `specforge` and `approval` may be missing; SpecForge writes only the key a human action changed, in the file's own vocabulary (FR-157).
+- Imported files (1.9): `kind`, `specforge` and `approval` may be missing; SpecForge writes only the key a human action changed, in the file's own vocabulary (FR-157); besides `status` (and `blocked`/`epic` on request), the only key SpecForge adds is `branch:` while the story is worked on — merge detection reads it from the index (D46 (4)). Removing a blocker section is the only body change, and only on the user's explicit choice (*Clear blocked*, FR-162; *Move to Ready* with settled story waits, D47/FR-174).
 - `stage` (Release 4, ADR-032) is written by SpecForge together with `status` and only while `status` is `in_progress`; `in_progress` means "in one of the pipeline's work stages" (Classic pipeline: the single stage `in_progress`). A missing `stage` on an `in_progress` story means the first stage of the story's pinned pass (files written before R4). An external change of `stage` is accepted only if it is a legal human move (`moveToStage`).
 
 ### 1.4 Epic file
@@ -394,7 +394,7 @@ Indexes: `(project_id, source_ref)`, `(project_id, target_ref)` — bidirectiona
 | stage_id | TEXT NULL | from file (`stage:`, Release 4); only with board_status `in_progress` |
 | blocked_reason | TEXT NULL | Blocked marker (Release 4, D43): NULL = not blocked, else the reason (`''` without one); from the status mapping + blocker section or the key `blocked:`; several blocker lines newline-separated, lines that only wait for stories left out (D44, FR-161); the blocker section is not part of the story's element content hash (D45, FR-166) |
 | epic_name | TEXT NULL | free `epic:` value that is no epic id (Release 4, D43; swimlane by name) |
-| status_value | TEXT NULL | the status value as written in the file when it differs from board_status (Release 4; for write-back and issues) |
+| status_value | TEXT NULL | the status value as written in the file when it differs from board_status (Release 4; for write-back and issues; D46: on the board rows, so a dependency wait — value `blocked` without the marker — is no own Backlog value) |
 | status_issue | TEXT NULL | why a foreign status value could not be mapped (Release 4; the story is shown in Backlog with this issue) |
 Indexes: `(project_id, board_status)`, `(project_id, epic_id, board_status)` — board rendering and lanes.
 

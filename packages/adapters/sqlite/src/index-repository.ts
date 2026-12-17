@@ -107,7 +107,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
         from artifact a where a.project_id = ? and a.parse_state <> 'invalid'`),
       artifacts: prepare('select path, kind, approval_state, parse_state, parse_error from artifact where project_id = ? order by path'),
       boardStories: prepare(`select s.story_id, s.title, s.size, s.approval_state, s.board_status, s.epic_id, s.reworks, s.stage_id,
-          s.blocked_reason, s.epic_name,
+          s.blocked_reason, s.epic_name, s.status_value,
           coalesce(st.exec_substate, 'none') as exec_substate, st.board_order, st.status_notice, st.authorised_at,
           q.reason, coalesce(q.waiting_for, '[]') as waiting_for
         from story s
@@ -322,6 +322,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       stage_id: string | null;
       blocked_reason: string | null;
       epic_name: string | null;
+      status_value: string | null;
     }[];
     return rows.map((r) => ({
       storyId: r.story_id,
@@ -340,6 +341,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       stageId: r.stage_id,
       blocked: r.blocked_reason,
       epicName: r.epic_name,
+      statusValue: r.status_value,
     }));
   }
 

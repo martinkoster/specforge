@@ -7,6 +7,7 @@ import {
   mapStoryStatus,
   mappingFromDocument,
   mappingToDocument,
+  isProjectStatusValue,
   ownsStatusValue,
   reverseStatus,
   suggestStatusTarget,
@@ -136,5 +137,35 @@ describe('US-192 (FR-165): does the project own a status value for a column?', (
     expect(ownsStatusValue(pmd, 'ready')).toBe(true);
     expect(ownsStatusValue({ ...pmd, write: { backlog: 'offen' } }, 'backlog')).toBe(true);
     expect(ownsStatusValue({ ...pmd, storyStatus: { ...pmd.storyStatus, 'to do': { status: 'backlog' } } }, 'backlog')).toBe(true);
+  });
+});
+
+describe('US-197 (FR-170, D46): a column without an own value is written in the project’s spelling', () => {
+  const pmd: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { 'ready for development': { status: 'ready' }, blocked: { status: 'backlog', blocked: true } },
+  };
+
+  it('AC-1: words with spaces → the board word with a space; with hyphens → a hyphen; otherwise unchanged', () => {
+    expect(reverseStatus(pmd, 'in_progress')).toBe('in progress');
+    expect(reverseStatus(pmd, 'review')).toBe('review');
+    expect(reverseStatus({ ...STANDARD_MAPPING, storyStatus: { 'to-do': { status: 'backlog' } } }, 'in_progress')).toBe('in-progress');
+    expect(reverseStatus({ ...STANDARD_MAPPING, storyStatus: { todo: { status: 'backlog' } } }, 'in_progress')).toBe('in_progress');
+    expect(reverseStatus(STANDARD_MAPPING, 'in_progress')).toBe('in_progress');
+    expect(reverseStatus({ ...pmd, write: { in_progress: 'in_progress' } }, 'in_progress')).toBe('in_progress');
+  });
+
+  it('AC-2: the spelled board word reads back into its column', () => {
+    expect(mapStoryStatus(pmd, 'in progress')).toEqual({ status: 'in_progress' });
+    expect(mapStoryStatus(pmd, 'In-Progress')).toEqual({ status: 'in_progress' });
+    expect(mapStoryStatus(STANDARD_MAPPING, 'in_progress')).toEqual({ status: 'in_progress' });
+  });
+
+  it('AC-3: isProjectStatusValue knows the mapped and written values, not SpecForge’s fallback words', () => {
+    expect(isProjectStatusValue(pmd, 'Ready for development')).toBe(true);
+    expect(isProjectStatusValue(pmd, 'blocked')).toBe(true);
+    expect(isProjectStatusValue({ ...pmd, write: { review: 'in review' } }, 'in review')).toBe(true);
+    expect(isProjectStatusValue(pmd, 'in progress')).toBe(false);
+    expect(isProjectStatusValue(pmd, 'review')).toBe(false);
   });
 });

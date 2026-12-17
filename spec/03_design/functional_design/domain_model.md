@@ -424,7 +424,7 @@ stateDiagram-v2
 **Business Rules**:
 - An explicit front-matter `kind:` always wins over a pattern; files without front matter are accepted; a story file needs an `id:` (`US-xxx`), its title falls back to the first `#` heading.
 - SpecForge's own status values map to themselves; an unknown value is an index issue and the story is shown in Backlog.
-- Reverse mapping for writes (FR-157): `write[status]`, else the first foreign value mapped to that status, else SpecForge's own value; the Blocked marker is written back as the foreign value mapped to `{backlog, blocked}` (or the key `blocked:` in own-format files).
+- Reverse mapping for writes (FR-157): `write[status]`, else the first foreign value mapped to that status, else SpecForge's own value in the project's spelling (D46/FR-170: `in progress` when the project's values use spaces, `in-progress` with hyphens; every spelling of a board word reads back into its column); the Blocked marker is written back as the foreign value mapped to `{backlog, blocked}` (or the key `blocked:` in own-format files).
 - `approvalDefaults` applies only to files without `approval:`; changing it re-indexes and never writes files.
 - Only SpecForge writes the file (Settings or the import dialog); agent runs are denied by the built-in rule on `.specforge/**`.
 **Relationships**: Belongs to Project; applied by the artifact indexer to every file under the specification root.

@@ -118,3 +118,42 @@ describe('US-078 AC-2: spec commits below a configured specification root', () =
     expect(sh(repo, 'status', '--porcelain')).toBe('?? spec/');
   });
 });
+
+describe('US-199 (FR-172, D47): what runs do not see — the run base', () => {
+  it('AC-1: counts spec files never committed, changed Claude skills and changed code; lists what Commit specification takes', async () => {
+    const repo = repoWithSpecs();
+    write(repo, 'spec/02_requirements/fr.md', '# FR\nstatus write\n');
+    write(repo, 'spec/04_user_stories/US-001.md', '# US\n');
+    write(repo, 'spec/04_user_stories/US-002.md', '# US\n');
+    write(repo, '.specforge/project.yaml', 'id: p\n');
+    write(repo, '.claude/skills/stories/SKILL.md', 'skill\n');
+    write(repo, '.claude/settings.local.json', '{}\n');
+    write(repo, 'src/app.ts', 'export {};\n');
+    write(repo, 'README.md', 'changed\n');
+
+    expect(await new SpecCommits().runBase(repo)).toEqual({
+      branch: 'main',
+      untrackedSpec: 2,
+      skills: 1,
+      codeChanges: 2,
+      commitPaths: [
+        '.claude/skills/stories/SKILL.md',
+        '.specforge/project.yaml',
+        'spec/02_requirements/fr.md',
+        'spec/04_user_stories/US-001.md',
+        'spec/04_user_stories/US-002.md',
+      ],
+    });
+  });
+
+  it('AC-3: Commit specification may include the Claude skills, nothing else under .claude/', async () => {
+    const repo = repoWithSpecs();
+    write(repo, '.claude/skills/stories/SKILL.md', 'skill\n');
+    write(repo, 'spec/04_user_stories/US-001.md', '# US\n');
+    const commits = new SpecCommits();
+    const result = await commits.commit(repo, ['.claude/skills/stories/SKILL.md', 'spec/04_user_stories/US-001.md'], 'Specification');
+    expect(result.ok).toBe(true);
+    expect((await commits.runBase(repo)).commitPaths).toEqual([]);
+    await expect(commits.commit(repo, ['.claude/settings.local.json'], 'x')).rejects.toThrow(/only specification files/);
+  });
+});

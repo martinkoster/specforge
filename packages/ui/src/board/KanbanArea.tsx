@@ -14,7 +14,9 @@ import { StageTimeline } from '../review/StageTimeline.js';
 import { RejectedBranches } from '../review/RejectedBranches.js';
 import { RunRecoveryDialog } from './RunRecoveryDialog.js';
 import { ClearBlockedDialog } from './ClearBlockedDialog.js';
-import type { CommandOutput } from '@specforge/ipc-contract';
+import { RunBaseNotice } from './RunBaseNotice.js';
+import { StaleBlockersDialog } from './StaleBlockersDialog.js';
+import type { CommandInput, CommandOutput } from '@specforge/ipc-contract';
 import { TracePanel, type TraceNode } from '../specs/TracePanel.js';
 
 export interface KanbanAreaProps {
@@ -95,6 +97,13 @@ export function KanbanArea({
     askThen: { backlog: string; ready: string } | null;
     resolve(outcome: CommandOutput<'stories.clearBlocked'>): void;
   } | null>(null);
+  // US-201 (FR-174): the open *Move to Ready* question about a settled blocker section.
+  const [readying, setReadying] = useState<{
+    storyId: string;
+    beforeStoryId: string | null;
+    section: { heading: string; text: string; waitsFor: string[] };
+    resolve(outcome: CommandOutput<'board.move'>): void;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -134,6 +143,24 @@ export function KanbanArea({
     const { section, askThen = null } = await session.client().query('stories.blockerSection', { projectId, storyId });
     if (!section && !askThen) return change(() => session.client().command('stories.clearBlocked', { projectId, storyId }));
     return new Promise((resolve) => setClearing({ storyId, section, askThen, resolve }));
+  };
+
+  /** Moves a card; US-201 (FR-174): Backlog → Ready first asks about a blocker section whose story waits are over. */
+  const move = async (
+    storyId: string,
+    to: CommandInput<'board.move'>['to'],
+    beforeStoryId: string | null,
+    stageId?: string,
+  ): Promise<CommandOutput<'board.move'>> => {
+    const from = board?.columns.find((c) => c.cards.some((card) => card.storyId === storyId))?.status;
+    if (to === 'ready' && from === 'backlog') {
+      const { staleBlockers } = await session
+        .client()
+        .query('stories.moveOptions', { projectId, storyId })
+        .catch(() => ({ staleBlockers: null }));
+      if (staleBlockers) return new Promise((resolve) => setReadying({ storyId, beforeStoryId, section: staleBlockers, resolve }));
+    }
+    return change(() => session.client().command('board.move', { projectId, storyId, to, beforeStoryId, ...(stageId ? { stageId } : {}) }));
   };
 
   if (error) return <p role="alert">{error}</p>;
@@ -193,6 +220,7 @@ export function KanbanArea({
           Plan
         </label>
       </div>
+      <RunBaseNotice session={session} projectId={projectId} onCommitted={onChanged} />
       {startNotice && <p role="status">{startNotice}</p>}
       {view === 'plan' ? (
         <PlanView session={session} projectId={projectId} refreshKey={refreshKey} onChanged={() => void load().then(onChanged)} />
@@ -254,9 +282,7 @@ export function KanbanArea({
               />
             </>
           )}
-          onMove={(storyId, to, beforeStoryId, stageId) =>
-            change(() => session.client().command('board.move', { projectId, storyId, to, beforeStoryId, ...(stageId ? { stageId } : {}) }))
-          }
+          onMove={(storyId, to, beforeStoryId, stageId) => move(storyId, to, beforeStoryId, stageId)}
           onRecheck={(storyId) => change(() => session.client().command('board.recheck', { projectId, storyId }))}
           onStageAction={(storyId, action) =>
             change(() =>
@@ -346,6 +372,28 @@ export function KanbanArea({
                 ...(then === 'ready' ? { then } : {}),
               }),
             ).then(clearing.resolve, () => clearing.resolve({ ok: false, reason: 'The Blocked marker could not be cleared.' }));
+          }}
+        />
+      )}
+      {readying && (
+        <StaleBlockersDialog
+          storyId={readying.storyId}
+          section={readying.section}
+          onCancel={() => {
+            setReadying(null);
+            readying.resolve({ ok: true });
+          }}
+          onConfirm={(removeBlockerSection) => {
+            setReadying(null);
+            void change(() =>
+              session.client().command('board.move', {
+                projectId,
+                storyId: readying.storyId,
+                to: 'ready',
+                beforeStoryId: readying.beforeStoryId,
+                ...(removeBlockerSection ? { removeBlockerSection } : {}),
+              }),
+            ).then(readying.resolve, () => readying.resolve({ ok: false, reason: `${readying.storyId} could not be moved.` }));
           }}
         />
       )}

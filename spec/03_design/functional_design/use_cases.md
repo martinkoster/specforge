@@ -1,6 +1,6 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-168), intent D1–D45  
+**Source:** `spec/02_requirements/` (FR-001 – FR-175), intent D1–D47  
 **Last updated:** 2026-12-15
 
 **Actors**
@@ -259,9 +259,10 @@
 - 5b. Agent exits with error / timeout / crash: run *Failed* with reason; story stays In Progress marked Failed (UC-023).
 - 5c. Agent's result contains dependency recommendations: shown as suggestions (UC-013 shortcut).
 - 6a. (Release 2) Overlap with files changed by another active/unmerged story: both flagged (FR-070).
+- 6b. (Release 4, git mode) Before the story moves to Review, the system commits the run's remaining changes on the story branch (`<story>: Implementation` / `<story>: Corrections`, FR-173).
 **Postconditions**: Story in Review (or Failed).
 - From R4 (FR-140, FR-141, FR-146): a story run is a **stage run** — it uses the stage skill of its transition, receives the handover of the earlier stages, may raise questions (UC-057) and reports decisions and assumptions; completion triggers the next gate (UC-056) instead of always moving to *Review*.
-**Related Requirements**: FR-022, FR-024, FR-028, FR-029, FR-030, FR-036, FR-037, FR-040, FR-042, FR-068, FR-070, FR-099, FR-116
+**Related Requirements**: FR-022, FR-024, FR-028, FR-029, FR-030, FR-036, FR-037, FR-040, FR-042, FR-068, FR-070, FR-099, FR-116, FR-172, FR-173
 
 ## UC-018: Queue and auto-start
 **Actor(s)**: Scheduler
@@ -896,12 +897,12 @@
 - 5a. User chooses *Create epic files*: system drafts one epic per name as a reviewed specification change (keep / discard); story files stay unchanged.
 - 3b. A written-back value reads back into another column: the field shows the issue and *Import* stays disabled (FR-160).
 - 6a. User moves an imported story or clears its Blocked marker: system writes only the changed key in the file's own format (FR-157).
-- 6b. The story's file has a blocker section: *Clear blocked* asks *Also remove the Blockers section* (checked); confirming removes the section as well (FR-162). Without an own Backlog status value it also asks *Then*: *Move to Ready* (pre-selected) or *Keep in Backlog* (FR-165); neither the cleared nor the removed section flags dependents as potentially impacted (FR-166).
-- 6c. Every status SpecForge writes for an imported story is also written into the story's row and the status counts of the specification's index tables (FR-167).
+- 6b. The story's file has a blocker section: *Clear blocked* asks *Also remove the Blockers section* (checked); confirming removes the section as well (FR-162). Without an own Backlog status value it also asks *Then*: *Move to Ready* (pre-selected) or *Keep in Backlog* (FR-165) — stories that only wait for their dependencies do not count as an own Backlog value (FR-169); neither the cleared nor the removed section flags dependents as potentially impacted (FR-166).
+- 6c. Every status SpecForge writes for an imported story is also written into the story's row and the status counts of the specification's index tables (FR-167). For a column the project has no value for, SpecForge writes its own word in the project's spelling (`in progress`, FR-170); a count row of such a word is removed when it drops to 0 (FR-171), also in wider tables, where a new value gets a row with only Status and Count filled (FR-175). Moving a story whose blocker section only waited for stories that are now Done to Ready offers to remove the section (FR-174). The summary and the board name what runs would not see — specification files never committed, changed Claude skills and code — with *Commit specification* (FR-172).
 - 6d. The dashboard's next step skips earlier phases without artifacts when later ones exist (FR-168).
 - 7. Later, in Settings → Project → *Specification mapping*, the user edits patterns or status mapping; the preview shows the effect; saving re-indexes.
 **Postconditions**: Project registered with its specification root and mapping; no file outside `.specforge/` changed (NFR-041).
-**Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-160, FR-161, FR-162, FR-163, FR-164, FR-165, FR-166, FR-167, FR-168, FR-079, NFR-041
+**Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-160, FR-161, FR-162, FR-163, FR-164, FR-165, FR-166, FR-167, FR-168, FR-169, FR-170, FR-171, FR-172, FR-174, FR-175, FR-079, NFR-041
 
 ## Coverage matrix (FR → UC)
 
@@ -999,3 +1000,10 @@ Generated from each use case's *Related Requirements*.
 | FR-166 | UC-010, UC-060 | | | | |
 | FR-167 | UC-060 | | | | |
 | FR-168 | UC-060 | | | | |
+| FR-169 | UC-014, UC-060 | | | | |
+| FR-170 | UC-060 | | | | |
+| FR-171 | UC-060 | | | | |
+| FR-172 | UC-017, UC-060 | | | | |
+| FR-173 | UC-017 | | | | |
+| FR-174 | UC-014, UC-060 | | | | |
+| FR-175 | UC-060 | | | | |

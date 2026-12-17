@@ -34,6 +34,8 @@ const IntentArea = lazy(() => import('./intent/IntentArea.js').then((m) => ({ de
 // US-179: the adopt / import dialogs are only needed when a folder is adopted.
 const AdoptProjectDialog = lazy(() => import('./projects/AdoptProjectDialog.js').then((m) => ({ default: m.AdoptProjectDialog })));
 const ImportSummaryDialog = lazy(() => import('./projects/ImportSummaryDialog.js').then((m) => ({ default: m.ImportSummaryDialog })));
+// US-199: the run base notice of the import summary.
+const RunBaseNotice = lazy(() => import('./board/RunBaseNotice.js').then((m) => ({ default: m.RunBaseNotice })));
 const EpicNamesDialog = lazy(() => import('./specs/EpicNamesDialog.js').then((m) => ({ default: m.EpicNamesDialog })));
 const CommitSpecDialog = lazy(() => import('./shell/CommitSpecDialog.js').then((m) => ({ default: m.CommitSpecDialog })));
 const ComponentGallery = lazy(() => import('./components/ComponentGallery.js').then((m) => ({ default: m.ComponentGallery })));
@@ -970,6 +972,9 @@ export function App({
             {importSummary && (
               <ImportSummaryDialog
                 summary={importSummary}
+                {...(state.currentProjectId
+                  ? { notice: <RunBaseNotice session={session} projectId={state.currentProjectId} onCommitted={() => void refresh()} /> }
+                  : {})}
                 onCreateEpics={() => {
                   setImportSummary(null);
                   setEpicNames(true);

@@ -32,6 +32,26 @@ export function blockerReason(lines: readonly string[], context: BlockerContext)
   return real.length === 0 ? null : real.join('\n');
 }
 
+/**
+ * US-201 (FR-174, D47): the stories a blocker section waited for when that wait is over — every line only waits for
+ * stories (`waitsOnlyForStories`) and each story it names (a line without ids: the story's dependencies) is Done.
+ * Sorted ids; null when the section still says something (another id, an open story) or is empty.
+ */
+export function settledStoryWaits(
+  lines: readonly string[],
+  context: { dependencies: readonly string[]; done: ReadonlySet<string> },
+): string[] | null {
+  if (lines.length === 0) return null;
+  const waits = new Set<string>();
+  for (const line of lines) {
+    if (!waitsOnlyForStories(line, { hasDependencies: context.dependencies.length > 0 })) return null;
+    const ids = line.match(ID) ?? [];
+    for (const id of ids.length > 0 ? ids : context.dependencies) waits.add(id);
+  }
+  const all = [...waits].sort();
+  return all.every((id) => context.done.has(id)) ? all : null;
+}
+
 /** The lines of a stored Blocked reason, for a list on the card, in the drawer and the import summary (FR-164). */
 export const blockedReasonLines = (reason: string): string[] =>
   reason

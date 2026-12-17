@@ -1,6 +1,6 @@
 # SpecForge — Functional Requirements
 
-**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D45)  
+**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D47)  
 **Last updated:** 2026-12-15
 
 Each requirement has a **Release** (R1 = MVP per intent §8, R2, R3, Later) and a MoSCoW **Priority** within that release. Capabilities deferred beyond the planned releases are listed as *Won't Have (MVP)* with Release *Later* so they stay traceable. The release overview is in `requirements_summary.md`.
@@ -1251,6 +1251,55 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Priority**: Could Have
 **Release**: R4
 **Acceptance**: An imported project with an approved intent, two draft design files, stories and no requirements recommends *Review and approve the design*, not *Generate the requirements*; the stepper's recommended phase is Design.
+
+### FR-169: Dependency waits are no own Backlog value
+**Description**: For the *Then* question of FR-165, a story counts as using an own Backlog value only when its file holds a status value that maps to Backlog **without** the Blocked marker. A story whose file holds a blocked value but only waits for its dependencies (FR-161 (2), no Blocked marker) does not count.
+**Source**: D46 (1) "a story whose file says `blocked` but only waits for its dependencies … does not count as a story using a Backlog value".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In a project with `blocked`, `ready for development` and `done`, where US-018 is `blocked` and only waits for US-017, *Clear blocked* of US-003 still asks *Then* with *Move to Ready* selected and does not write `status: backlog`.
+
+### FR-170: SpecForge's words in the project's spelling
+**Description**: When the project has no status value for a column (no `write` entry, no non-blocked mapped value), SpecForge writes its own word for the column in the project's spelling: with spaces between words when any of the project's status values contains a space, with hyphens when any contains a hyphen, otherwise unchanged (`in_progress`). Reading a status value, a board word in any of these spellings (`in progress`, `In-Progress`) maps to its column. The import (FR-153, FR-160) keeps a value spelled differently from SpecForge's word (e.g. a declared `in progress`) as a mapping entry, so it counts as the project's own.
+**Source**: D46 (2) "for a column the project has no value for … SpecForge writes its own word in the project's spelling".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In pmd (values `ready for development`, `blocked`, `done`) a story moved to In Progress gets `status: in progress` in its file and in `backlog.md`; the board re-reads it as In Progress; *Status values SpecForge writes* shows `in progress`.
+
+### FR-171: No empty count rows of SpecForge's words
+**Description**: When FR-167 lowers a count in a two-column *Status / Count* table to 0 and the row's value is not part of the project's vocabulary (a mapped status value or a `write` value), the row is removed. Rows of the project's own values stay, also at 0; count columns in wider tables are only counted.
+**Source**: D46 (3) "a Status / Count row of a two-column table whose value is not part of the project's vocabulary is removed when its count drops to 0".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: After US-017 goes from In Progress to Review in pmd, `backlog.md` has `| review | 1 |` and no `| in progress | 0 |` row; `| ready for development | 0 |` stays.
+
+### FR-172: What runs do not see
+**Description**: In git mode the board shows, while there is something to show, a notice that runs start from the last commit of the current branch and what they would not see: files under the specification root that were never committed, new or changed files under `.claude/skills/`, and changed or new code files (outside the specification root, `.specforge/` and `.claude/`). With uncommitted specification or skill files it offers **Commit specification**, which commits exactly the uncommitted files under the specification root, `.specforge/` and `.claude/skills/` on the current branch (FR-072 rules: hooks may refuse, nothing else is staged). Code changes are only named. *Dismiss* hides the notice for the session until what is uncommitted changes. The import summary (FR-153) shows the same notice.
+**Source**: D47 (1) "runs only see committed work … SpecForge names on the board (and in the import summary) what runs would not see … and offers Commit specification".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: After importing pmd (untracked `spec/` and `.claude/`, 31 changed files) the board says *Runs start from the last commit on feature/US-001-java-25* with the counts of specification files, skills and code files; *Commit specification* commits the specification and skill files only, the notice then names only the code files; in non-git mode no notice appears.
+
+### FR-173: Classic runs commit their work
+**Description**: After a completed implementation, retry, resume or correction run outside a pipeline stage (git mode), SpecForge commits the run's remaining changes on the story branch after the checks, as `<story>: Implementation` (corrections: `<story>: Corrections`) with the run summary as body — like stage commits (FR-141): the user's identity (else SpecForge's), hooks and signing skipped. Nothing to commit → no commit. Non-git mode is unchanged.
+**Source**: D47 (2) "after a completed Classic implementation or correction run SpecForge commits the run's remaining changes on the story branch".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: After US-017 reaches Review, `git log -1 specforge/US-017` shows `US-017: Implementation` with the files the run changed; the review diff and the merge instructions are unchanged.
+
+### FR-174: Settled blocker sections on Move to Ready
+**Description**: When a user moves an imported story (FR-157) from Backlog to Ready and its blocker section only waits for stories (FR-161) that are all Done (a line without ids waits for the story's dependencies), SpecForge shows the section and offers *Also remove the Blockers section* (checked); confirming removes it in the same write as the status. Without such a section the move happens at once, as before.
+**Source**: D47 (3) "moving an imported story from Backlog to Ready offers to remove its blocker section when every line only waits for stories and all of them are Done".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: With US-017 Done, moving US-018 (Blockers: "US-017 ist noch nicht `done`.") to Ready asks *Move US-018 to Ready?*; confirming writes `status: ready for development` and removes the section; with US-017 still in Review the move does not ask.
+
+### FR-175: Count rows in wide tables
+**Description**: FR-167 and FR-171 also apply to a *Status / Count* column pair inside a wider table: a missing value gets a new row in which only Status and Count are filled (before the row holding the total), and such a row — all other cells empty, value not part of the project's vocabulary — is removed when its count drops to 0. Rows with other cells filled are only counted.
+**Source**: D47 (4) "a Status / Count column pair inside a wider table also gets a row for a new value … and loses it again at 0".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: In pmd's README (`| Größe | Anzahl | | Status | Anzahl |`) US-017 → In Progress adds `|  |  | | in progress | 1 |` before `| L | 2 | | **Gesamt** | **26** |` and lowers `ready for development`; at Done the row is gone and `done` is 3.
 
 ---
 

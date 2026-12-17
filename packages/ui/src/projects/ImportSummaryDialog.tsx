@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Import summary (US-179 AC-4, UC-060 step 7): artifacts per kind, stories per column, blocked stories, files with
 // issues and epic names without epic files.
+import type { ReactNode } from 'react';
 import { Dialog } from '../components/index.js';
 import { BlockedReason } from '../board/BlockedReason.js';
 import { columnsLine, dependencyWaitsLine, filesLine, kindsLine, type ImportPreview } from './import-format.js';
@@ -10,9 +11,11 @@ export interface ImportSummaryDialogProps {
   onClose(next: 'board' | 'dashboard'): void;
   /** US-183 AC-2: *Create epic files for n epic names*. */
   onCreateEpics?(): void;
+  /** US-199 (FR-172): what runs would not see (the run base notice). */
+  notice?: ReactNode;
 }
 
-export function ImportSummaryDialog({ summary, onClose, onCreateEpics }: ImportSummaryDialogProps) {
+export function ImportSummaryDialog({ summary, onClose, onCreateEpics, notice }: ImportSummaryDialogProps) {
   const files = filesLine(summary);
   return (
     <Dialog title="Specification imported" onClose={() => onClose('dashboard')}>
@@ -77,6 +80,7 @@ export function ImportSummaryDialog({ summary, onClose, onCreateEpics }: ImportS
           </>
         )}
       </dl>
+      {notice}
       <div className="dialog-footer">
         <button className="btn btn-secondary" type="button" onClick={() => onClose('dashboard')}>
           Close

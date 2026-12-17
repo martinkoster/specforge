@@ -9,8 +9,8 @@ _Last updated: 2026-12-16_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 193 |
-| **Total** | **195** |
+| done | 200 |
+| **Total** | **202** |
 
 ## Stories
 
@@ -211,3 +211,10 @@ _Last updated: 2026-12-16_
 | US-193 | Blocker edits do not flag impact | Import an existing specification (Release 4) | S | done |
 | US-194 | Index files kept in step with written statuses | Import an existing specification (Release 4) | M | done |
 | US-195 | Next step respects later phases | Import an existing specification (Release 4) | S | done |
+| US-196 | Dependency waits are no own Backlog value | Import an existing specification (Release 4) | S | done |
+| US-197 | SpecForge's words in the project's spelling | Import an existing specification (Release 4) | S | done |
+| US-198 | No empty count rows of SpecForge's words | Import an existing specification (Release 4) | S | done |
+| US-199 | What runs do not see | Import an existing specification (Release 4) | M | done |
+| US-200 | Classic runs commit their work | Import an existing specification (Release 4) | S | done |
+| US-201 | Settled blocker sections on Move to Ready | Import an existing specification (Release 4) | S | done |
+| US-202 | Count rows in wide tables | Import an existing specification (Release 4) | XS | done |

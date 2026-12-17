@@ -108,7 +108,10 @@ export interface ExecutionSpaces {
   changes(request: LaunchRequest): Promise<ChangedFileStat[]>;
   /** Undoes the changes of a stage run (write scope violation, US-166 AC-4). */
   restore?(request: LaunchRequest): Promise<void>;
-  /** Commits a completed stage's changes on the story branch (US-166 AC-5); the commit id, or null without a commit. */
+  /**
+   * Commits a completed stage's changes on the story branch (US-166 AC-5) — and a Classic run's as `Implementation` /
+   * `Corrections` (US-200); the commit id, or null without a commit.
+   */
   commitStage?(request: LaunchRequest, info: { stageName: string; summary: string }): Promise<string | null>;
 }
 
@@ -637,6 +640,19 @@ export class ExecutionService implements RunLauncher {
             log(`Committed the ${stage.name} stage on the story branch (${sha}).`);
           })
           .catch((e: unknown) => log(`Committing the ${stage.name} stage failed: ${e instanceof Error ? e.message : String(e)}`));
+        events.flush();
+      }
+      // US-200 (FR-173): a Classic run's changes are committed on the story branch too, so the branch the merge
+      // instructions name holds the work even when the agent did not commit (git mode only; non-git: no commit).
+      if (!stage && computedFiles.length > 0 && deps.spaces.commitStage) {
+        const stageName = request.startKind === 'correct' ? 'Corrections' : 'Implementation';
+        const summary = parsed.available ? parsed.result.summary : '';
+        await deps.spaces
+          .commitStage(request, { stageName, summary })
+          .then((sha) => {
+            if (sha) log(`Committed the run’s changes on the story branch (${sha}).`);
+          })
+          .catch((e: unknown) => log(`Committing the run’s changes failed: ${e instanceof Error ? e.message : String(e)}`));
         events.flush();
       }
       // The story moves to Review (a stage run: completes its stage) before the run is reported as completed, so

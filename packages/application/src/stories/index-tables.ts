@@ -69,8 +69,17 @@ function tables(lines: readonly string[]): Table[] {
   return found;
 }
 
+export interface IndexTableOptions {
+  /**
+   * US-198 (FR-171, D46): values of the project's own vocabulary. A *Status / Count* row holding only its value and count
+   * (two-column table, or the other cells empty — US-202) whose value is not one of them is removed when its count drops
+   * to 0 (SpecForge added it for a word of its own). Without it every row stays.
+   */
+  vocabulary?: (value: string) => boolean;
+}
+
 /** The changed file text, or null when no row of the story held the old value. */
-export function updateIndexTables(content: string, change: StatusChange): string | null {
+export function updateIndexTables(content: string, change: StatusChange, options: IndexTableOptions = {}): string | null {
   const from = change.from.trim().toLowerCase();
   if (from === change.to.trim().toLowerCase()) return null;
   const crlf = content.includes('\r\n');
@@ -78,6 +87,7 @@ export function updateIndexTables(content: string, change: StatusChange): string
   const id = change.storyId.toLowerCase();
   const changed = new Map<number, string>();
   const inserted: { after: number; line: string }[] = [];
+  const removed = new Set<number>();
   const found = tables(lines);
 
   for (const { header, rows } of found) {
@@ -102,22 +112,33 @@ export function updateIndexTables(content: string, change: StatusChange): string
       if (head !== 'status' || !COUNT_HEADER.test(heads[status + 1] ?? '')) return;
       const count = status + 1;
       const value = (row: Row) => normalise(row.cells[status] ?? '');
+      /** A row holding only this value and its count (a two-column table, or the other cells empty — US-202). */
+      const onlyCount = (row: Row) => row.cells.every((cell, i) => i === status || i === count || cell.trim() === '');
       const bump = (row: Row, delta: number) => {
         const n = Number.parseInt((row.cells[count] ?? '').trim(), 10);
         if (Number.isNaN(n)) return;
-        setCell(row, count, String(Math.max(0, n + delta)));
+        const next = Math.max(0, n + delta);
+        if (next === 0 && onlyCount(row) && options.vocabulary && !options.vocabulary(value(row))) {
+          removed.add(row.index);
+          return;
+        }
+        setCell(row, count, String(next));
         changed.set(row.index, render(row));
       };
       const old = rows.find((r) => value(r) === from);
       const target = rows.find((r) => value(r) === change.to.trim().toLowerCase());
       if (old) bump(old, -1);
       if (target) bump(target, 1);
-      else if (heads.length === 2 && rows.length > 0) {
+      else if (rows.length > 0) {
         const total = rows.findIndex((r) => TOTAL.test(value(r)));
         const before = total >= 0 ? rows[total]! : undefined;
+        // US-202 (FR-175): in a wider table only Status and Count are filled; the other cells stay empty.
         const template = parseRow(render(rows[0]!), -1);
-        setCell(template, 0, change.to);
-        setCell(template, 1, '1');
+        template.cells.forEach((cell, i) => {
+          if (i !== status && i !== count && cell.trim() !== '') setCell(template, i, '');
+        });
+        setCell(template, status, change.to);
+        setCell(template, count, '1');
         inserted.push({ after: before ? before.index - 1 : rows.at(-1)!.index, line: render(template) });
       }
     });
@@ -125,7 +146,7 @@ export function updateIndexTables(content: string, change: StatusChange): string
 
   const out: string[] = [];
   lines.forEach((line, i) => {
-    out.push(changed.get(i) ?? line);
+    if (!removed.has(i)) out.push(changed.get(i) ?? line);
     for (const extra of inserted.filter((x) => x.after === i)) out.push(extra.line);
   });
   return out.join(crlf ? '\r\n' : '\n');

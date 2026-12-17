@@ -2637,6 +2637,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),
     'stories.blockerSection': ({ projectId, storyId }) => board.clearOptions(projectId, storyId),
+    'stories.moveOptions': ({ projectId, storyId }) => board.moveOptions(projectId, storyId),
+    'specCommit.runBase': async ({ projectId }) => {
+      const workspace = paths.get(projectId);
+      if (!workspace || vcsModes.get(projectId) !== 'git') return null;
+      return specCommits(projectId).runBase(workspace);
+    },
     'board.get': async ({ projectId }) => {
       contexts.require(projectId);
       const data = await board.board(projectId);
@@ -2663,7 +2669,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return { ...data, stages: stages.map((s) => ({ id: s.id, name: s.name, gate: s.gate })) };
     },
     'board.recheck': ({ projectId, storyId }) => board.recheck(projectId, storyId),
-    'board.move': async ({ projectId, storyId, to, beforeStoryId, stageId }) => {
+    'board.move': async ({ projectId, storyId, to, beforeStoryId, stageId, removeBlockerSection }) => {
       // US-166: a move to a pipeline stage (In Progress with `stageId`) runs that stage.
       if (stageId) {
         return board.stage(projectId, storyId, 'moveToStage', 'human', {
@@ -2674,7 +2680,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       // US-168: a card in a work stage dropped on Ready goes Back to Ready (the pass ends).
       const story = index.stories(projectId).find((s) => s.storyId === storyId);
       if (to === 'ready' && story?.status === 'in_progress' && story.stageId) return stageGates.backToReady(projectId, storyId);
-      return board.move(projectId, storyId, to, beforeStoryId);
+      return board.move(projectId, storyId, to, beforeStoryId, removeBlockerSection ? { removeBlockerSection } : {});
     },
     'stories.continueAnyway': ({ projectId, storyId }) => stageGates.continueAnyway(projectId, storyId),
     'stories.backToReady': ({ projectId, storyId }) => stageGates.backToReady(projectId, storyId),

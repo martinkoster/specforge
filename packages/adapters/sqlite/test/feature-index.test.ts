@@ -211,3 +211,16 @@ describe('US-164 AC-4: story.stage_id', () => {
     expect(rows.find((r) => r.storyId === 'US-021')?.stageId).toBeNull();
   });
 });
+
+describe('US-196 (FR-169): story.status_value on the board rows', () => {
+  it('gives the written status value of an imported story to the board rows; null for the column word', async () => {
+    const { index } = await setup();
+    const waiting = story('US-018', null);
+    waiting.story = { ...waiting.story!, statusValue: 'blocked' };
+    index.save('p1', 'spec/04_user_stories/US-018.md', 'h1', waiting);
+    index.save('p1', 'spec/04_user_stories/US-019.md', 'h2', story('US-019', null));
+    const rows = index.stories('p1');
+    expect(rows.find((r) => r.storyId === 'US-018')?.statusValue).toBe('blocked');
+    expect(rows.find((r) => r.storyId === 'US-019')?.statusValue).toBeNull();
+  });
+});

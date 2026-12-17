@@ -1192,6 +1192,8 @@ export const CONTRACT = {
         to: BoardStatus,
         beforeStoryId: z.string().nullable(),
         stageId: z.string().min(1).optional(),
+        /** US-201 (FR-174): Backlog → Ready also removes the story's settled blocker section. */
+        removeBlockerSection: z.boolean().optional(),
       }),
       output: MoveOutcome,
     },
@@ -2254,6 +2256,26 @@ export const CONTRACT = {
         /** US-192 (FR-165): set when the project has no own Backlog status value — the dialog asks *Then*. */
         askThen: z.object({ backlog: z.string(), ready: z.string() }).nullable().optional(),
       }),
+    },
+    /** US-201 (FR-174, D47): Move to Ready offers to remove a blocker section whose story waits are over. */
+    'stories.moveOptions': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({
+        staleBlockers: z.object({ heading: z.string(), text: z.string(), waitsFor: z.array(z.string()) }).nullable(),
+      }),
+    },
+    /** US-199 (FR-172, D47): what runs started now would not see (git mode; null otherwise). */
+    'specCommit.runBase': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z
+        .object({
+          branch: z.string(),
+          untrackedSpec: z.number().int(),
+          skills: z.number().int(),
+          codeChanges: z.number().int(),
+          commitPaths: z.array(z.string()),
+        })
+        .nullable(),
     },
     'board.get': {
       input: z.object({ projectId: z.string().min(1) }),

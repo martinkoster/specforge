@@ -201,15 +201,25 @@ describe('US-192 / US-193 / US-194 over IPC (D45)', () => {
       'spec/04_user_stories/US-004-modulith.md',
       story('US-004', 'blocked', 'Plattform', '\r\n## Dependencies\r\n- US-003\r\n\r\n## Blockers\r\n- ADR-001 offen\r\n'),
     );
+    // US-196 (D46): a story that only waits for its dependencies (no Blocked marker) is no own Backlog value.
+    write(
+      ws,
+      'spec/04_user_stories/US-005-later.md',
+      story('US-005', 'blocked', 'Plattform', '\r\n## Dependencies\r\n- US-004\r\n\r\n## Blockers\r\n- Wartet auf US-004\r\n'),
+    );
     const backlog =
-      '| Status | Count |\r\n|---|---|\r\n| ready for development | 0 |\r\n| blocked | 2 |\r\n| done | 1 |\r\n| **Total** | **3** |\r\n\r\n' +
-      '| ID | Title | Status |\r\n|---|---|---|\r\n| US-002 | Boot | done |\r\n| US-003 | Modules | blocked |\r\n| US-004 | Modulith | blocked |\r\n';
+      '| Status | Count |\r\n|---|---|\r\n| ready for development | 0 |\r\n| blocked | 3 |\r\n| done | 1 |\r\n| **Total** | **4** |\r\n\r\n' +
+      '| ID | Title | Status |\r\n|---|---|---|\r\n| US-002 | Boot | done |\r\n| US-003 | Modules | blocked |\r\n| US-004 | Modulith | blocked |\r\n| US-005 | Later | blocked |\r\n';
     write(ws, 'spec/04_user_stories/backlog.md', backlog);
     write(ws, '.claude/skills/generate-userstories/SKILL.md', '---\nname: x\n---\nStatus: `ready for development`, `blocked` or `done`.\n');
 
     const { mapping } = await client.query('mapping.preview', { path: ws, specRoot: 'spec' });
     const project = await client.command('projects.import', { name: 'P', path: ws, specRoot: 'spec', mapping, initGit: false });
     // US-192 AC-1: no own Backlog value → the dialog asks *Then*.
+    const card = (await client.query('board.get', { projectId: project.id })).columns
+      .flatMap((c) => c.cards)
+      .find((c) => c.storyId === 'US-005');
+    expect(card).toMatchObject({ blocked: null });
     expect(await client.query('stories.blockerSection', { projectId: project.id, storyId: 'US-003' })).toEqual({
       section: { heading: 'Blockers', text: '- ADR-001 offen' },
       askThen: { backlog: 'backlog', ready: 'ready for development' },
@@ -228,9 +238,47 @@ describe('US-192 / US-193 / US-194 over IPC (D45)', () => {
     expect(index).toBe(
       backlog
         .replace('| ready for development | 0 |', '| ready for development | 1 |')
-        .replace('| blocked | 2 |', '| blocked | 1 |')
+        .replace('| blocked | 3 |', '| blocked | 2 |')
         .replace('| US-003 | Modules | blocked |', '| US-003 | Modules | ready for development |'),
     );
     expect(await client.query('impact.flags', { projectId: project.id })).toEqual([]);
+  });
+});
+
+describe('US-201 over IPC (D47)', () => {
+  it('Move to Ready offers to remove a Blockers section whose stories are Done and removes it in the same write', async () => {
+    const client = await boot();
+    const ws = mkdtempSync(join(tmpdir(), 'sf-import-ws-'));
+    write(ws, 'spec/04_user_stories/US-017-title.md', story('US-017', 'done', 'Generalisierung'));
+    write(
+      ws,
+      'spec/04_user_stories/US-018-login.md',
+      story(
+        'US-018',
+        'blocked',
+        'Generalisierung',
+        '\r\n## Dependencies\r\n- US-017\r\n\r\n## Blockers\r\n- US-017 ist noch nicht `done`.\r\n',
+      ),
+    );
+    write(ws, 'spec/04_user_stories/US-019-other.md', story('US-019', 'ready for development', 'Generalisierung'));
+    const { mapping } = await client.query('mapping.preview', { path: ws, specRoot: 'spec' });
+    const project = await client.command('projects.import', { name: 'P', path: ws, specRoot: 'spec', mapping, initGit: false });
+
+    expect(await client.query('stories.moveOptions', { projectId: project.id, storyId: 'US-018' })).toEqual({
+      staleBlockers: { heading: 'Blockers', text: '- US-017 ist noch nicht `done`.', waitsFor: ['US-017'] },
+    });
+    expect(
+      await client.command('board.move', {
+        projectId: project.id,
+        storyId: 'US-018',
+        to: 'ready',
+        beforeStoryId: null,
+        removeBlockerSection: true,
+      }),
+    ).toEqual({ ok: true });
+    const file = readFileSync(join(ws, 'spec', '04_user_stories', 'US-018-login.md'), 'utf8');
+    expect(file).toContain('status: ready for development\r\n');
+    expect(file).not.toContain('## Blockers');
+    expect(file).toContain('## Dependencies\r\n- US-017\r\n');
   });
 });

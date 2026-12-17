@@ -937,3 +937,109 @@ describe('US-194 (FR-167): index files follow the status writes of imported stor
     expect(writes).toEqual(['spec/04_user_stories/US-004.md']);
   });
 });
+
+describe('US-196 (FR-169, D46): stories waiting only for dependencies do not count as an own Backlog value', () => {
+  const pmd: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { blocked: { status: 'backlog', blocked: true }, 'ready for development': { status: 'ready' } },
+  };
+  const imported = (r: BoardStoryRow) => `---\r\nid: ${r.storyId}\r\nstatus: ${r.statusValue ?? r.status}\r\n---\r\n`;
+  const options = (rows: BoardStoryRow[]) =>
+    setup([story('US-003', 'backlog', { blocked: 'ADR-001 offen', statusValue: 'blocked' }), ...rows], [], () => null, undefined, {
+      mapping: pmd,
+      content: imported,
+    }).service.clearOptions('p1', 'US-003');
+
+  it('AC-1: a dependency wait (file value blocked, no marker) still asks *Then*', async () => {
+    expect((await options([story('US-018', 'backlog', { statusValue: 'blocked' })])).askThen).toEqual({
+      backlog: 'backlog',
+      ready: 'ready for development',
+    });
+  });
+
+  it('AC-2: a story whose file holds an unblocked Backlog value still counts', async () => {
+    expect((await options([story('US-018', 'backlog', { statusValue: 'blocked' }), story('US-009', 'backlog')])).askThen).toBeNull();
+  });
+});
+
+describe('US-198 (FR-171, D46): count rows of SpecForge’s own words go when they drop to 0', () => {
+  const pmd: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { blocked: { status: 'backlog', blocked: true }, 'ready for development': { status: 'ready' } },
+  };
+  const backlogMd = [
+    '| Status | Count |',
+    '|---|---|',
+    '| blocked | 1 |',
+    '| ready for development | 0 |',
+    '| backlog | 1 |',
+    '| **Total** | **2** |',
+    '',
+    '| ID | Title | Status |',
+    '|---|---|---|',
+    '| US-003 | Modules | blocked |',
+    '| US-004 | Docs | backlog |',
+    '',
+  ].join('\r\n');
+
+  it('AC-1: the fallback row is removed, the project’s own rows stay', async () => {
+    const { service, files } = setup([story('US-003', 'backlog', { blocked: '' }), story('US-004', 'backlog')], [], () => null, undefined, {
+      mapping: pmd,
+      content: (r) => `---\r\nid: ${r.storyId}\r\nstatus: ${r.storyId === 'US-003' ? 'blocked' : 'backlog'}\r\n---\r\n`,
+      supporting: { 'spec/04_user_stories/backlog.md': backlogMd },
+    });
+    await expect(service.move('p1', 'US-004', 'ready')).resolves.toEqual({ ok: true });
+    const md = files.get('spec/04_user_stories/backlog.md')!;
+    expect(md).not.toContain('| backlog |');
+    expect(md).toContain('| ready for development | 1 |\r\n| **Total** | **2** |');
+    expect(md).toContain('| US-004 | Docs | ready for development |');
+  });
+});
+
+describe('US-201 (FR-174, D47): Move to Ready offers to remove a settled Blockers section', () => {
+  const pmd: SpecMapping = {
+    ...STANDARD_MAPPING,
+    storyStatus: { blocked: { status: 'backlog', blocked: true }, 'ready for development': { status: 'ready' } },
+  };
+  const file = (r: BoardStoryRow) =>
+    r.storyId === 'US-018'
+      ? '---\r\nid: US-018\r\nstatus: blocked\r\n---\r\n\r\n## Dependencies\r\n- US-017\r\n\r\n## Blockers\r\n- US-017 ist noch nicht `done`.\r\n\r\n## Notes\r\nKeep.\r\n'
+      : `---\r\nid: ${r.storyId}\r\nstatus: ${r.status}\r\n---\r\n`;
+  const project = (predecessor: BoardStatus = 'done', content = file) =>
+    setup(
+      [story('US-017', predecessor), story('US-018', 'backlog', { statusValue: 'blocked' })],
+      [{ from: 'US-018', to: 'US-017', type: 'blocking' }],
+      () => null,
+      undefined,
+      { mapping: pmd, content },
+    );
+
+  it('AC-1: moveOptions names the section and the Done stories it waited for', async () => {
+    await expect(project().service.moveOptions('p1', 'US-018')).resolves.toEqual({
+      staleBlockers: { heading: 'Blockers', text: '- US-017 ist noch nicht `done`.', waitsFor: ['US-017'] },
+    });
+  });
+
+  it('AC-2: a predecessor not yet Done, a Blocked marker or SpecForge’s own format → no offer', async () => {
+    expect((await project('review').service.moveOptions('p1', 'US-018')).staleBlockers).toBeNull();
+    const marked = setup([story('US-017', 'done'), story('US-018', 'backlog', { blocked: 'x' })], [], () => null, undefined, {
+      mapping: pmd,
+      content: file,
+    });
+    expect((await marked.service.moveOptions('p1', 'US-018')).staleBlockers).toBeNull();
+    const own = project('done', (r) => `---\nkind: story\nid: ${r.storyId}\nstatus: backlog\n---\n## Blockers\n- US-017 open\n`);
+    expect((await own.service.moveOptions('p1', 'US-018')).staleBlockers).toBeNull();
+  });
+
+  it('AC-3: move with removeBlockerSection writes the Ready value and drops the section in one write; without it the section stays', async () => {
+    const { service, files, writes } = project();
+    await expect(service.move('p1', 'US-018', 'ready', null, { removeBlockerSection: true })).resolves.toEqual({ ok: true });
+    expect(files.get('spec/04_user_stories/US-018.md')).toBe(
+      '---\r\nid: US-018\r\nstatus: ready for development\r\n---\r\n\r\n## Dependencies\r\n- US-017\r\n\r\n## Notes\r\nKeep.\r\n',
+    );
+    expect(writes).toEqual(['spec/04_user_stories/US-018.md']);
+    const kept = project();
+    await kept.service.move('p1', 'US-018', 'ready', null);
+    expect(kept.files.get('spec/04_user_stories/US-018.md')).toContain('## Blockers');
+  });
+});

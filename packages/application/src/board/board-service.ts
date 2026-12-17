@@ -4,8 +4,10 @@ import {
   BOARD_STATUSES,
   STANDARD_MAPPING,
   mapStoryStatus,
+  isProjectStatusValue,
   ownsStatusValue,
   reverseStatus,
+  settledStoryWaits,
   type SpecMapping,
   applyStageCommand,
   applyStoryCommand,
@@ -53,6 +55,8 @@ export interface BoardStoryRow {
   blocked?: string | null;
   /** US-183 (FR-158): the epic name of an imported story without an epic file. */
   epicName?: string | null;
+  /** US-196 (FR-169): the status value the story file holds when it differs from the column word; null/absent = the word. */
+  statusValue?: string | null;
 }
 
 export interface BoardIndex {
@@ -258,7 +262,13 @@ export class BoardService {
    * Moves a card to `to`, placed before `beforeStoryId` (null/undefined = end of the column).
    * A move within the same column only reorders; other moves are human transitions validated by the domain.
    */
-  async move(projectId: string, storyId: string, to: BoardStatus, beforeStoryId?: string | null): Promise<MoveOutcome> {
+  async move(
+    projectId: string,
+    storyId: string,
+    to: BoardStatus,
+    beforeStoryId?: string | null,
+    options: { removeBlockerSection?: boolean } = {},
+  ): Promise<MoveOutcome> {
     // Read, check and write one move at a time per project: a repeated move (double click, keyboard type-ahead) must
     // see the first one's result instead of starting the story twice. The transition is announced outside the lock.
     const moved = await this.serial(projectId, async (): Promise<MoveOutcome & { command?: StoryCommand }> => {
@@ -280,7 +290,9 @@ export class BoardService {
       if (disabled) return { ok: false, reason: disabled };
       const blocked = result.command === 'startImplementation' ? await this.startBlock(projectId) : null;
       if (blocked) return { ok: false, reason: blocked };
-      const written = await this.writeStatus(projectId, storyId, result.state.status, result.state.subState);
+      // US-201 (FR-174): Backlog → Ready may drop a Blockers section whose story waits are over, in the same write.
+      const dropSection = options.removeBlockerSection === true && story.status === 'backlog' && to === 'ready';
+      const written = await this.writeStatus(projectId, storyId, result.state.status, result.state.subState, undefined, dropSection);
       if (!written.ok) return written;
       // The authorisation is persisted before the Scheduler hears of it (crash-safe, service_design.md).
       if (result.command === 'startImplementation') this.deps.index.setAuthorisedAt(projectId, storyId, this.deps.now());
@@ -327,6 +339,32 @@ export class BoardService {
   }
 
   /**
+   * What *Move to Ready* offers (US-201, FR-174): for an imported Backlog story without a Blocked marker, its blocker
+   * section when every line only waits for stories and all of them are Done — the section is no longer true.
+   */
+  async moveOptions(
+    projectId: string,
+    storyId: string,
+  ): Promise<{ staleBlockers: { heading: string; text: string; waitsFor: string[] } | null }> {
+    const rows = this.deps.index.stories(projectId);
+    const story = rows.find((r) => r.storyId === storyId);
+    if (!story || story.status !== 'backlog' || story.blocked != null) return { staleBlockers: null };
+    const section = await this.blockerSection(projectId, storyId);
+    if (!section) return { staleBlockers: null };
+    const lines = section.text
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*[-*+]\s+/, '').trim())
+      .filter((l) => l !== '');
+    const dependencies = this.deps.index
+      .dependencies(projectId)
+      .filter((d) => d.from === storyId && d.type === 'blocking')
+      .map((d) => d.to);
+    const done = new Set(rows.filter((r) => r.status === 'done').map((r) => r.storyId));
+    const waitsFor = settledStoryWaits(lines, { dependencies, done });
+    return { staleBlockers: waitsFor ? { ...section, waitsFor } : null };
+  }
+
+  /**
    * What *Clear blocked* asks (US-187, US-192): the blocker section, and — for an imported story in a project without
    * its own Backlog status value (no mapping entry, no unblocked story in Backlog) — the values of *Then*.
    */
@@ -339,7 +377,12 @@ export class BoardService {
     const file = path ? await this.deps.files(projectId).read(path) : undefined;
     if (!file || isOwnFormat(file.content)) return { section, askThen: null };
     const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
-    const inUse = this.deps.index.stories(projectId).some((r) => r.status === 'backlog' && r.blocked == null);
+    // US-196 (FR-169): a story counts only when its file holds an unblocked Backlog value — not a dependency wait.
+    const inUse = this.deps.index.stories(projectId).some((r) => {
+      if (r.status !== 'backlog' || r.blocked != null) return false;
+      const target = mapStoryStatus(mapping, r.statusValue ?? r.status);
+      return target?.status === 'backlog' && !target.blocked;
+    });
     const askThen =
       ownsStatusValue(mapping, 'backlog') || inUse
         ? null
@@ -424,10 +467,12 @@ export class BoardService {
     const from = statusOf(file.content);
     const to = statusOf(content);
     if (from === null || to === null || from === to) return;
+    const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
+    const vocabulary = (value: string) => isProjectStatusValue(mapping, value);
     for (const supporting of this.deps.supportingFiles?.(projectId) ?? []) {
       const index = await files.read(supporting);
       if (!index?.content.includes(storyId)) continue;
-      const updated = updateIndexTables(index.content, { storyId, from, to });
+      const updated = updateIndexTables(index.content, { storyId, from, to }, { vocabulary });
       if (updated !== null) await files.writeAtomic(supporting, updated, { expectedHash: index.hash });
     }
   }
@@ -536,6 +581,7 @@ export class BoardService {
     status: BoardStatus,
     subState: ExecSubState,
     stageId?: string | null,
+    removeBlockers = false,
   ): Promise<MoveOutcome> {
     const path = this.deps.index.storyPath(projectId, storyId);
     if (!path) return { ok: false, reason: `The file of ${storyId} is not indexed.` };
@@ -550,7 +596,9 @@ export class BoardService {
       storyId,
       path,
       file,
-      setFrontMatterKeys(file.content, { status: reverseStatus(mapping, status), stage }),
+      removeBlockers && !isOwnFormat(file.content)
+        ? removeSection(setFrontMatterKeys(file.content, { status: reverseStatus(mapping, status), stage }), mapping.sections.blockers)
+        : setFrontMatterKeys(file.content, { status: reverseStatus(mapping, status), stage }),
     );
     this.deps.index.setSubState(projectId, storyId, subState);
     return { ok: true };

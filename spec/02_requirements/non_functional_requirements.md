@@ -1,6 +1,6 @@
 # SpecForge — Non-Functional Requirements
 
-**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D45)  
+**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D47)  
 **Last updated:** 2026-12-15
 
 > The intent states quality goals qualitatively ("responsive", "reliably", "secure by default"). The quantitative **Measures** below are proposed targets derived by the analyst and should be confirmed by the product owner.

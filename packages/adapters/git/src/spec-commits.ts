@@ -12,6 +12,7 @@ export interface SpecFileStatus {
 export type SpecCommitResult = { ok: true; commit: string } | { ok: false; output: string };
 
 const SETTINGS = '.specforge';
+const FALLBACK_IDENTITY = ['-c', 'user.name=SpecForge', '-c', 'user.email=specforge@localhost'];
 /** US-199 (FR-172): the project's Claude skills — runs in a worktree only see them when they are committed. */
 const SKILLS = '.claude/skills';
 
@@ -124,7 +125,10 @@ export class SpecCommits {
       );
     }
     await this.git.run(repo, ['add', '-A', '--', ...paths]);
-    const result = await this.git.raw(repo, ['commit', '-q', '-m', message, '--', ...paths]);
+    // Without a configured identity (fresh machines, CI runners) the commit is made as SpecForge, as in Vcs and stage commits.
+    const email = await this.git.raw(repo, ['config', 'user.email']);
+    const identity = email.code === 0 && email.stdout.trim() !== '' ? [] : FALLBACK_IDENTITY;
+    const result = await this.git.raw(repo, [...identity, 'commit', '-q', '-m', message, '--', ...paths]);
     if (result.code !== 0) {
       await this.git.raw(repo, ['reset', '-q', '--', ...paths]);
       return {

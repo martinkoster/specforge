@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpecCommits } from '../src/index.js';
-import { commitFile, makeRepo, sh } from './helpers.js';
+import { commitFile, makeRepo, sh, tempRoot } from './helpers.js';
 
 // Many Git invocations per test (~0.4 s each on Windows), slower under the parallel suite.
 vi.setConfig({ testTimeout: 120_000 });
@@ -155,5 +155,35 @@ describe('US-199 (FR-172, D47): what runs do not see — the run base', () => {
     expect(result.ok).toBe(true);
     expect((await commits.runBase(repo)).commitPaths).toEqual([]);
     await expect(commits.commit(repo, ['.claude/settings.local.json'], 'x')).rejects.toThrow(/only specification files/);
+  });
+});
+
+describe('US-199 AC-3 (FR-172): Commit specification without a Git identity', () => {
+  const saved = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+  afterEach(() => {
+    for (const [key, value] of [
+      ['GIT_CONFIG_GLOBAL', saved.global],
+      ['GIT_CONFIG_NOSYSTEM', saved.nosystem],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('commits as SpecForge when no user.email is configured', async () => {
+    const repo = repoWithSpecs();
+    sh(repo, 'config', '--unset', 'user.name');
+    sh(repo, 'config', '--unset', 'user.email');
+    sh(repo, 'config', 'user.useConfigOnly', 'true');
+    const emptyConfig = join(tempRoot(), 'gitconfig');
+    writeFileSync(emptyConfig, '');
+    process.env.GIT_CONFIG_GLOBAL = emptyConfig;
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    write(repo, 'spec/04_user_stories/US-001.md', '# US-001\n');
+
+    const result = await new SpecCommits().commit(repo, ['spec/04_user_stories/US-001.md'], 'Specification');
+
+    expect(result.ok).toBe(true);
+    expect(sh(repo, 'log', '-1', '--format=%an <%ae>')).toBe('SpecForge <specforge@localhost>');
   });
 });

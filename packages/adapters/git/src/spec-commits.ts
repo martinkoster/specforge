@@ -12,6 +12,11 @@ export interface SpecFileStatus {
 export type SpecCommitResult = { ok: true; commit: string } | { ok: false; output: string };
 
 const SETTINGS = '.specforge';
+/**
+ * US-199: status is read on every board load; a plain `git status` refreshes the index under `index.lock`, which the user's own
+ * Git commands in the same repository then fail on.
+ */
+const READ_ONLY = ['--no-optional-locks'];
 const FALLBACK_IDENTITY = ['-c', 'user.name=SpecForge', '-c', 'user.email=specforge@localhost'];
 /** US-199 (FR-172): the project's Claude skills — runs in a worktree only see them when they are committed. */
 const SKILLS = '.claude/skills';
@@ -57,6 +62,7 @@ export class SpecCommits {
   /** Uncommitted files under the specification root and .specforge/ (staged, unstaged and untracked), sorted by path. */
   async status(repo: string): Promise<SpecFileStatus[]> {
     const out = await this.git.run(repo, [
+      ...READ_ONLY,
       'status',
       '--porcelain=v2',
       '-z',
@@ -85,7 +91,7 @@ export class SpecCommits {
   async runBase(repo: string): Promise<RunBase> {
     const [branch, out] = await Promise.all([
       this.git.run(repo, ['branch', '--show-current']),
-      this.git.run(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all']),
+      this.git.run(repo, [...READ_ONLY, 'status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all']),
     ]);
     let untrackedSpec = 0;
     let codeChanges = 0;

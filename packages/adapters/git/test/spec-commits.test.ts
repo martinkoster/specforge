@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpecCommits } from '../src/index.js';
@@ -185,5 +185,21 @@ describe('US-199 AC-3 (FR-172): Commit specification without a Git identity', ()
 
     expect(result.ok).toBe(true);
     expect(sh(repo, 'log', '-1', '--format=%an <%ae>')).toBe('SpecForge <specforge@localhost>');
+  });
+});
+
+describe('US-199 (FR-172): reading the run base takes no Git lock', () => {
+  it("status and runBase leave the index untouched, so the user's own Git commands never meet SpecForge's index.lock", async () => {
+    const repo = repoWithSpecs();
+    // A tracked file with a new modification time makes a plain `git status` refresh and rewrite the index.
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(repo, 'spec/02_requirements/fr.md'), later, later);
+    const index = readFileSync(join(repo, '.git', 'index'));
+    const commits = new SpecCommits();
+
+    await commits.status(repo);
+    await commits.runBase(repo);
+
+    expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true);
   });
 });

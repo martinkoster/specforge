@@ -52,6 +52,8 @@ describe('US-038 end-to-end: Kanban drag & drop', () => {
         if (now.x === from.x && now.y === from.y) break;
         from = now;
       }
+      // A board reload in between (shell-state refresh) can collapse the empty column again: expand it once more.
+      if (await strip.isVisible()) await strip.click();
       const to = (await target.boundingBox())!;
       await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
       await page.mouse.down();

@@ -243,7 +243,8 @@ export class ExecutionSpaceManager {
   }
 
   private async uncommittedWarning(repo: string): Promise<string[]> {
-    const status = (await this.git.run(repo, ['status', '--porcelain'])).split('\n').filter(Boolean);
+    // The user's main working copy: no index refresh under index.lock, which their own Git commands would fail on.
+    const status = (await this.git.run(repo, ['--no-optional-locks', 'status', '--porcelain'])).split('\n').filter(Boolean);
     return status.length > 0
       ? [`The main working copy has ${status.length} uncommitted change(s); they are not part of this run's base.`]
       : [];

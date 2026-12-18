@@ -38,6 +38,12 @@ export interface KanbanAreaProps {
   onReviewEpicClosed?(): void;
   /** Opens an artifact from the trace of a story (US-034). */
   onOpenArtifact?(path: string): void;
+  /** Opens the feature wizard pre-filled (rework story, new scope from a section edit). */
+  onCreateFeature?(text: string): void;
+  /** US-211: *Ask in chat* — a new chat thread with the story attached. */
+  onAskInChat?(story: { storyId: string; title: string; path: string }): void;
+  /** Opens the pending decisions from the story drawer. */
+  onOpenPending?(): void;
   /** Changes when the shell state is re-read (runs, decisions, transitions): the board is re-read too. */
   refreshKey?: unknown;
 }
@@ -63,6 +69,9 @@ export function KanbanArea({
   initialReviewEpic = null,
   onReviewEpicClosed,
   onOpenArtifact,
+  onCreateFeature,
+  onAskInChat,
+  onOpenPending,
   refreshKey,
 }: KanbanAreaProps) {
   const [board, setBoard] = useState<BoardData | undefined>();
@@ -229,6 +238,12 @@ export function KanbanArea({
       ) : (
         <KanbanBoard
           board={board}
+          session={session}
+          projectId={projectId}
+          {...(onOpenArtifact ? { onOpenArtifact } : {})}
+          {...(onCreateFeature ? { onCreateFeature } : {})}
+          {...(onAskInChat ? { onAskInChat } : {})}
+          {...(onOpenPending ? { onOpenPending } : {})}
           layout={layout ?? ((board.lanes?.length ?? 0) > 0 ? 'epic' : 'flat')}
           initialEpicFilter={initialEpicFilter}
           initialOpenStory={initialStory}

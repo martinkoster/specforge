@@ -1,6 +1,6 @@
 # SpecForge — Data Model
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-17
 
 SpecForge has two persistence layers (D2, ADR-004):
 
@@ -70,6 +70,7 @@ related_to:                 # non-blocking; plain IDs ([US-006]) are accepted, a
   - id: US-006
     rationale: Shares the session timeout setting
 branch: specforge/US-005    # set by SpecForge when a run starts (git mode)
+split_from: US-003          # Release 4 (D48): the story this one was split from
 ---
 ## Description
 As a … I want … so that …
@@ -83,6 +84,8 @@ Rules:
 - Execution sub-states (queued, running, failed …) are **not** written to files — they are DB-only and volatile per machine.
 - `blocked` (Release 4, D43, optional): the Blocked marker in SpecForge's own format — `blocked: "ADR-001 not yet approved"` (reason) or `blocked: true`; only with `status: backlog`; set and cleared only by a human action. Imported files express it through the status mapping instead (1.9).
 - Imported files (1.9): `kind`, `specforge` and `approval` may be missing; SpecForge writes only the key a human action changed, in the file's own vocabulary (FR-157); besides `status` (and `blocked`/`epic` on request), the only key SpecForge adds is `branch:` while the story is worked on — merge detection reads it from the index (D46 (4)). Removing a blocker section is the only body change, and only on the user's explicit choice (*Clear blocked*, FR-162; *Move to Ready* with settled story waits, D47/FR-174).
+- `superseded_by: [US-031, US-032]` (Release 4, D48, ADR-038): written by SpecForge only when a User keeps a split; the story then leaves the board (index: `story.superseded_by`) and stays read-only. The parts carry `split_from:`. Both keys are written with the minimal front-matter editor, also in imported files (they are the only keys besides `status`/`blocked`/`epic`/`branch` SpecForge adds there, and only on this explicit action).
+- **Section edits** (Release 4, D48, ADR-038): a section is a Markdown heading (any level ≥ 2 below the title, or the first `#` heading's body) up to the next heading of the same or a higher level; a drawer edit replaces exactly the lines of one section's body (or the `title` key / the `#` title line), keeping line endings and every other byte.
 - `stage` (Release 4, ADR-032) is written by SpecForge together with `status` and only while `status` is `in_progress`; `in_progress` means "in one of the pipeline's work stages" (Classic pipeline: the single stage `in_progress`). A missing `stage` on an `in_progress` story means the first stage of the story's pinned pass (files written before R4). An external change of `stage` is accepted only if it is a legal human move (`moveToStage`).
 
 ### 1.4 Epic file
@@ -396,6 +399,8 @@ Indexes: `(project_id, source_ref)`, `(project_id, target_ref)` — bidirectiona
 | epic_name | TEXT NULL | free `epic:` value that is no epic id (Release 4, D43; swimlane by name) |
 | status_value | TEXT NULL | the status value as written in the file when it differs from board_status (Release 4; for write-back and issues; D46: on the board rows, so a dependency wait — value `blocked` without the marker — is no own Backlog value) |
 | status_issue | TEXT NULL | why a foreign status value could not be mapped (Release 4; the story is shown in Backlog with this issue) |
+| superseded_by | TEXT NULL (JSON array) | from file (`superseded_by:`, Release 4, D48); a non-empty list keeps the story off the board and the dependency graph |
+| split_from | TEXT NULL | from file (`split_from:`, Release 4, D48) |
 Indexes: `(project_id, board_status)`, `(project_id, epic_id, board_status)` — board rendering and lanes.
 
 **story_state** (DB-only, **not** part of the rebuildable index — survives "Rebuild index"; US-007)
@@ -524,6 +529,7 @@ Index: `(decision) WHERE decision IS NULL` (partial) — pending prompts; `(run_
 | dod_items | TEXT (JSON) | `[{itemId, status, note}]` — DoD item reports (Release 3, FR-129) |
 | plan | TEXT NULL | plan of a planning stage (Release 4, FR-141) |
 | needs_correction | INTEGER DEFAULT 0 | set when an assumption is overridden (Release 4, FR-148) |
+| split_proposal | TEXT NULL (JSON) | `[{title, size, body, dependsOnParts: [index]}]` — the parts proposed by a `split` run (Release 4, FR-180); written to files only on *Keep* |
 | raw_result | TEXT | original structured payload |
 
 **review_decision**
@@ -619,6 +625,7 @@ Index: `(project_id, state)`.
 | agent_session_id | TEXT | |
 | created_at, last_used_at | TEXT | |
 | archived | INTEGER | |
+| context_paths | TEXT NULL (JSON array) | workspace-relative files attached to the thread (Release 4, FR-181: *Ask in chat* attaches the story file); added to the context of every message |
 Index: `(project_id, last_used_at DESC)`.
 
 **chat_message**
@@ -973,6 +980,7 @@ app_setup (1 row) · permission_rule (global | project) ──n project_rule_ove
 | Pipeline, Stage | `.specforge/pipeline.yaml`; project_pipeline (cache, last valid) | WS (DB = cache) |
 | PipelinePass | pipeline_pass | DB (workflow state, ADR-025) |
 | Story.stage | `stage:` front matter; story.stage_id (index) | WS |
+| Story.supersededBy / splitFrom | `superseded_by:` / `split_from:` front matter; story.superseded_by / split_from (index) | WS |
 | AgentQuestion (incl. assumptions) | agent_question | DB |
 | RunDecision | run_decision; rule texts from run_skill.rules_json | DB |
 | SpecificationMapping | `.specforge/mapping.yaml`; project.mapping_hash | WS (DB = change detection) |
@@ -985,4 +993,4 @@ No predecessor system — no data migration. Schema evolution via numbered SQL m
 
 **Release 3 migrations**: create `run_skill`, `check_confirmation`, `check_result`, `workshop_session`, `workshop_turn`; add `run_result.dod_items` and `project_settings.setup_checklist_dismissed`. All are workflow/execution state and never touched by *Rebuild index*.
 
-**Release 4 migrations** (after migration 41 `artifact_file_stamp`; numbered in the delivery order of D42): **42 `run_skill_rules`** — add `run_skill.rules_json` (US-149). **43 `run_decision`** — create `run_decision` (US-151). **44 `agent_question`** — create `agent_question`; extend the `run.status` and `story_state.exec_substate` checks by `awaiting_answer` (SQLite: table rebuild of the check constraint inside the migration transaction) (US-156). **45 `assumption_review`** — add `agent_question.override_json` and `run_result.needs_correction` (US-162). **46 `story_stage`** — add the index column `story.stage_id` (US-164; also in the rebuild DDL). **47 `project_pipeline`** — create `project_pipeline` (US-165). **48 `pipeline`** — create `pipeline_pass` (partial unique index `pipeline_pass_open`); add `run.stage_id`, `run.pass_id`, `run.stage_seq`, `run.stage_transition` (index `run_pass`), `queue_entry.stage_id`, `queue_entry.stage_transition`, `run_result.plan`, `execution_space.stage_base_ref` (US-166). **49 `stage_commit`** — add `run.stage_commit` (US-171). Existing runs keep `stage_id` NULL and are shown as Classic (`in_progress`); no `pipeline_pass` rows are back-filled — stories in flight at the upgrade finish their current run as Classic. `project.yaml` files without `createdWith` are treated as pre-R4 (Classic pipeline); SpecForge writes `createdWith` only when creating or adopting a project, as the release marker `R4` (format `R<n>`; a missing, earlier or unrecognised marker means Classic). All new tables are workflow/execution state and never touched by *Rebuild index*; `story.stage_id` is index data refilled from the files. **50 `specification_mapping`** (D43) — add `project.mapping_hash`, `story.blocked_reason` (NULL = not blocked; `''` = blocked without reason), `story.epic_name`, `story.status_value` and `story.status_issue`; the index is rebuilt (US-177). **51 `story_hash_without_blockers`** (D45) — `element.content_hash = NULL` for story elements: story hashes no longer include the blocker section, and the next index stores the new hash without reporting a change (no impact flags caused by the upgrade, US-193).
+**Release 4 migrations** (after migration 41 `artifact_file_stamp`; numbered in the delivery order of D42): **42 `run_skill_rules`** — add `run_skill.rules_json` (US-149). **43 `run_decision`** — create `run_decision` (US-151). **44 `agent_question`** — create `agent_question`; extend the `run.status` and `story_state.exec_substate` checks by `awaiting_answer` (SQLite: table rebuild of the check constraint inside the migration transaction) (US-156). **45 `assumption_review`** — add `agent_question.override_json` and `run_result.needs_correction` (US-162). **46 `story_stage`** — add the index column `story.stage_id` (US-164; also in the rebuild DDL). **47 `project_pipeline`** — create `project_pipeline` (US-165). **48 `pipeline`** — create `pipeline_pass` (partial unique index `pipeline_pass_open`); add `run.stage_id`, `run.pass_id`, `run.stage_seq`, `run.stage_transition` (index `run_pass`), `queue_entry.stage_id`, `queue_entry.stage_transition`, `run_result.plan`, `execution_space.stage_base_ref` (US-166). **49 `stage_commit`** — add `run.stage_commit` (US-171). Existing runs keep `stage_id` NULL and are shown as Classic (`in_progress`); no `pipeline_pass` rows are back-filled — stories in flight at the upgrade finish their current run as Classic. `project.yaml` files without `createdWith` are treated as pre-R4 (Classic pipeline); SpecForge writes `createdWith` only when creating or adopting a project, as the release marker `R4` (format `R<n>`; a missing, earlier or unrecognised marker means Classic). All new tables are workflow/execution state and never touched by *Rebuild index*; `story.stage_id` is index data refilled from the files. **50 `specification_mapping`** (D43) — add `project.mapping_hash`, `story.blocked_reason` (NULL = not blocked; `''` = blocked without reason), `story.epic_name`, `story.status_value` and `story.status_issue`; the index is rebuilt (US-177). **51 `story_hash_without_blockers`** (D45) — `element.content_hash = NULL` for story elements: story hashes no longer include the blocker section, and the next index stores the new hash without reporting a change (no impact flags caused by the upgrade, US-193). **52 `story_details`** (D48) — add `story.superseded_by`, `story.split_from` (index columns, refilled from the files by the next index), `run_result.split_proposal` and `chat_thread.context_paths`.

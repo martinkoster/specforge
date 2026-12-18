@@ -51,6 +51,8 @@ describe('US-025 end-to-end: edit and save an artifact', () => {
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
     await page.getByRole('button', { name: 'intent.md' }).click();
 
+    // US-219: the artifact opens rendered; the source is one tab away.
+    await page.getByRole('tab', { name: 'Source' }).click();
     const editor = page.locator('.cm-content');
     await editor.waitFor();
     // CodeMirror's injected styles must survive the renderer CSP (style-src 'self').
@@ -59,7 +61,7 @@ describe('US-025 end-to-end: edit and save an artifact', () => {
     // Cmd on macOS, Ctrl elsewhere (CodeMirror's `Mod` key and the editor's save shortcut).
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type('\n## Goals\n');
-    await page.getByRole('region', { name: 'Preview' }).getByRole('heading', { name: 'Goals' }).waitFor();
+    await page.getByText('Unsaved changes').waitFor();
     await page.keyboard.press('ControlOrMeta+S');
     await page.getByText('Saved', { exact: true }).waitFor();
 

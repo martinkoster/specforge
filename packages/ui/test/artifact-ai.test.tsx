@@ -174,3 +174,36 @@ describe('US-029: quality check panel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No agent adapter.');
   });
 });
+
+describe('US-207 AC-3: keeping a change to a Ready story asks first', () => {
+  it('shows the Backlog confirmation and keeps with backToBacklog', async () => {
+    const keep = vi.fn(async ({ backToBacklog }: { backToBacklog?: boolean }) =>
+      backToBacklog
+        ? { ok: true as const }
+        : {
+            ok: false as const,
+            confirm: 'back_to_backlog' as const,
+            stories: ['US-001'],
+            reason: 'US-001 goes back to Backlog until you approve it again.',
+          },
+    );
+    const { server, onChanged } = await renderPanel({
+      'specs.refine': async () => ({ ok: true as const, runId: 'r1' }),
+      'specs.review': async ({ runId }) => review(runId),
+      'specs.keep': keep,
+    });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Refine instruction' }), 'Tighten.');
+    await userEvent.click(screen.getByRole('button', { name: 'Refine with AI' }));
+    act(() => server.emit('spec.reviewReady', { projectId: 'p1', runId: 'r1', state: 'open' }));
+    const dialog = await screen.findByRole('dialog', { name: `Review changes in ${PATH}` });
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
+    const confirm = await within(dialog).findByRole('region', { name: 'Back to Backlog' });
+    expect(confirm).toHaveTextContent('US-001 goes back to Backlog until you approve it again.');
+    expect(onChanged).not.toHaveBeenCalled();
+
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Keep and move to Backlog' }));
+    expect(keep).toHaveBeenLastCalledWith(expect.objectContaining({ runId: 'r1', backToBacklog: true }));
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+});

@@ -14,7 +14,9 @@ export type RunKind =
   | 'workshop'
   | 'connection_test'
   | 'implement'
-  | 'correct';
+  | 'correct'
+  /** Story split proposal (US-209): read-only, result field `split`. */
+  | 'split';
 
 export interface AgentCapabilities {
   /** Sessions can be resumed by id (corrections, chat threads). */

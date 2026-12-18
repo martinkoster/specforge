@@ -1,6 +1,6 @@
 # SpecForge — UI Design Concept
 
-**Last updated:** 2026-12-08  
+**Last updated:** 2026-12-17  
 **Status:** Approved direction (intent D25); implemented by US-069 – US-077  
 **Related:** NFR-020 (accessibility), NFR-033 (visual design system), FR-117 (theme), ADR-023 (styling technique), `user_flows.md` UF-00 – UF-28; §8 Release 4 patterns (D36–D39)
 
@@ -84,7 +84,7 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 - **Light** and **dark** are both first-class; both meet AA (NFR-020) and are covered by the automated contrast check.
 - Default is **System** (follows the OS via `prefers-color-scheme`). *Settings → Appearance* offers **System / Light / Dark** (FR-117). The choice is applied immediately without restart, persists across restarts, and is applied before the first paint (no flash of the wrong theme).
 - Mechanism: the main process sets Electron's `nativeTheme.themeSource` (`system` / `light` / `dark`), so `prefers-color-scheme` in the renderer, native scrollbars, form controls and title bar all follow one setting. Tokens switch with `@media (prefers-color-scheme: dark)`; `color-scheme` is set per theme.
-- Third-party views use the same tokens: CodeMirror editor and merge view (theme extension reading CSS variables), React Flow (CSS variables for nodes, edges, background), log view ANSI palette (light and dark variants with AA contrast).
+- Third-party views use the same tokens: CodeMirror editor and merge view (theme extension reading CSS variables), the Milkdown rendered editor (Release 4, D49: plain CSS for its ProseMirror nodes in `components/markdown-editor.css`), React Flow (CSS variables for nodes, edges, background), log view ANSI palette (light and dark variants with AA contrast).
 
 ## 4. Layout
 
@@ -110,7 +110,7 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 - **Top bar**: app mark, project switcher (dropdown with recent projects), VCS badge, run indicator and pending-decisions bell with counter (pill), *n spec files changed → Commit* as a subtle button.
 - **Page header**: title, optional description, actions right-aligned (one primary at most).
 - **Banners** (limited mode, non-git warning) sit full-width under the top bar as callouts, not as plain text.
-- **Right drawer** (trace panel, story drawer): 400 px, `--surface`, `--shadow-lg`, slides in (motion tokens), closes with Esc.
+- **Right drawer** (trace panel, story drawer): 400 px, `--surface`, `--shadow-lg`, slides in (motion tokens), closes with Esc. The story drawer (Release 4, D48) is wider and resizable — §8.8.
 - Minimum window 1024 × 640; below 1280 px width the sidebar collapses to icons automatically.
 
 ### 4.2 Content patterns
@@ -163,7 +163,7 @@ packages/ui/src/styles/
 
 - **Cascade layers** keep specificity flat: areas may adapt components only through tokens or documented modifiers; no `!important` except in `utilities` and reduced-motion.
 - **Naming**: component classes with variant modifiers (`.btn .btn-primary .btn-sm`, `.badge .badge-success`, `.callout .callout-warning`); area classes prefixed by area (`.kanban-card`, `.run-tile`). State via ARIA/data attributes where possible (`[aria-current='page']`, `[aria-selected]`, `[data-state='open']` from Radix, `[aria-invalid]`) rather than extra classes.
-- **CSP**: the renderer CSP stays `style-src 'self'` plus the per-session nonce for CodeMirror; static CSS only, no CSS-in-JS runtime, no inline `style` attributes in markup (React `style` props are applied via the CSSOM and may be used by libraries such as Radix positioning and React Flow).
+- **CSP**: the renderer CSP stays `style-src 'self'` plus the per-session nonce for CodeMirror (Milkdown/ProseMirror need none — spike S5); static CSS only, no CSS-in-JS runtime, no inline `style` attributes in markup (React `style` props are applied via the CSSOM and may be used by libraries such as Radix positioning and React Flow).
 - **Guardrails** (NFR-033): a lint check (stylelint or a small repository check) rejects colour, shadow and font-size literals outside `tokens.css`; the E2E contrast check (axe `color-contrast`) runs in **both** themes for all primary areas; component styles are demonstrated on an internal, test-only gallery page used for visual smoke checks.
 
 ## 7. Accessibility checklist (applies to every story of this concept)
@@ -224,3 +224,24 @@ Principles for all R4 surfaces: **progressive disclosure** (counts and chips fir
 ### 8.7 Request corrections with stage choice (FR-144)
 
 - Dialog: feedback textarea (pre-filled with failed DoD items and overridden assumptions as a bullet list), **Return to stage** select (stage name + write-scope icon; default the last stage that changed code), a muted note listing the stages that will run again ("Test will run again afterwards"), actions *Cancel* · **Request corrections**.
+
+### 8.8 Story drawer (FR-176 – FR-182, UF-29)
+
+- **Width**: 640 px default, resizable by a 6 px drag handle on the left edge (`col-resize` cursor, focusable, ←/→ 16 px steps, Home/End = min/max) between 480 px and 75 % of the window; remembered in the renderer's `localStorage` (`specforge.storyDrawer.width`, like the board's stage view). Slide-in with the motion tokens, none under reduced motion.
+- **Header** (sticky): id (mono, `--text-muted`), title (`--text-lg`, editable like a section), status badge (stage / sub-state) and approval badge; action bar on the right: *Edit* (secondary, when one section is in view: edits the first), **AI ▾** menu (`Sparkles`: *Refine with AI*, *AI review*, *Split story*, *Ask in chat*; disabled items carry the reason as tooltip), *Maximize* / *Restore* (`Maximize2` / `Minimize2`), *Close* (`X`).
+- **Tabs** (`role="tablist"`): *Details* (badge = open findings), *Activity*, *Trace*.
+- **Properties** (Details, top): two-column definition list — Size, Epic (chip), Requirements / Design (chips, open the trace target), Depends on (dependency editor as today), Blocked (marker with actions).
+- **Sections**: one block per Markdown section, heading as in the file; acceptance criteria render as a read-only checklist. Hover/focus shows a pencil icon button and a `⋯` menu (*Refine this section with AI*). Editing replaces the block with the Markdown editor (CodeMirror, auto height up to 60 % of the drawer, then scrolls) and *Save* (primary) · *Cancel*; unsaved state shows a dot in the section heading.
+- **Read-only states**: `Callout` info at the top of *Details* (In Progress / Review: "Changes would not reach the running agent — use *Request corrections*"; Done: *Create rework story*; superseded: "Split into …" with links).
+- **AI run inline**: a compact run row (spinner, *Refining acceptance criteria…*, *Cancel*, questions chip) under the header while a run of this story's drawer is active; the review opens in the existing *Review changes* dialog.
+- **Findings**: `Callout` warning listing findings (severity badge, location link, text, *Apply fix*, *Dismiss*); the located section gets an `--accent-subtle` outline for 2 s after the link is used.
+- **Full view**: the same component in a page container over the board (`--surface`, max content width 960 px centred), *Restore* in the header.
+
+### 8.9 Markdown document editor (FR-183 – FR-187, UF-30)
+
+- One component `MarkdownDocumentEditor` for every Markdown editor (artifact editor, intent-workshop draft, story-drawer section, skill text); replaces the `.split` layout of the artifact editor — the document uses the full width (reading width max 860 px, centred, in the artifact editor).
+- **Rendered view** (Milkdown): typography as `.markdown-preview` today (tokens only); the caret block gets no extra chrome; block handle `⋮⋮` (`--text-subtle`) appears on hover/focus left of a block and opens a `Menu` (*Turn into…*, *Delete block*); tables show a small toolbar above the focused table (add row/column, delete row/column, alignment).
+- **Protected source block**: monospace on `--bg-subtle`, `--radius-md`, label *Source* (`--text-xs`, `--text-muted`) top-right with *Edit in Source*.
+- **Properties bar** (front matter): one row of `StatusBadge`s (status, approval) and key–value chips (size, epic, links, dependencies; *More* for other keys), `--bg-subtle`, bottom border; chips that name an element are links; *Edit in Source* (ghost button).
+- **Bottom tab bar** (sticky at the editor's bottom edge, 32 px, `--border` top): segmented tabs *Rendered* · *Source* (`role="tablist"`, Ctrl/Cmd+/ in the tooltip), right-aligned save state and, where offered, *Save*. In the drawer's section editor the tab bar sits under the section with *Save* · *Cancel*.
+- **Focus**: switching views keeps keyboard focus in the editor; the tab bar is reachable with Tab after the editor (F6 jumps to it).

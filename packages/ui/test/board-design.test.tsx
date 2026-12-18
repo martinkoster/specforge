@@ -224,7 +224,10 @@ describe('US-092 AC-2: rework stories on cards and in the drawer', () => {
     expect(screen.getByRole('article', { name: 'US-023 Story US-023' })).toHaveTextContent('Reworks US-008');
 
     await userEvent.click(screen.getByRole('button', { name: 'Open US-008' }));
-    expect(screen.getByRole('dialog', { name: 'US-008 Story US-008' })).toHaveTextContent('Reworked by US-023');
+    // US-203: the drawer's *Activity* tab holds the rework links.
+    const drawer = screen.getByRole('dialog', { name: 'US-008 Story US-008' });
+    await userEvent.click(within(drawer).getByRole('tab', { name: 'Activity' }));
+    expect(drawer).toHaveTextContent('Reworked by US-023');
   });
 });
 

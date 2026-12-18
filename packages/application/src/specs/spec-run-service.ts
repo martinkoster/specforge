@@ -92,7 +92,17 @@ export interface SpecRunDeps {
   env(projectId: string): Promise<{ env: Record<string, string>; secrets: string[] }>;
   config(projectId: string): RunConfig;
   permissions: { ask(run: PermissionRunContext, ask: PermissionAsk): Promise<PermissionAnswer> };
-  approvals: { markDraftAfterAiChange(projectId: string, paths: readonly string[], runId: string): Promise<void> };
+  approvals: {
+    /** `backToBacklog`: Ready stories that also go back to Backlog in the same write (US-207 AC-3). */
+    markDraftAfterAiChange(
+      projectId: string,
+      paths: readonly string[],
+      runId: string,
+      options?: { backToBacklog?: readonly string[] },
+    ): Promise<void>;
+  };
+  /** Stories in Ready among the paths (US-207 AC-3): a kept change sends them back to Backlog. */
+  readyStories?(projectId: string, paths: readonly string[]): ReadonlyArray<{ storyId: string; path: string }>;
   reindex(projectId: string, paths: readonly string[]): Promise<void>;
   /** A workspace writer started or ended (→ Scheduler `WorkspaceWriterChanged`, FR-116b). */
   onWritersChanged(projectId: string): void;
@@ -153,13 +163,18 @@ export type StartResult = { ok: true; runId: string } | { ok: false; reason: str
 /** Folder snapshotted for a run: the target folder, or the folder of a refined artifact. */
 const snapshotFolder = (target: string): string => (target.endsWith('.md') ? target.slice(0, target.lastIndexOf('/')) : target);
 const overlapping = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-export type ReviewResult = { ok: true } | { ok: false; reason: string };
+export type ReviewResult =
+  | { ok: true }
+  | { ok: false; reason: string }
+  /** US-207 AC-3: keeping would put a Draft story in Ready; confirm with `backToBacklog`. */
+  | { ok: false; reason: string; confirm: 'back_to_backlog'; stories: string[] };
 
 const REVIEWABLE: ReadonlySet<SpecReviewState> = new Set(['open', 'failed', 'cancelled']);
 const NO_ADAPTER = 'No agent adapter is available to run specification generation yet.';
 
 export class SpecRunService {
   private readonly active = new Map<string, Promise<void>>();
+  private readonly cancels = new Map<string, () => Promise<void>>();
   /** Workspace snapshots of running analyze runs (US-080 AC-5). */
   private readonly guards = new Map<string, string>();
 
@@ -249,21 +264,35 @@ export class SpecRunService {
    * Keep: the changed artifacts are re-indexed and need a new human approval (Draft, `generated_by`). Refused while
    * questions of the run are open (US-160 AC-4) unless `withoutAnswers`, which cancels them.
    */
-  async keep(runId: string, options: { withoutAnswers?: boolean } = {}): Promise<ReviewResult> {
+  async keep(runId: string, options: { withoutAnswers?: boolean; backToBacklog?: boolean } = {}): Promise<ReviewResult> {
     const review = this.reviewable(runId);
     if (!review.ok) return review;
+    const paths = review.record.files.filter((f) => f.change !== 'D').map((f) => f.path);
+    // US-207 AC-3: no Draft story is ever in Ready — a kept change sends Ready stories back to Backlog, after asking.
+    const ready = this.deps.readyStories?.(review.record.projectId, paths) ?? [];
+    if (ready.length > 0 && !options.backToBacklog) {
+      const ids = ready.map((r) => r.storyId);
+      const verb = ids.length === 1 ? 'goes' : 'go';
+      return {
+        ok: false,
+        confirm: 'back_to_backlog',
+        stories: ids,
+        reason: `${ids.join(', ')} ${verb} back to Backlog until you approve ${ids.length === 1 ? 'it' : 'them'} again.`,
+      };
+    }
     const open = this.openQuestions(runId);
     if (open > 0 && !options.withoutAnswers) {
       const count = open === 1 ? '1 question of this run is' : `${open} questions of this run are`;
       return { ok: false, reason: `${count} still open. Answer them or keep without answers.` };
     }
     if (open > 0) this.deps.questions?.cancelRun(runId);
-    const paths = review.record.files.filter((f) => f.change !== 'D').map((f) => f.path);
     await this.deps.reindex(
       review.record.projectId,
       review.record.files.map((f) => f.path),
     );
-    await this.deps.approvals.markDraftAfterAiChange(review.record.projectId, paths, runId);
+    await this.deps.approvals.markDraftAfterAiChange(review.record.projectId, paths, runId, {
+      backToBacklog: ready.map((r) => r.path),
+    });
     this.save({ ...review.record, state: 'kept' });
     this.deps.onKept?.(review.record);
     return { ok: true };
@@ -301,6 +330,14 @@ export class SpecRunService {
     });
     if (!started.ok) this.save({ ...record });
     return started;
+  }
+
+  /** Cancels an active run (US-207 AC-2); its review ends *cancelled* and can still be discarded. */
+  async cancel(runId: string): Promise<ReviewResult> {
+    const cancel = this.cancels.get(runId);
+    if (!cancel) return { ok: false, reason: `Run ${runId} is not active.` };
+    await cancel();
+    return { ok: true };
   }
 
   /** Waits for the active runs (tests, shutdown). */
@@ -383,6 +420,7 @@ export class SpecRunService {
       .catch((e: unknown) => this.finish(record, 'failed', e instanceof Error ? e.message : String(e)))
       .finally(() => {
         this.active.delete(runId);
+        this.cancels.delete(runId);
         deps.onWritersChanged(r.projectId);
       });
     this.active.set(runId, done);
@@ -395,7 +433,7 @@ export class SpecRunService {
     space: { root: string; nonGit: boolean },
     { prompt, skill }: { prompt: string; skill: EffectiveSkill | undefined },
   ): Promise<void> {
-    const outcome = await runAgent(adapter, this.deps, {
+    const run = runAgent(adapter, this.deps, {
       runId: record.runId,
       projectId: record.projectId,
       kind: record.kind,
@@ -405,7 +443,9 @@ export class SpecRunService {
       writeScope: record.target,
       skills: skill ? [skill.uses] : [],
       questions: true,
-    }).done;
+    });
+    this.cancels.set(record.runId, () => run.cancel());
+    const outcome = await run.done;
     if (outcome.status === 'completed') return this.finish(record, 'open', null);
     if (outcome.status === 'failed') return this.finish(record, 'failed', outcome.reason);
     return this.finish(record, 'cancelled', 'The run was cancelled.');

@@ -1,0 +1,329 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Markdown document editor (US-216, FR-183/FR-184, ui_design_concept.md §8.9): the rendered Milkdown/ProseMirror view,
+   the bottom tab bar Rendered · Source. ProseMirror's base rules are included here (it injects no stylesheet, S5). */
+@layer components {
+  .markdown-document {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .markdown-document > .markdown-editor {
+    border: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .markdown-document-rendered {
+    min-height: 24rem;
+  }
+
+  .rendered-editor {
+    position: relative;
+    padding: var(--space-4) var(--space-5);
+  }
+
+  /* Toolbar above the focused table (§8.9); `top` is set by the editor plugin. */
+  .table-toolbar {
+    position: absolute;
+    left: var(--space-5);
+    z-index: var(--z-sticky);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .table-toolbar[hidden] {
+    display: none;
+  }
+
+  /* ProseMirror base rules */
+  .rendered-editor-content {
+    position: relative;
+    max-width: 860px;
+    margin: 0 auto;
+    color: var(--text);
+    line-height: var(--leading-lg);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font-variant-ligatures: none;
+    outline: none;
+  }
+
+  .rendered-editor-content pre {
+    white-space: pre-wrap;
+  }
+
+  .rendered-editor-content li {
+    position: relative;
+  }
+
+  .rendered-editor-content h1,
+  .rendered-editor-content h2,
+  .rendered-editor-content h3,
+  .rendered-editor-content h4 {
+    margin: var(--space-5) 0 var(--space-2);
+    line-height: var(--leading-md);
+  }
+
+  .rendered-editor-content p,
+  .rendered-editor-content ul,
+  .rendered-editor-content ol,
+  .rendered-editor-content blockquote,
+  .rendered-editor-content table {
+    margin: 0 0 var(--space-3);
+  }
+
+  .rendered-editor-content ul,
+  .rendered-editor-content ol {
+    padding-left: var(--space-5);
+  }
+
+  .rendered-editor-content li[data-item-type='task'] {
+    list-style: none;
+  }
+
+  .rendered-editor-content li[data-item-type='task']::before {
+    position: absolute;
+    left: calc(-1 * var(--space-5));
+    width: 1em;
+    height: 1em;
+    margin-top: 0.3em;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    content: '';
+    cursor: pointer;
+  }
+
+  .rendered-editor-content li[data-item-type='task'][data-checked='true']::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .rendered-editor-content blockquote {
+    padding-left: var(--space-3);
+    border-left: 3px solid var(--border-strong);
+    color: var(--text-muted);
+  }
+
+  .rendered-editor-content code {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .rendered-editor-content pre {
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+  }
+
+  .rendered-editor-content pre code {
+    padding: 0;
+    background: none;
+  }
+
+  .rendered-editor-content table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+  }
+
+  .rendered-editor-content th,
+  .rendered-editor-content td {
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .rendered-editor-content a {
+    color: var(--accent-text);
+  }
+
+  .rendered-editor-content .ProseMirror-selectednode {
+    outline: 2px solid var(--accent);
+  }
+
+  .rendered-editor-content .ProseMirror-gapcursor {
+    display: none;
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .rendered-editor-content.ProseMirror-focused .ProseMirror-gapcursor {
+    display: block;
+  }
+
+  .rendered-focus {
+    border-radius: var(--radius-sm);
+    outline: 2px solid var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  /* Bottom tab bar */
+  .editor-tabbar {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--control-md);
+    padding: 0 var(--space-2);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: var(--bg-subtle);
+  }
+
+  .editor-tabs {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .editor-tab {
+    min-height: var(--control-sm);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-top: 2px solid transparent;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+
+  .editor-tab:hover {
+    color: var(--text);
+  }
+
+  .editor-tab[aria-selected='true'] {
+    border-top-color: var(--accent);
+    color: var(--text);
+  }
+
+  .editor-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .editor-tabbar-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+}
+
+/* Protected source blocks (US-217, FR-187) */
+@layer components {
+  .protected-block {
+    margin: 0 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+  }
+
+  .protected-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-1) var(--space-2) 0;
+    user-select: none;
+  }
+
+  .protected-label {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .rendered-editor-content .protected-text {
+    margin: 0;
+    padding: var(--space-1) var(--space-3) var(--space-2);
+    background: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+}
+
+/* Properties bar (US-218, §8.9): the front matter as badges and chips, read-only. */
+@layer components {
+  .properties-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle);
+    font-size: var(--text-sm);
+  }
+
+  .property {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .property-key {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .property-chip {
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--bg);
+    color: var(--text);
+    font-size: var(--text-xs);
+  }
+
+  .property-link {
+    cursor: pointer;
+    color: var(--accent-text);
+  }
+
+  .property-link:hover {
+    border-color: var(--accent);
+  }
+
+  .property-link:focus-visible,
+  .properties-more-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .properties-more {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .properties-more[open] {
+    display: flex;
+    flex-basis: 100%;
+  }
+
+  .properties-more-toggle {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .properties-edit {
+    margin-left: auto;
+  }
+}

@@ -1,6 +1,6 @@
 # Requirements Summary
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ## Releases
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-16
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
 | R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint, focused dashboard and chat area, faster start with splash screen) | 10 | 9 | 1 | 0 |
-| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping | 20 | 15 | 4 | 0 |
+| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping; story details with editing and AI actions in the board drawer; rendered Markdown editing | 25 | 19 | 7 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -193,6 +193,18 @@ Priorities are MoSCoW within the release they belong to.
 | FR-173 | Classic runs commit their work | Must Have | R4 | Active |
 | FR-174 | Settled blocker sections on Move to Ready | Should Have | R4 | Active |
 | FR-175 | Count rows in wide tables | Could Have | R4 | Active |
+| FR-176 | Story details in the board drawer | Must Have | R4 | Active |
+| FR-177 | Edit a story section in the drawer | Must Have | R4 | Active |
+| FR-178 | Refine a story with AI from the drawer | Should Have | R4 | Active |
+| FR-179 | AI review of a story from the drawer | Should Have | R4 | Active |
+| FR-180 | Split a story with AI | Could Have | R4 | Active |
+| FR-181 | Ask the chat about a story | Could Have | R4 | Active |
+| FR-182 | Full view of a story | Could Have | R4 | Active |
+| FR-183 | Rendered Markdown editing by default | Must Have | R4 | Active |
+| FR-184 | Switch between rendered and source view | Must Have | R4 | Active |
+| FR-185 | Only changed blocks are rewritten | Must Have | R4 | Active |
+| FR-186 | Properties bar for front matter | Should Have | R4 | Active |
+| FR-187 | Protected source blocks | Should Have | R4 | Active |
 
 ## Non-Functional Requirements
 
@@ -239,6 +251,8 @@ Priorities are MoSCoW within the release they belong to.
 | NFR-039 | Zero-configuration pipeline start | Usability | Should Have | R4 | Active |
 | NFR-040 | Traceability of stage decisions | Maintainability | Should Have | R4 | Active |
 | NFR-041 | Import fidelity | Reliability | Must Have | R4 | Active |
+| NFR-042 | Story drawer responsiveness and keyboard access | Usability | Should Have | R4 | Active |
+| NFR-043 | Rendered editing fidelity and speed | Reliability | Must Have | R4 | Active |
 
 ## Constraints
 
@@ -264,7 +278,7 @@ Priorities are MoSCoW within the release they belong to.
 ## Open questions / assumptions to confirm
 | # | Item | Assumption made |
 |---|------|-----------------|
-| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-041); confirm or adjust |
+| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-043); confirm or adjust |
 | A2 | Artifact lifecycle states | Draft → Approved (FR-013); any edit by AI resets to Draft |
 | A3 | Board transitions beyond §5.4 | Transition matrix in FR-021 (incl. In Progress → Ready on cancel) |
 | A4 | Approval policies vs. interactive relay | Rule-based auto-allow/deny is permitted on top of D3 (FR-051, Must Have); default relays everything |
@@ -311,3 +325,6 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-12-16 | Intent D45 (second pmd trial, Release 4): added FR-165 (clearing a blocker without a Backlog status value, Should), FR-166 (status and blocker edits do not flag impact, Should), FR-167 (index files kept in step with written statuses, Should), FR-168 (next step respects later phases, Could); R4 totals 19 Must / 11 Should / 2 Could. |
 | 2026-12-16 | Intent D46 (third pmd trial, Release 4): added FR-169 (dependency waits are no own Backlog value, Should), FR-170 (SpecForge's words in the project's spelling, Should), FR-171 (no empty count rows of SpecForge's words, Could); R4 totals 19 Must / 13 Should / 3 Could. |
 | 2026-12-16 | Intent D47 (fourth pmd trial, Release 4): added FR-172 (what runs do not see, Should), FR-173 (Classic runs commit their work, Must), FR-174 (settled blocker sections on Move to Ready, Should), FR-175 (count rows in wide tables, Could); R4 totals 20 Must / 15 Should / 4 Could. |
+| 2026-12-17 | Intent D48 (story details on the board, Release 4): added FR-176 (story details in the board drawer, Must), FR-177 (edit a story section in the drawer, Must), FR-178 (refine a story with AI from the drawer, Should), FR-179 (AI review of a story from the drawer, Should), FR-180 (split a story with AI, Could), FR-181 (ask the chat about a story, Could), FR-182 (full view of a story, Could) and NFR-042 (story drawer responsiveness and keyboard access, Should); R4 totals 22 Must / 17 Should / 7 Could. |
+| 2026-12-17 | Intent D49 (rendered Markdown editing with Milkdown, Release 4): added FR-183 (rendered Markdown editing by default, Must), FR-184 (switch between rendered and source view, Must), FR-185 (only changed blocks are rewritten, Must), FR-186 (properties bar for front matter, Should), FR-187 (protected source blocks, Should) and NFR-043 (rendered editing fidelity and speed, Must); FR-177's inline editor is the shared editor of FR-183. R4 totals 25 Must / 19 Should / 7 Could. |
+| 2026-12-17 | NFR-043 measure adjusted by the product owner after measuring the Milkdown editor (US-221): files up to 50 KB editable within 500 ms, up to 200 KB within 2 s (was: 200 KB within 500 ms; measured p95 ≈ 0.27 s / ≈ 1.5 s). Priority and release unchanged. |

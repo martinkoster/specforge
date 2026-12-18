@@ -226,6 +226,7 @@ describe('US-171 AC-1: the stage timeline in the story drawer', () => {
     render(<KanbanBoard board={withWaiting} onMove={vi.fn()} onStageAction={onStageAction} renderTimeline={renderTimeline} />);
     await user.click(screen.getByRole('button', { name: 'Open US-002' }));
     const drawer = await screen.findByRole('dialog', { name: /US-002/ });
+    await user.click(within(drawer).getByRole('tab', { name: 'Activity' }));
     expect(within(drawer).getByText('Timeline of US-002')).toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: 'Move to Build' }));
     expect(onStageAction).toHaveBeenCalledWith('US-002', { kind: 'moveTo', stageId: 'build' });

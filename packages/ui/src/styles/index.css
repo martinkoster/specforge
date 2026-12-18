@@ -17,6 +17,7 @@
 @import './components/decision-log.css';
 @import './components/question-card.css';
 @import './components/stage-timeline.css';
+@import './components/markdown-editor.css';
 @import './areas/shell.css';
 @import './areas/start.css';
 @import './areas/projects.css';

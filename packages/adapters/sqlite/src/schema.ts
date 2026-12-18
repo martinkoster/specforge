@@ -176,7 +176,8 @@ const ARTIFACT_TABLE: IndexTable = {
 /**
  * US-164: `stage_id` caches the `stage` front-matter of In Progress stories (migration 46). US-177 (migration 50, D43):
  * the Blocked marker (`blocked_reason`, NULL = not blocked), a free epic name, and the status as written in the file
- * when it differs from the board status (with the issue when the value is unknown).
+ * when it differs from the board status (with the issue when the value is unknown). US-209 (migration 52): a split
+ * story's parts (`superseded_by`, JSON array) and a part's original (`split_from`).
  */
 const STORY_TABLE: IndexTable = {
   name: 'story',
@@ -196,6 +197,8 @@ const STORY_TABLE: IndexTable = {
       epic_name text,
       status_value text,
       status_issue text,
+      superseded_by text,
+      split_from text,
       primary key (project_id, story_id)
     );
     create index story_by_status on story (project_id, board_status);
@@ -1022,6 +1025,16 @@ export const MIGRATIONS: readonly Migration[] = [
     // US-193 (FR-166, D45): story content hashes no longer include the blocker section. Forgetting the stored ones lets
     // the next index store the new hash without reporting a change (no impact flags caused by the upgrade).
     sql: `update element set content_hash = null where type = 'story';`,
+  },
+  {
+    version: 52,
+    name: 'story_details',
+    // US-209 / US-211 (D48, ADR-038): split stories (`superseded_by` / `split_from` front matter, index columns), the
+    // split proposal of a split run, and the context files of a chat thread.
+    sql: `alter table story add column superseded_by text;
+    alter table story add column split_from text;
+    alter table run_result add column split_proposal text check (split_proposal is null or json_valid(split_proposal));
+    alter table chat_thread add column context_paths text not null default '[]' check (json_valid(context_paths));`,
   },
 ];
 

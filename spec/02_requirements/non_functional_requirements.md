@@ -335,6 +335,22 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Priority**: Must Have
 **Release**: R4
 
+
+### NFR-042: Story drawer responsiveness and keyboard access
+**Category**: Usability
+**Description**: The story drawer (D48) opens quickly and can be used completely without a mouse.
+**Source**: D48 (1) "JIRA-style … slides in from the right"; NFR-020 accessibility basics.
+**Measure**: On the NFR-013 project (200 stories) the drawer shows the story's rendered content within 300 ms after the click (95th percentile, measured in the renderer); resizing works with the keyboard (focused edge, ←/→ in 16 px steps), tabs, section editing, *Save* / *Cancel*, AI actions and *Maximize* are reachable by Tab and operable with Enter/Space/Esc; axe-core reports no violations (including `color-contrast` in light and dark); the slide-in respects reduced motion.
+**Priority**: Should Have
+**Release**: R4
+
+### NFR-043: Rendered editing fidelity and speed
+**Category**: Reliability
+**Description**: The rendered Markdown editor (D49) never changes what the user did not edit and opens documents quickly.
+**Source**: D49 (3) "unchanged blocks keep their original bytes, so diffs stay small and imported files keep their format"; NFR-041.
+**Measure**: Opening and saving every Markdown file of this repository's `spec/` and `.claude/skills/` and of the pmd import fixture without edits changes 0 bytes (automated test); after editing one block, only that block's lines differ (property tests over generated documents: CRLF/LF, `*`/`-`/`+` bullets, loose/tight lists, tables with alignment, nested lists, code fences); a specification file of up to 50 KB is editable in the rendered view within 500 ms after selection and one of up to 200 KB within 2 s (95th percentile, renderer marks; budget split on 2026-12-17 after measuring ≈ 0.27 s for 50 KB and ≈ 1.5 s for 200 KB); Milkdown loads as a lazy chunk and the renderer's start chunk stays within the US-147 budget.
+**Priority**: Must Have
+**Release**: R4
 ---
 
 ## Portability and installation

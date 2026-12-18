@@ -22,11 +22,13 @@ export function editFrontMatter(content: string, mutate: (doc: Document) => void
   return `---\n${doc.toString()}---\n${body}`;
 }
 
-/** A key's new value: a text or flag; `null` removes the key; `undefined` leaves it alone. */
-export type FrontMatterValue = string | boolean | null | undefined;
+/** A key's new value: a text, flag or list of texts (a flow sequence); `null` removes the key; `undefined` leaves it alone. */
+export type FrontMatterValue = string | boolean | readonly string[] | null | undefined;
 
-const scalar = (value: string | boolean): string =>
+const text = (value: string | boolean): string =>
   typeof value === 'boolean' ? String(value) : stringify(value, { lineWidth: 0 }).trimEnd();
+const scalar = (value: string | boolean | readonly string[]): string =>
+  typeof value === 'object' ? `[${value.map(text).join(', ')}]` : text(value);
 const keyLine = (key: string) => new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:(.*)$`);
 /** Lines that belong to a block value: indented lines and sequence items. */
 const CONTINUATION = /^(?:[ \t]+\S|-(?:\s|$))/;
@@ -38,10 +40,10 @@ const CONTINUATION = /^(?:[ \t]+\S|-(?:\s|$))/;
  */
 export function setFrontMatterKeys(content: string, changes: Record<string, FrontMatterValue>): string {
   const eol = content.includes('\r\n') ? '\r\n' : '\n';
-  const entries = Object.entries(changes).filter((e): e is [string, string | boolean | null] => e[1] !== undefined);
+  const entries = Object.entries(changes).filter((e): e is [string, string | boolean | readonly string[] | null] => e[1] !== undefined);
   const lines = content.split(eol);
   if (lines[0] !== '---') {
-    const written = entries.filter((e): e is [string, string | boolean] => e[1] !== null);
+    const written = entries.filter((e): e is [string, string | boolean | readonly string[]] => e[1] !== null);
     if (written.length === 0) return content;
     return ['---', ...written.map(([k, v]) => `${k}: ${scalar(v)}`), '---', content].join(eol);
   }

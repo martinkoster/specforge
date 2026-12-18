@@ -261,3 +261,34 @@ describe('US-139: the chat as its own area', () => {
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeDisabled();
   });
 });
+
+describe('US-211 AC-2: Ask in chat opens a thread with the story attached', () => {
+  it('creates "US-xxx: title" with the story as context, shows it attached and focuses the message field; nothing is sent', async () => {
+    const create = vi.fn(async () => ({ id: 't2', title: 'US-010: Login' }));
+    const send = vi.fn();
+    const onStarted = vi.fn();
+    const path = 'spec/04_user_stories/US-010-login.md';
+    const core = await fakeCoreWithEvents({
+      'chat.threads': async () => [
+        { id: 't2', title: 'US-010: Login', updatedAt: '2026-12-17T10:00:00.000Z', active: false, contextPaths: [path] },
+      ],
+      'chat.messages': async () => [],
+      'chat.createThread': create,
+      'chat.send': send,
+    });
+    render(
+      <ChatArea
+        session={core.session}
+        projectId="p1"
+        startNewThread={{ title: 'US-010: Login', contextPaths: [path] }}
+        onStarted={onStarted}
+      />,
+    );
+    await vi.waitFor(() => expect(create).toHaveBeenCalledWith({ projectId: 'p1', title: 'US-010: Login', contextPaths: [path] }));
+    const attached = await screen.findByRole('list', { name: 'Attached context' });
+    expect(attached).toHaveTextContent(path);
+    await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus());
+    expect(onStarted).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+});

@@ -10,6 +10,7 @@ import type { QueryOutput } from '@specforge/ipc-contract';
 import { Callout, PageHeader, Skeleton } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
 import { stripFrontMatter } from '../specs/MarkdownPreview.js';
+import { MarkdownDocumentEditor } from '../markdown/MarkdownDocumentEditor.js';
 
 type View = NonNullable<QueryOutput<'workshop.get'>>;
 type Turn = View['turns'][number];
@@ -300,13 +301,7 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
           </div>
           {editing !== null && draft ? (
             <div className="workshop-editor">
-              <textarea
-                className="textarea"
-                aria-label="Intent draft"
-                rows={18}
-                value={editing}
-                onChange={(e) => setEditing(e.target.value)}
-              />
+              <MarkdownDocumentEditor value={editing} onChange={setEditing} label="Intent draft" />
               <button
                 className="btn btn-primary btn-sm"
                 type="button"

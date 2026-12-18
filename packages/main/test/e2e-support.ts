@@ -198,3 +198,27 @@ export async function contrastViolations(page: Page, context?: string): Promise<
     return result.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary ?? ''}`));
   }, context ?? null);
 }
+
+/** WCAG 2.1 A/AA violations (all axe-core rules of those levels) inside `context` (US-221 AC-4). */
+export async function axeViolations(page: Page, context: string): Promise<string[]> {
+  await page.evaluate(AXE);
+  return page.evaluate(async (selector) => {
+    const axe = (
+      window as unknown as {
+        axe: {
+          run(
+            context: Element,
+            options: object,
+          ): Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary?: string }[] }[] }>;
+        };
+      }
+    ).axe;
+    const scope = document.querySelector(selector);
+    if (!scope) return [`${selector} not found`];
+    const result = await axe.run(scope, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+      resultTypes: ['violations'],
+    });
+    return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}: ${n.failureSummary ?? ''}`));
+  }, context);
+}

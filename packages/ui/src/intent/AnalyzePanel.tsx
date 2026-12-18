@@ -4,7 +4,7 @@
 import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
-import { ReviewChangesDialog, type SpecReview } from '../specs/ReviewChangesDialog.js';
+import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from '../specs/ReviewChangesDialog.js';
 
 export interface AnalyzePanelProps {
   session: CoreSession;
@@ -73,13 +73,13 @@ export function AnalyzePanel({ session, projectId, aiDisabledReason, onChanged }
   // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
   const decide =
     (action: 'specs.keep' | 'specs.discard') =>
-    async (options: { withoutAnswers?: boolean } = {}) => {
+    async (options: KeepOptions = {}) => {
       const runId = review!.runId;
       const result =
         action === 'specs.keep'
-          ? await session.client().command('specs.keep', { runId, ...(options.withoutAnswers ? { withoutAnswers: true } : {}) })
+          ? await session.client().command('specs.keep', { runId, ...options })
           : await session.client().command('specs.discard', { runId });
-      if (!result.ok) throw new Error(result.reason);
+      if (!result.ok) throw keepError(result);
       setShowReview(false);
       setReview(null);
       onChanged();

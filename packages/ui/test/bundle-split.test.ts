@@ -45,4 +45,11 @@ describe('US-147 AC-1: the start chunk', () => {
       dndKit: false,
     });
   });
+
+  it('US-221 AC-3: does not contain Milkdown / ProseMirror (the rendered editor is its own chunk)', () => {
+    expect({ prosemirror: start.code.includes('ProseMirror-separator'), milkdown: start.code.includes('milkdown') }).toEqual({
+      prosemirror: false,
+      milkdown: false,
+    });
+  });
 });

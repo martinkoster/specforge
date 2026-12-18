@@ -405,3 +405,20 @@ describe('US-160 AC-2: the chat never raises question cards', () => {
     expect(adapter.requests[0]!.systemAppend).toBeUndefined();
   });
 });
+
+describe('US-211 AC-1: a thread with context files', () => {
+  it('stores the context paths and adds them to every message of the thread', async () => {
+    const { service, adapter } = setup();
+    const thread = service.createThread('p1', 'US-010: Login', ['spec/04_user_stories/US-010-login.md']);
+    expect(service.threads('p1')[0]).toMatchObject({ contextPaths: ['spec/04_user_stories/US-010-login.md'] });
+
+    await service.send(thread.id, 'Is AC-2 testable?');
+    expect(adapter.requests[0]!.prompt).toContain('Attached context: spec/04_user_stories/US-010-login.md');
+    adapter.answer('Yes.');
+    await service.idle();
+    await service.send(thread.id, 'And AC-3?');
+    expect(adapter.requests[1]!.resumeSessionId).toBe('chat-session');
+    expect(adapter.requests[1]!.prompt).toContain('Attached context: spec/04_user_stories/US-010-login.md');
+    expect(adapter.requests[1]!.prompt).toContain('And AC-3?');
+  });
+});

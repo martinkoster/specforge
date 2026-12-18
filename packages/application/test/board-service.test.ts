@@ -1043,3 +1043,14 @@ describe('US-201 (FR-174, D47): Move to Ready offers to remove a settled Blocker
     expect(kept.files.get('spec/04_user_stories/US-018.md')).toContain('## Blockers');
   });
 });
+
+describe('US-209 AC-3: superseded stories are off the board and cannot move', () => {
+  it('leaves a split story out of the columns and refuses to move it', async () => {
+    const { service } = setup([story('US-010', 'ready', { supersededBy: ['US-012', 'US-013'] }), story('US-012', 'backlog')]);
+    expect(service.board('p1').columns.flatMap((c) => c.cards.map((k) => k.storyId))).toEqual(['US-012']);
+    await expect(service.move('p1', 'US-010', 'in_progress')).resolves.toEqual({
+      ok: false,
+      reason: 'US-010 was split into US-012, US-013 — work on the new stories.',
+    });
+  });
+});

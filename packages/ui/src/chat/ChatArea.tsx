@@ -12,6 +12,12 @@ type Thread = QueryOutput<'chat.threads'>[number];
 type Message = QueryOutput<'chat.messages'>[number];
 
 /** Selected thread and unsent message; held by the caller so they survive leaving the area (US-139 AC-4). */
+/** A thread started from elsewhere (US-211): its title and the files attached as context. */
+export interface NewThread {
+  title: string;
+  contextPaths: string[];
+}
+
 export interface ChatSelection {
   threadId: string | null;
   draft: string;
@@ -23,8 +29,11 @@ export interface ChatAreaProps {
   aiDisabledReason?: string | null;
   selection?: ChatSelection;
   onSelectionChange?(selection: ChatSelection): void;
-  /** US-140 AC-2 (*New question*): start a new thread on entering the area and focus the input. */
-  startNewThread?: boolean;
+  /**
+   * US-140 AC-2 (*New question*): start a new thread on entering the area and focus the input. US-211: a title and
+   * attached context files (*Ask in chat* from the story drawer).
+   */
+  startNewThread?: boolean | NewThread;
   onStarted?(): void;
   /** US-100 AC-1: opens the feature wizard pre-filled with the agent's summary. */
   onCreateFeature?(text: string): void;
@@ -291,10 +300,13 @@ export function ChatArea({
     void loadMessages(threadId).catch(fail);
   };
 
-  const createThread = () =>
+  const createThread = (thread: NewThread | null = null) =>
     session
       .client()
-      .command('chat.createThread', { projectId, title: 'New thread' })
+      .command(
+        'chat.createThread',
+        thread ? { projectId, title: thread.title, contextPaths: thread.contextPaths } : { projectId, title: 'New thread' },
+      )
       .then(async (t) => {
         await loadThreads();
         open(t.id);
@@ -306,7 +318,7 @@ export function ChatArea({
   useEffect(() => {
     if (!startNewThread || started.current) return;
     started.current = true;
-    void createThread()
+    void createThread(typeof startNewThread === 'object' ? startNewThread : null)
       .then(() => {
         setFocusInput(true);
         onStarted?.();
@@ -363,6 +375,17 @@ export function ChatArea({
         </nav>
         {current ? (
           <section aria-label="Thread" className="chat-thread-view">
+            {(threads.find((t) => t.id === current)?.contextPaths?.length ?? 0) > 0 && (
+              <ul aria-label="Attached context" className="chat-context">
+                {threads
+                  .find((t) => t.id === current)!
+                  .contextPaths!.map((path) => (
+                    <li key={path} className="chat-context-chip">
+                      <code>{path}</code>
+                    </li>
+                  ))}
+              </ul>
+            )}
             <ul role="log" aria-label="Messages">
               {messages.map((m) => (
                 <MessageView

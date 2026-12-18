@@ -2,18 +2,29 @@
 // @vitest-environment happy-dom
 // US-119: Settings → Project → Skills — list, customize, edit with the front-matter form, effective text, diff to base,
 // reset to base and refresh on external changes (FR-126, UF-21).
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
 import { cleanupChecked } from './styled-controls.js';
 import { SkillsSettings } from '../src/settings/SkillsSettings.js';
 import { closeFakeCores, fakeCoreWithEvents } from './fake-core.js';
+import { findRenderedEditor } from '../src/markdown/milkdown.js';
 
 afterEach(() => {
   cleanupChecked();
   closeFakeCores();
 });
+vi.setConfig({ testTimeout: 60_000 });
+
+/** Replaces the skill text in the *Source* tab of its Markdown editor (US-220). */
+async function setSkillText(text: string): Promise<void> {
+  const editor = screen.getByText('Skill text').closest('.field')!;
+  await userEvent.click(within(editor as HTMLElement).getByRole('tab', { name: 'Source' }));
+  const cm = EditorView.findFromDOM(editor.querySelector('.cm-content') as HTMLElement)!;
+  act(() => cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: text } }));
+}
 
 type Row = QueryOutput<'skills.list'>['skills'][number];
 type Detail = QueryOutput<'skills.get'>;
@@ -172,9 +183,7 @@ describe('US-119 AC-2: customize creates the project skill and the form edits it
     await userEvent.click(screen.getByRole('radio', { name: 'Replace' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Required sections (one per line)' }), 'Definition of Ready');
     await userEvent.type(screen.getByRole('textbox', { name: 'Required fields (one per line)' }), 'size{enter}epic');
-    const body = screen.getByRole('textbox', { name: 'Skill text' });
-    await userEvent.clear(body);
-    await userEvent.type(body, 'Every story names its persona.');
+    await setSkillText('Every story names its persona.');
     await userEvent.click(screen.getByRole('button', { name: 'Save skill' }));
 
     await waitFor(() =>
@@ -316,14 +325,14 @@ describe('US-138: project skills open in their editor', () => {
     await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Customize' }));
     expect(await screen.findByRole('tab', { name: 'Project skill', selected: true })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Skill text' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Skill text' }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
   it('AC-2: a customized skill opens on the Project skill tab; Effective stays available', async () => {
     await renderSkills(backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } }));
     await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
     expect(await screen.findByRole('tab', { name: 'Project skill', selected: true })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Skill text' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Skill text' }, { timeout: 15_000 })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Effective' }));
     expect(await screen.findByText(/## Project rules/)).toBeInTheDocument();
   });
@@ -448,5 +457,40 @@ describe('US-150 AC-4: rule controls are keyboard-operable', () => {
     screen.getByRole('button', { name: 'Remove rule 3' }).focus();
     await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole('textbox', { name: 'Rule 3 id' })).not.toBeInTheDocument();
+  });
+});
+
+describe('US-220: the skill text in the rendered editor', () => {
+  const BODY = 'Read {{intentPath}} first.\n\n* keep   this list\n* as written\n\nSecond paragraph.\n';
+
+  it('AC-1/AC-2: placeholders stay source; editing one paragraph changes only that paragraph', async () => {
+    const b = backend({ stories: { source: 'project', mode: 'extend', path: '.specforge/skills/stories/SKILL.md' } });
+    const get = b.handlers['skills.get'];
+    b.handlers['skills.get'] = async (input) => {
+      const detail = await get(input);
+      return { ...detail, project: { ...detail.project!, form: { ...detail.project!.form!, body: BODY } } };
+    };
+    const { calls } = await renderSkills(b);
+    await userEvent.click(within(rowOf('User stories')).getByRole('button', { name: 'User stories' }));
+    const rendered = await screen.findByRole('textbox', { name: 'Skill text' }, { timeout: 15_000 });
+    expect(rendered).toHaveAttribute('contenteditable', 'true');
+    await waitFor(() => expect(rendered.querySelector('.protected-block')).toHaveTextContent('{{intentPath}}'));
+
+    const editor = await vi.waitFor(() => findRenderedEditor(rendered)!);
+    const view = editor.view();
+    let at = -1;
+    view.state.doc.descendants((n, pos) => {
+      if (at < 0 && n.isText && n.text === 'Second paragraph.') at = pos + 'Second paragraph'.length;
+    });
+    act(() => view.dispatch(view.state.tr.insertText(' with more', at)));
+    await new Promise((r) => setTimeout(r, 300));
+    await userEvent.click(screen.getByRole('button', { name: 'Save skill' }));
+    await waitFor(() =>
+      expect(calls.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          form: expect.objectContaining({ body: BODY.replace('Second paragraph.', 'Second paragraph with more.') }),
+        }),
+      ),
+    );
   });
 });

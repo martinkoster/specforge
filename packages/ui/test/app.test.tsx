@@ -562,7 +562,7 @@ describe('US-025: Specifications area', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Specifications' }));
     await userEvent.click(await screen.findByRole('button', { name: /intent\.md/ }));
-    await screen.findByRole('region', { name: 'Preview' });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Source' }));
     const { EditorView } = await import('@codemirror/view');
     const view = EditorView.findFromDOM(document.querySelector('.cm-content') as HTMLElement)!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: 'More.\n' } }));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Artifact split view: CodeMirror editor and rendered preview; atomic save with conflict handling (US-025, US-021);
+// Artifact editor: the rendered Markdown editable with the source one tab away (US-219, FR-183); atomic save with conflict handling (US-025, US-021);
 // *Compare with baseline…* (US-096 AC-3); *History* with revision compare (US-106); a save of an approved artifact that
 // adds new scope suggests a feature intent first (US-137, FR-114).
 import { addedScope } from '@specforge/domain';
@@ -9,8 +9,8 @@ import type { CommandOutput } from '@specforge/ipc-contract';
 import { ConflictDialog } from '../documents/ConflictDialog.js';
 import { DiffView } from '../review/DiffView.js';
 import { ArtifactHistory, type ArtifactHistoryProps } from './ArtifactHistory.js';
-import { MarkdownEditor } from './MarkdownEditor.js';
-import { MarkdownPreview } from './MarkdownPreview.js';
+import { MarkdownDocumentEditor } from '../markdown/MarkdownDocumentEditor.js';
+import type { RenderedEditor } from '../markdown/milkdown.js';
 import { useSpecLayout } from './spec-layout-context.js';
 
 type SaveResult = CommandOutput<'artifact.save'>;
@@ -37,6 +37,10 @@ export interface ArtifactEditorProps {
   history?: Pick<ArtifactHistoryProps, 'list' | 'compare'>;
   /** US-137: *Create feature* for a direct edit that adds new scope; the suggestion is shown only when given. */
   onCreateFeature?(addedText: string): void;
+  /** Opens an element named in the front matter's properties bar (US-218). */
+  onOpenElement?(id: string): void;
+  /** The rendered editor once mounted (tests). */
+  onRenderedReady?(editor: RenderedEditor): void;
 }
 
 export function ArtifactEditor({
@@ -52,6 +56,8 @@ export function ArtifactEditor({
   onCompare,
   history,
   onCreateFeature,
+  onOpenElement,
+  onRenderedReady,
 }: ArtifactEditorProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [compared, setCompared] = useState<{ tag: string; before: string } | null>(null);
@@ -183,13 +189,15 @@ export function ArtifactEditor({
         />
       )}
       {error && <p role="alert">{error}</p>}
-      <div className="split">
-        <section aria-label="Editor">
-          <MarkdownEditor value={content} onChange={setContent} label={`Edit ${path}`} focusLine={focusLine} />
-        </section>
-        <section aria-label="Preview">
-          <MarkdownPreview markdown={content} />
-        </section>
+      <div className="artifact-document">
+        <MarkdownDocumentEditor
+          value={content}
+          onChange={setContent}
+          label={`Edit ${path}`}
+          focusLine={focusLine}
+          {...(onOpenElement ? { onOpenElement } : {})}
+          {...(onRenderedReady ? { onRenderedReady } : {})}
+        />
       </div>
       {newScope !== null && (
         <Dialog

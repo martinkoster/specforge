@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Human approval of artifacts (US-026, FR-013, UC-007): Approve writes `approval: approved` + `approved_at`; any AI change
 // makes the artifact Draft again; generation from Draft inputs needs confirmation.
-import { reworkIssues, type BoardStatus } from '@specforge/domain';
+import { STANDARD_MAPPING, reverseStatus, reworkIssues, type BoardStatus, type SpecMapping } from '@specforge/domain';
 import { parseArtifact, type ParseContext } from '../indexing/parse-artifact.js';
 import type { ArtifactFiles } from '../stories/dependency-service.js';
 import { isOwnFormat, setFrontMatterKeys, type FrontMatterValue } from '../stories/front-matter.js';
@@ -51,6 +51,8 @@ export interface ApprovalServiceDeps {
   storyStatus?(projectId: string, storyId: string): BoardStatus | undefined;
   /** Specification root and mapping, so imported stories parse as stories (US-178). */
   parseContext?(projectId: string): ParseContext | undefined;
+  /** The project's specification mapping: Backlog is written in the file's own vocabulary (US-207 AC-3). */
+  mapping?(projectId: string): SpecMapping | null;
 }
 
 /** An artifact cannot be approved as it is (e.g. invalid rework targets). */
@@ -72,11 +74,22 @@ export class ApprovalService {
     return { ok: true, hash };
   }
 
-  /** Called with the files a specification run changed (US-027): they need a new human approval. */
-  async markDraftAfterAiChange(projectId: string, paths: readonly string[], runId: string): Promise<void> {
+  /**
+   * Called with the files a specification run changed (US-027): they need a new human approval. `backToBacklog`: Ready
+   * stories among them also get the Backlog status in the same write — no Draft story is ever in Ready (US-207 AC-3).
+   */
+  async markDraftAfterAiChange(
+    projectId: string,
+    paths: readonly string[],
+    runId: string,
+    options: { backToBacklog?: readonly string[] } = {},
+  ): Promise<void> {
     const known = new Set(this.deps.index.artifacts(projectId).map((a) => a.path));
+    const backlog = new Set(options.backToBacklog ?? []);
+    const mapping = this.deps.mapping?.(projectId) ?? STANDARD_MAPPING;
     for (const path of paths.filter((p) => known.has(p))) {
-      await this.edit(projectId, path, { approval: 'draft', approved_at: null, generated_by: runId });
+      const status = backlog.has(path) ? { status: reverseStatus(mapping, 'backlog') } : {};
+      await this.edit(projectId, path, { approval: 'draft', approved_at: null, generated_by: runId, ...status });
     }
   }
 
@@ -104,7 +117,9 @@ export class ApprovalService {
     const files = this.deps.files(projectId);
     const file = await files.read(path);
     if (!file) return undefined;
-    const changes = isOwnFormat(file.content) ? keys : { approval: keys['approval'] };
+    const changes = isOwnFormat(file.content)
+      ? keys
+      : { approval: keys['approval'], ...(keys['status'] !== undefined ? { status: keys['status'] } : {}) };
     const hash = await files.writeAtomic(path, setFrontMatterKeys(file.content, changes), { expectedHash: file.hash });
     await this.deps.reindex(projectId, path);
     return hash;

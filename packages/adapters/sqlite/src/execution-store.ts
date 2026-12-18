@@ -15,6 +15,7 @@ import type {
   ClarificationRecord,
   QualityFinding,
   SpecReviewRecord,
+  SplitProposal,
   PermissionRecord,
   PermissionStore,
   RunEventRecord,
@@ -295,6 +296,22 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
       );
   }
 
+  /** US-209: the split proposal of a split run (`run_result.split_proposal`). */
+  saveSplitProposal(runId: string, proposal: SplitProposal | null): void {
+    this.sqlite
+      .prepare(
+        `insert into run_result (run_id, split_proposal) values (?, ?)
+         on conflict (run_id) do update set split_proposal = excluded.split_proposal`,
+      )
+      .run(runId, proposal === null ? null : JSON.stringify(proposal));
+  }
+
+  splitProposal(runId: string): SplitProposal | null {
+    const row = this.sqlite.prepare('select split_proposal from run_result where run_id = ?').get(runId) as
+      { split_proposal: string | null } | undefined;
+    return row?.split_proposal ? (JSON.parse(row.split_proposal) as SplitProposal) : null;
+  }
+
   specReview(runId: string): SpecReviewRecord | undefined {
     const row = this.sqlite.prepare('select * from spec_review where run_id = ?').get(runId) as SpecReviewRow | undefined;
     return row ? toSpecReview(row) : undefined;
@@ -321,10 +338,10 @@ export class ExecutionStore implements SchedulerStore, ExecutionStorePort {
   saveThread(t: ChatThread): void {
     this.sqlite
       .prepare(
-        `insert into chat_thread (id, project_id, title, agent_session_id, created_at, last_used_at) values (?, ?, ?, ?, ?, ?)
+        `insert into chat_thread (id, project_id, title, agent_session_id, created_at, last_used_at, context_paths) values (?, ?, ?, ?, ?, ?, ?)
          on conflict (id) do update set title = excluded.title, agent_session_id = excluded.agent_session_id, last_used_at = excluded.last_used_at`,
       )
-      .run(t.id, t.projectId, t.title, t.sessionId, t.createdAt, t.updatedAt);
+      .run(t.id, t.projectId, t.title, t.sessionId, t.createdAt, t.updatedAt, JSON.stringify(t.contextPaths ?? []));
   }
 
   thread(id: string): ChatThread | undefined {
@@ -1184,16 +1201,21 @@ interface ThreadRow {
   agent_session_id: string | null;
   created_at: string;
   last_used_at: string;
+  context_paths: string;
 }
 
-const toThread = (r: ThreadRow): ChatThread => ({
-  id: r.id,
-  projectId: r.project_id,
-  title: r.title,
-  sessionId: r.agent_session_id,
-  createdAt: r.created_at,
-  updatedAt: r.last_used_at,
-});
+const toThread = (r: ThreadRow): ChatThread => {
+  const contextPaths = JSON.parse(r.context_paths) as string[];
+  return {
+    id: r.id,
+    projectId: r.project_id,
+    title: r.title,
+    sessionId: r.agent_session_id,
+    createdAt: r.created_at,
+    updatedAt: r.last_used_at,
+    ...(contextPaths.length > 0 ? { contextPaths } : {}),
+  };
+};
 
 interface MessageRow {
   id: string;

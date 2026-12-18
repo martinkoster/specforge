@@ -45,6 +45,10 @@ export interface ParsedStory {
   statusValue?: string;
   /** US-178: why the status could not be mapped (the story is shown in Backlog). */
   statusIssue?: string;
+  /** US-209 (FR-180): the parts a split story was replaced by (`superseded_by`). */
+  supersededBy?: string[];
+  /** US-209: the story a part was split from (`split_from`). */
+  splitFrom?: string;
 }
 
 /** US-178 (D43, ADR-037): how files that SpecForge did not write are read; no mapping = front matter only. */
@@ -258,6 +262,8 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
       ...(blocked !== undefined ? { blocked } : {}),
       ...(written !== status ? { statusValue: written } : {}),
       ...(statusIssue ? { statusIssue } : {}),
+      ...(ids(data.superseded_by).length ? { supersededBy: ids(data.superseded_by) } : {}),
+      ...(str(data.split_from) ? { splitFrom: str(data.split_from)! } : {}),
     };
     // US-164 AC-4: the work stage, only while In Progress (a left-over key elsewhere is ignored).
     const stage = str(data.stage);
@@ -289,7 +295,9 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
       if (reason === null) result.story.dependencyWait = true;
       else result.story.blocked = reason;
     }
-    result.elements.push({ id, type: 'story', title, anchor: null });
+    // US-210 AC-4: search and trace show a split story with its parts.
+    const parts = result.story.supersededBy;
+    result.elements.push({ id, type: 'story', title: parts ? `${title} (split into ${parts.join(', ')})` : title, anchor: null });
     primary = id;
     frontMatterRefs.push(...ids(data.requirements), ...ids(data.design), ...(result.story.epicId ? [result.story.epicId] : []));
     if (result.story.featureId) typedRefs.push({ source: id, target: result.story.featureId, type: 'introduces' });

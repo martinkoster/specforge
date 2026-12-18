@@ -6,6 +6,7 @@ export const LAYER = 'domain' as const;
 export * from './story/state-machine.js';
 export * from './story/epic-status.js';
 export * from './story/rework.js';
+export * from './story/sections.js';
 export * from './pipeline/pipeline.js';
 export * from './pipeline/gates.js';
 export * from './pipeline/move-targets.js';

@@ -672,3 +672,71 @@ describe('US-160: questions of specification and analysis runs', () => {
     expect(setup().service.openQuestions(runId)).toBe(0);
   });
 });
+
+describe('US-207 AC-3/AC-4: Keep of a refined story guards Ready stories', () => {
+  const STORY = 'spec/04_user_stories/US-001-login.md';
+  function storySetup(status: 'ready' | 'backlog') {
+    const marked: Array<{ paths: readonly string[]; backToBacklog: readonly string[] }> = [];
+    const s = setup({
+      snapshots: {
+        capture: async () => 'snap-1',
+        changes: async () => [{ path: STORY, change: 'M' }],
+        restore: async () => undefined,
+      },
+      readyStories: (_p, paths) => (status === 'ready' && paths.includes(STORY) ? [{ storyId: 'US-001', path: STORY }] : []),
+      approvals: {
+        markDraftAfterAiChange: async (_p, paths, _runId, options) =>
+          void marked.push({ paths, backToBacklog: options?.backToBacklog ?? [] }),
+      },
+    });
+    return { ...s, marked };
+  }
+
+  it('AC-3: Keep of a change to a Ready story asks to send it back to Backlog first', async () => {
+    const s = storySetup('ready');
+    const { runId } = (await s.service.refine({ projectId: 'p1', path: STORY, instruction: 'Sharpen AC-2.' })) as { runId: string };
+    s.adapter.complete();
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId)).resolves.toEqual({
+      ok: false,
+      confirm: 'back_to_backlog',
+      stories: ['US-001'],
+      reason: 'US-001 goes back to Backlog until you approve it again.',
+    });
+    expect(s.marked).toEqual([]);
+    expect(s.service.review(runId)?.state).toBe('open');
+  });
+
+  it('AC-3: keeping with backToBacklog writes Draft and the Backlog status together', async () => {
+    const s = storySetup('ready');
+    const { runId } = (await s.service.refine({ projectId: 'p1', path: STORY, instruction: 'Sharpen AC-2.' })) as { runId: string };
+    s.adapter.complete();
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId, { backToBacklog: true })).resolves.toEqual({ ok: true });
+    expect(s.marked).toEqual([{ paths: [STORY], backToBacklog: [STORY] }]);
+  });
+
+  it('AC-4: Keep of a Backlog story only sets Draft', async () => {
+    const s = storySetup('backlog');
+    const { runId } = (await s.service.refine({ projectId: 'p1', path: STORY, instruction: 'Sharpen AC-2.' })) as { runId: string };
+    s.adapter.complete();
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId)).resolves.toEqual({ ok: true });
+    expect(s.marked).toEqual([{ paths: [STORY], backToBacklog: [] }]);
+  });
+});
+
+describe('US-207 AC-2: an active spec run can be cancelled from the drawer', () => {
+  it('cancels the agent; the review ends cancelled', async () => {
+    const s = setup();
+    const { runId } = (await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'x' })) as { runId: string };
+    await vi.waitFor(() => expect(s.adapter.requests).toHaveLength(1));
+
+    await expect(s.service.cancel(runId)).resolves.toEqual({ ok: true });
+    expect((await finished(s.service, runId)).state).toBe('cancelled');
+    await expect(s.service.cancel(runId)).resolves.toEqual({ ok: false, reason: `Run ${runId} is not active.` });
+  });
+});

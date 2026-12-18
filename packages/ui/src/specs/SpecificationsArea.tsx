@@ -45,7 +45,8 @@ export function SpecificationsArea({
   const [openFindings, setOpenFindings] = useState(0);
   const baselines = useBaselines(session, projectId);
   /** US-034: element to jump to once its artifact is open; links to unknown IDs in all artifacts. */
-  const [pendingJump, setPendingJump] = useState<string | null>(null);
+  /** A heading to jump to once its artifact is open (trace navigation, properties-bar chips). */
+  const [pendingJump, setPendingJump] = useState<{ path: string; id: string } | null>(null);
   const [linkIssues, setLinkIssues] = useState<{ path: string; message: string }[]>([]);
 
   const loadList = useCallback(async () => {
@@ -59,8 +60,9 @@ export function SpecificationsArea({
   }, [session, projectId]);
 
   useEffect(() => {
-    if (!pendingJump || !doc) return;
-    const line = headingLine(content, pendingJump);
+    // Waits until the target artifact is loaded; resolving against the previous one would drop the jump.
+    if (!pendingJump || doc?.path !== pendingJump.path) return;
+    const line = headingLine(content, pendingJump.id);
     if (line !== null) setFocus((f) => ({ line, seq: (f?.seq ?? 0) + 1 }));
     setPendingJump(null);
   }, [pendingJump, doc, content]);
@@ -150,6 +152,17 @@ export function SpecificationsArea({
               compare: (before, after) => session.client().query('artifact.compare', { projectId, path: doc.path, before, after }),
             }}
             focusLine={focus}
+            onOpenElement={(id) =>
+              void session
+                .client()
+                .query('trace.get', { projectId, target: { kind: 'element', id } })
+                .then(({ node }) => {
+                  if (!node.path) return;
+                  if (node.path !== doc.path) select(node.path);
+                  setPendingJump({ path: node.path, id: node.id });
+                })
+                .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+            }
             openFindings={openFindings}
             onContentChange={setContent}
             {...(onCreateFeature ? { onCreateFeature } : {})}
@@ -204,7 +217,7 @@ export function SpecificationsArea({
                 onNavigate={(node) => {
                   if (!node.path) return;
                   if (node.path !== doc.path) select(node.path);
-                  setPendingJump(node.id);
+                  setPendingJump({ path: node.path, id: node.id });
                 }}
               />
             )}

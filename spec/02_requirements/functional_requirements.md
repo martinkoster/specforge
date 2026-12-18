@@ -1301,6 +1301,92 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Release**: R4
 **Acceptance**: In pmd's README (`| Größe | Anzahl | | Status | Anzahl |`) US-017 → In Progress adds `|  |  | | in progress | 1 |` before `| L | 2 | | **Gesamt** | **26** |` and lowers `ready for development`; at Done the row is gone and `done` is 3.
 
+
+### FR-176: Story details in the board drawer
+**Description**: Clicking a story card (or pressing Enter on it) slides the story drawer in from the right, JIRA-style. The drawer is 640 px wide by default and can be resized by dragging its left edge or with the keyboard (480 px up to 75 % of the window; the width is remembered per user). Its header shows the story id, title, board status (with stage and sub-state), approval and an action bar; below are three tabs: **Details** — the story's content rendered from its Markdown sections in file order (description, acceptance criteria with their check state, technical notes, …, in the file's own headings, also for imported stories) and its properties (size, epic, requirements and design links, dependencies, Blocked marker); **Activity** — queue position, runs, the stage timeline (FR-151) and, for stories in Review, the review (FR-043); **Trace** — the trace panel (FR-016) and rejected branches. Stories in Review open on *Activity*, all others on *Details*. The board stays usable while the drawer is open; clicking another card switches the drawer to that story.
+**Source**: D48 (1) "the drawer slides in from the right at 640 px, resizable … header … tabs Details, Activity and Trace".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Clicking US-005 on the board shows its description, its acceptance criteria as a checklist and its technical notes under *Details*; dragging the left edge to 900 px and reopening the drawer after a restart shows it at 900 px; a story in Review opens on *Activity* with the review.
+
+### FR-177: Edit a story section in the drawer
+**Description**: In *Details*, each section of a story in **Backlog** or **Ready** can be edited in place: clicking the section (or its edit icon, or Enter on the focused section) turns it into an inline Markdown editor (the shared rendered editor of FR-183, with its *Source* tab) with *Save* (Ctrl/Cmd+Enter) and *Cancel* (Esc); the title is edited the same way. Saving replaces only that section's body (or the `title`), keeps every other byte of the file, and is refused with the conflict dialog when the file changed meanwhile (FR-012 save rules). Manual edits keep the approval; the direct-edit scope suggestion (FR-114) applies to approved stories. Stories in **In Progress** and **Review** are read-only with the hint "Changes would not reach the running agent — use *Request corrections*"; **Done** stories are read-only with *Create rework story* (FR-109). An editor with unsaved changes asks before the drawer switches story or closes.
+**Source**: D48 (2) "clicking a section opens it inline as a Markdown editor and saving writes only that section"; D48 (3) "editable only in Backlog and Ready".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Editing AC-2 of a Ready story and saving changes only the lines of the *Acceptance Criteria* section on disk (`git diff`), the story stays approved and in Ready; a story in Review shows no edit icons and the read-only hint.
+
+### FR-178: Refine a story with AI from the drawer
+**Description**: For a story in Backlog or Ready the drawer offers **Refine with AI** for the whole story or for one section (section menu), with a free instruction (e.g. "make the acceptance criteria measurable", "add error cases"). It runs as a specification refinement (FR-014) limited to the story file; while it runs the drawer shows its progress and questions (FR-147); the proposal is shown as a diff with *Keep* / *Discard*. Keeping makes the story Draft (FR-014). For a story in **Ready**, *Keep* first confirms "US-xxx goes back to Backlog until you approve it again" and then writes Draft and the Backlog status in one write. Not offered in limited mode (capability explanation) or for stories in In Progress, Review or Done.
+**Source**: D48 (4) "AI changes that are kept make the story Draft … for a story in Ready … it goes back to Backlog"; D48 (5) "Refine with AI (whole story or one section, free instruction)".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: *Refine with AI* on the *Acceptance Criteria* of a Ready story with "add error cases" shows a diff of that section; *Keep* asks for confirmation, then the story is Draft in Backlog and the file holds the new criteria; *Discard* leaves the file unchanged.
+
+### FR-179: AI review of a story from the drawer
+**Description**: For a story in Backlog or Ready the drawer offers **AI review**, the quality check (FR-082) of the story file (INVEST, testable acceptance criteria, links to requirements, dependencies). Its findings appear in the *Details* tab above the sections, ordered by severity, each with its location (clicking it scrolls to and highlights the section), explanation and *Apply fix* (a proposal reviewed like FR-178, with the same Ready guard) or *Dismiss*. A badge on the tab counts open findings; findings of an earlier review stay until dismissed or the story changes.
+**Source**: D48 (5) "AI review (quality check with findings, Apply fix / Dismiss)".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: AI review of a story whose acceptance criteria are not testable returns a finding located at *Acceptance Criteria*; *Apply fix* shows the diff, *Keep* writes it (Ready: after the Back-to-Backlog confirmation) and the finding is marked applied.
+
+### FR-180: Split a story with AI
+**Description**: For a story in Backlog or Ready the drawer offers **Split story**: an AI run proposes 2–4 smaller stories that together cover the original's acceptance criteria (optionally guided by an instruction). The review lists the proposed stories (title, size, acceptance criteria, dependencies among them) and the changes to the original and its dependents; *Keep* writes them in one change: each part gets the next free story id, `approval: draft`, `status: backlog` (in the project's vocabulary for imported projects), the original's epic, the original's dependencies plus those among the parts, and `split_from: <original id>`; the original keeps its file and id, gets `superseded_by: [ids]`, leaves the board and the dependency graph and is shown as *Split into …* in search, trace and its own drawer (read-only); stories that depended on the original depend on all parts. Ids are never reused or renumbered. *Discard* changes nothing. A superseded story cannot be moved or started.
+**Source**: D48 (5) "Split story (2–4 proposed stories)"; D48 (6) "the parts get new ids … the original stays as a file with superseded_by … stories that depended on the original depend on all parts".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: Splitting US-030 (size L, 6 ACs) into two parts and keeping creates US-0xx and US-0yy in Backlog (Draft) with `split_from: US-030`; US-030 has `superseded_by: [US-0xx, US-0yy]` and is no longer on the board; US-031, which depended on US-030, now depends on both parts.
+
+### FR-181: Ask the chat about a story
+**Description**: The drawer's action menu offers **Ask in chat**: it opens the chat area (FR-135) with a new thread titled after the story, the story file attached as context (path and id), and the cursor in the message field; nothing is sent until the user sends a message. Chat rules (FR-091 / FR-092) apply unchanged: changes to the story file made by the chat are approved per write, revertible, and make the story Draft.
+**Source**: D48 (5) "Ask in chat (opens the project chat with the story as context)".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: *Ask in chat* on US-005 opens the chat area with a thread "US-005: <title>" showing the story as attached context and an empty message field; the first message the user sends includes the story file in the agent's context.
+
+### FR-182: Full view of a story
+**Description**: The drawer header offers **Maximize**, which shows the same story view (header, tabs, editing, actions) as a full page over the board, with *Restore* to return to the drawer at its previous width and *Close*; Esc restores first, then closes. The full view is reachable by keyboard and keeps unsaved section edits when toggled.
+**Source**: D48 (1) "Maximize shows the same content as a full page over the board".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: With a section editor open, *Maximize* shows the story full-page with the editor and its unsaved text; *Restore* returns to the drawer at its width; Esc twice closes it.
+
+
+### FR-183: Rendered Markdown editing by default
+**Description**: Every Markdown editor of SpecForge — the intent and specification editors, the draft editor of the intent workshop, the section editor of the story drawer (FR-177) and the skill text in Settings → Skills — opens in a **rendered view that can be edited directly**: headings, paragraphs, bold/italic/code, links, bullet and numbered lists, task lists (checkboxes toggle with a click or Space), tables (cells editable, rows/columns added and removed), fenced code blocks (with language), block quotes, horizontal rules and images (relative paths from the workspace). Typing Markdown shortcuts (`## `, `- `, `1. `, `[ ] `, `**…**`, `` ` ``) converts them as in common editors; Undo/Redo work as usual. The side-by-side source/preview split view is removed. Raw HTML is never rendered as markup (FR-012 safety).
+**Source**: D49 (1) "every Markdown editor … opens in a rendered view that can be edited directly … the split view is removed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Opening `requirements_summary.md` shows its tables rendered; changing a priority cell to *Could Have* and saving changes that table row on disk; typing `## Scope` at the start of a new line produces a heading.
+
+### FR-184: Switch between rendered and source view
+**Description**: A tab bar at the **bottom** of every Markdown editor offers *Rendered* and *Source* (CodeMirror Markdown editor as before); Ctrl/Cmd+/ toggles. A document always opens in *Rendered*; a switch holds while the document stays open (also across saves). Switching keeps the current content including unsaved changes, the dirty state and the scroll position of the block at the top of the view; the search and quality-finding jumps (*go to line*) work in both views (the rendered view scrolls to and highlights the block containing the line).
+**Source**: D49 (2) "a tab bar at the bottom of the editor switches between Rendered and Source … every document opens rendered".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Editing a paragraph in *Rendered*, switching to *Source* shows the edit unsaved; switching back keeps it; reopening the file shows *Rendered* again; a quality finding at line 120 scrolls the rendered view to the block of line 120.
+
+### FR-185: Only changed blocks are rewritten
+**Description**: Saving after edits in the rendered view writes the original file text with **only the top-level blocks the user changed** replaced by their new Markdown; every unchanged block, the front matter and the whitespace between unchanged blocks keep their original bytes (line endings included). Inserted blocks are written with the file's line ending; deleted blocks are removed with their separating blank line. A rendered view that is opened and saved without edits changes nothing. The same applies to section edits (FR-177) and skill texts.
+**Source**: D49 (3) "SpecForge compares the edited document block by block … and writes Milkdown's Markdown only for blocks the user changed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: In an imported story using `*` bullets and CRLF line endings, checking one acceptance-criterion box in the rendered view and saving changes exactly that line (`git diff`: one line); all other bullets keep `*` and CRLF.
+
+### FR-186: Properties bar for front matter
+**Description**: In the rendered view the YAML front matter is not shown as text but as a read-only **properties bar** above the content: status, approval, size, epic and, as chips, requirements/design links and dependencies (artifact kinds show their own keys; unknown keys under *More*). Chips that name an artifact or element open it. The front matter is edited only in *Source*; the rendered view never changes it.
+**Source**: D49 (4) "front matter as a read-only properties bar in the rendered view … edited only in Source".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A story with `status: ready`, `approval: approved`, `size: M`, `epic: EP-002` shows those values in the bar and no YAML text; clicking `EP-002` opens the epic; the bar offers *Edit in Source*, which switches to *Source* with the cursor in the front matter.
+
+### FR-187: Protected source blocks
+**Description**: Content the rendered editor cannot represent without loss — raw HTML, HTML comments, reference-style link definitions, footnotes, unknown fenced or inline syntax such as `{{placeholders}}` in skills, and any top-level block whose Markdown would not read back to the same structure — is shown in the rendered view as a **protected source block** (monospace, labelled *Source*), editable as plain text and written back exactly as typed; it is never re-serialised. Each protected block offers *Edit in Source*.
+**Source**: D49 (3) "content the rendered view cannot represent without loss … is shown as a protected source block".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A base skill containing `{{folders.stories}}` and an HTML comment opens with both as protected blocks; editing a paragraph elsewhere and saving leaves the placeholder line and the comment byte-identical.
+
 ---
 
 ## 17. Deferred capabilities (traceability only)

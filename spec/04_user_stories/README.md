@@ -1,8 +1,8 @@
 # User Stories — SpecForge
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-202, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195) and D46 (third pmd trial, US-196 – US-198) and D47 (fourth pmd trial, US-199 – US-202): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-221, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195) and D46 (third pmd trial, US-196 – US-198) and D47 (fourth pmd trial, US-199 – US-202) and D48 (story details on the board, US-203 – US-213) and D49 (rendered Markdown editing, US-214 – US-221): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -389,6 +389,35 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | [US-201](US-201-settled-blockers-on-ready.md) | Settled blocker sections on Move to Ready | S | done |
 | [US-202](US-202-count-rows-wide-tables.md) | Count rows in wide tables | XS | done |
 
+### Story details on the board (Release 4, D48)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-203](US-203-story-drawer-layout.md) | Resizable story drawer with header and tabs | M | done |
+| [US-204](US-204-story-content-details.md) | Story content in the Details tab | M | done |
+| [US-205](US-205-edit-story-section.md) | Edit a story section in the drawer | M | done |
+| [US-206](US-206-story-read-only-states.md) | Read-only states and unsaved edits in the drawer | S | done |
+| [US-207](US-207-refine-story-with-ai.md) | Refine a story with AI from the drawer | M | done |
+| [US-208](US-208-ai-review-story.md) | AI review of a story from the drawer | S | done |
+| [US-209](US-209-split-story-core.md) | Split a story: proposal run and Keep | M | done |
+| [US-210](US-210-split-story-drawer.md) | Split a story in the drawer | S | done |
+| [US-211](US-211-ask-chat-about-story.md) | Ask the chat about a story | S | done |
+| [US-212](US-212-story-full-view.md) | Full view of a story | S | done |
+| [US-213](US-213-story-drawer-e2e.md) | Story drawer end to end and accessibility | S | done |
+
+### Rendered Markdown editing (Release 4, D49)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-214](US-214-spike-s5-milkdown.md) | Spike S5: Milkdown in SpecForge's renderer | M | done |
+| [US-215](US-215-block-splice.md) | Block-level splice keeps unchanged Markdown | M | done |
+| [US-216](US-216-markdown-document-editor.md) | Markdown document editor with Rendered and Source tabs | M | done |
+| [US-217](US-217-protected-source-blocks.md) | Protected source blocks | S | done |
+| [US-218](US-218-front-matter-properties-bar.md) | Properties bar for front matter | S | done |
+| [US-219](US-219-artifact-editor-rendered.md) | Intent and specifications edited in the rendered view | S | done |
+| [US-220](US-220-skill-text-rendered.md) | Skill text edited in the rendered view | XS | done |
+| [US-221](US-221-rendered-editing-e2e.md) | Rendered editing end to end, fidelity and speed | S | done |
+
 ## Dependency summary
 
 | Story | Depends on |
@@ -579,6 +608,23 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | US-200 Classic runs commit their work | US-166 |
 | US-201 Settled blocker sections on Move to Ready | US-186, US-187 |
 | US-202 Count rows in wide tables | US-198 |
+| US-204 Story content in the Details tab | US-203 |
+| US-205 Edit a story section in the drawer | US-204, US-216 |
+| US-206 Read-only states and unsaved edits in the drawer | US-205 |
+| US-207 Refine a story with AI from the drawer | US-204 |
+| US-208 AI review of a story from the drawer | US-207 |
+| US-209 Split a story: proposal run and Keep | US-180 |
+| US-210 Split a story in the drawer | US-209, US-207 |
+| US-211 Ask the chat about a story | US-203 |
+| US-212 Full view of a story | US-206 |
+| US-213 Story drawer end to end and accessibility | US-205, US-206, US-207, US-208, US-210, US-211, US-212 |
+| US-215 Block-level splice keeps unchanged Markdown | US-214 |
+| US-216 Markdown document editor with Rendered and Source tabs | US-215 |
+| US-217 Protected source blocks | US-216 |
+| US-218 Properties bar for front matter | US-216 |
+| US-219 Intent and specifications edited in the rendered view | US-216, US-218 |
+| US-220 Skill text edited in the rendered view | US-217 |
+| US-221 Rendered editing end to end, fidelity and speed | US-219, US-220 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
@@ -587,6 +633,10 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 **Release 3 longest chain (5 stories):** US-116 → US-117 → US-122 → US-125 → US-136
 
 **Release 4 longest chain (8 stories):** US-149 → US-155 → US-163 → US-164 → US-166 → US-167 → US-170 → US-176 (US-164 also waits for US-156 from the question wave)
+
+**Rendered Markdown editing (D49) longest chain (6 stories):** US-214 → US-215 → US-216 → US-217 → US-220 → US-221 (US-221 also waits for US-219)
+
+**Story details on the board (D48) longest chain (8 stories, with D49):** US-214 → US-215 → US-216 → US-205 → US-206 → US-212 → US-213 (US-205 also waits for US-203 → US-204; US-213 also for US-208, US-210, US-211; US-209 can start at once)
 
 **Import of an existing specification (D43) longest chain (4 stories):** US-177 → US-178 → US-181 → US-184 (US-181 also waits for US-180; US-184 for US-179, US-182, US-183)
 
@@ -643,6 +693,8 @@ Skills come first because the workshop takes its key points from the intent skil
 | R4-7 | Second pmd trial (D45) | US-192; US-193; US-194; US-195 |
 | R4-8 | Third pmd trial (D46) | US-196; US-197 → US-198 |
 | R4-9 | Fourth pmd trial (D47) | US-199; US-200; US-201; US-202 |
+| R4-10 | Rendered Markdown editing (D49) — before US-205 | US-214 → US-215 → US-216 → US-217 → US-220; US-216 → US-218 → US-219; US-221 |
+| R4-11 | Story details on the board (D48) | US-203 → US-204 → US-205 (after US-216) → US-206 → US-212; US-204 → US-207 → US-208; US-209 → US-210; US-211; US-213 |
 
 The question channel (R4-2) improves the existing implementation and spec runs on its own and ships before the pipeline; US-164 needs its *awaiting answer* sub-state. US-166 is sized L (execution space reuse, handover and per-stage commit belong together; split candidate noted in the story).
 
@@ -650,17 +702,17 @@ The question channel (R4-2) improves the existing implementation and spec runs o
 
 | Size | Count |
 |---|---|
-| XS | 2 |
-| S | 75 |
-| M | 119 |
+| XS | 3 |
+| S | 85 |
+| M | 127 |
 | L | 6 |
 | XL | 0 |
-| **Total** | **202** |
+| **Total** | **221** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 200 |
+| done | 219 |
 | in progress | 0 |
 | ready for development | 1 |
 
@@ -737,7 +789,7 @@ All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all thr
 
 ## Requirement coverage (Release 4)
 
-All 39 Release 4 functional requirements (FR-137 – FR-175) and all five Release 4 NFRs (NFR-037 – NFR-041) are referenced by at least one story.
+All 51 Release 4 functional requirements (FR-137 – FR-187) and all seven Release 4 NFRs (NFR-037 – NFR-043) are referenced by at least one story.
 
 | Requirement | Stories |
 |---|---|
@@ -780,8 +832,22 @@ All 39 Release 4 functional requirements (FR-137 – FR-175) and all five Releas
 | FR-173 | US-200 |
 | FR-174 | US-201 |
 | FR-175 | US-202 |
+| FR-176 | US-203, US-204, US-213 |
+| FR-177 | US-205, US-206, US-213 |
+| FR-178 | US-207, US-213 |
+| FR-179 | US-208, US-213 |
+| FR-180 | US-209, US-210, US-213 |
+| FR-181 | US-211, US-213 |
+| FR-182 | US-212, US-213 |
+| FR-183 | US-214, US-216, US-219, US-220, US-205, US-221 |
+| FR-184 | US-216, US-219, US-221 |
+| FR-185 | US-214, US-215, US-221 |
+| FR-186 | US-218, US-221 |
+| FR-187 | US-217, US-220, US-221 |
 | NFR-037 | US-156, US-163, US-164, US-165, US-175 |
 | NFR-038 | US-158, US-176 |
 | NFR-039 | US-176 |
 | NFR-040 | US-149, US-151, US-152 |
 | NFR-041 | US-177, US-178, US-179, US-180, US-184, US-191 |
+| NFR-042 | US-203, US-204, US-213 |
+| NFR-043 | US-214, US-215, US-217, US-221 |

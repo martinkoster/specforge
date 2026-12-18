@@ -113,4 +113,20 @@
     border-radius: var(--radius-sm);
     background: var(--info-subtle);
   }
+  .chat-context {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-2);
+    padding: 0;
+    list-style: none;
+  }
+
+  .chat-context-chip {
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--bg-subtle);
+    font-size: var(--text-sm);
+  }
 }

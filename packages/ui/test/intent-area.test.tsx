@@ -59,8 +59,9 @@ describe('US-028 AC-1: intent editor with template', () => {
     // US-128: "Write intent myself" opens the template in the editor (as before).
     await userEvent.click(await screen.findByRole('button', { name: 'Write intent myself' }));
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'p1' }));
-    expect(await screen.findByText('01_intent/intent.md')).toHaveAttribute('title', INTENT);
-    expect(await screen.findByRole('button', { name: 'Analyse intent' })).toBeInTheDocument();
+    // The rendered editor (Milkdown) is a lazy chunk: under a loaded parallel run it takes longer than findBy's 1 s.
+    expect(await screen.findByText('01_intent/intent.md', {}, { timeout: 15_000 })).toHaveAttribute('title', INTENT);
+    expect(await screen.findByRole('button', { name: 'Analyse intent' }, { timeout: 15_000 })).toBeInTheDocument();
   });
 });
 

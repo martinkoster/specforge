@@ -85,9 +85,9 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
         values (?, ?, ?, ?, ?, 'ws')`),
       insertStory:
         prepare(`insert or replace into story (project_id, story_id, epic_id, feature_id, title, board_status, approval_state, size, branch, reworks, stage_id,
-          blocked_reason, epic_name, status_value, status_issue)
+          blocked_reason, epic_name, status_value, status_issue, superseded_by, split_from)
         values (@projectId, @id, @epicId, @featureId, @title, @status, @approval, @size, @branch, @reworks, @stageId,
-          @blockedReason, @epicName, @statusValue, @statusIssue)`),
+          @blockedReason, @epicName, @statusValue, @statusIssue, @supersededBy, @splitFrom)`),
       insertDep: prepare(`insert or replace into story_dependency (project_id, from_story, to_story, type, rationale, origin, approved)
         values (?, ?, ?, ?, ?, 'user', ?)`),
       insertEpic: prepare(`insert or replace into epic (project_id, epic_id, feature_id, title, approval_state, review_outcome)
@@ -107,7 +107,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
         from artifact a where a.project_id = ? and a.parse_state <> 'invalid'`),
       artifacts: prepare('select path, kind, approval_state, parse_state, parse_error from artifact where project_id = ? order by path'),
       boardStories: prepare(`select s.story_id, s.title, s.size, s.approval_state, s.board_status, s.epic_id, s.reworks, s.stage_id,
-          s.blocked_reason, s.epic_name, s.status_value,
+          s.blocked_reason, s.epic_name, s.status_value, s.superseded_by,
           coalesce(st.exec_substate, 'none') as exec_substate, st.board_order, st.status_notice, st.authorised_at,
           q.reason, coalesce(q.waiting_for, '[]') as waiting_for
         from story s
@@ -187,6 +187,8 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
         epicName: st.epicName ?? null,
         statusValue: st.statusValue ?? null,
         statusIssue: st.statusIssue ?? null,
+        supersededBy: st.supersededBy?.length ? JSON.stringify(st.supersededBy) : null,
+        splitFrom: st.splitFrom ?? null,
       });
     }
     const approved = artifact.approval === 'approved' ? 1 : 0;
@@ -323,6 +325,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       blocked_reason: string | null;
       epic_name: string | null;
       status_value: string | null;
+      superseded_by: string | null;
     }[];
     return rows.map((r) => ({
       storyId: r.story_id,
@@ -342,6 +345,7 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       blocked: r.blocked_reason,
       epicName: r.epic_name,
       statusValue: r.status_value,
+      ...(r.superseded_by ? { supersededBy: JSON.parse(r.superseded_by) as string[] } : {}),
     }));
   }
 

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { DraftInputsConfirm } from './DraftInputsConfirm.js';
-import { ReviewChangesDialog, type SpecReview } from './ReviewChangesDialog.js';
+import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from './ReviewChangesDialog.js';
 
 export type GenerationTarget = CommandInput<'specs.generate'>['target'];
 
@@ -116,13 +116,13 @@ export function GeneratePanel({ session, projectId, onChanged, aiDisabledReason 
   // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
   const decide =
     (action: 'specs.keep' | 'specs.discard') =>
-    async (options: { withoutAnswers?: boolean } = {}) => {
+    async (options: KeepOptions = {}) => {
       const runId = review!.runId;
       const result =
         action === 'specs.keep'
-          ? await session.client().command('specs.keep', { runId, ...(options.withoutAnswers ? { withoutAnswers: true } : {}) })
+          ? await session.client().command('specs.keep', { runId, ...options })
           : await session.client().command('specs.discard', { runId });
-      if (!result.ok) throw new Error(result.reason);
+      if (!result.ok) throw keepError(result);
       setShowReview(false);
       setReview(null);
       setRunId(null);

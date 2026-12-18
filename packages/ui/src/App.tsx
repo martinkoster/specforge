@@ -12,9 +12,9 @@ import { Toasts, type Toast } from './pending/Toasts.js';
 import { CloseGuard, type CloseBridge } from './shell/CloseGuard.js';
 import { DashboardArea } from './dashboard/DashboardArea.js';
 import { markFirstScreen } from './splash.js';
-import type { ChatSelection } from './chat/ChatArea.js';
+import type { ChatSelection, NewThread } from './chat/ChatArea.js';
 import { PhaseStepper, type PhaseStatus } from './shell/PhaseStepper.js';
-import { CaptureIdeaDialog, type IdeaSource } from './features/CaptureIdeaDialog.js';
+import type { IdeaSource } from './features/CaptureIdeaDialog.js';
 import type { AdoptFolder, SpecImporter } from './projects/AdoptProjectDialog.js';
 import type { ImportPreview } from './projects/import-format.js';
 import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.js';
@@ -45,6 +45,8 @@ const FeatureWizard = lazy(() => import('./features/FeatureWizard.js').then((m) 
 const ProjectsArea = lazy(() => import('./projects/ProjectsArea.js').then((m) => ({ default: m.ProjectsArea })));
 const SettingsArea = lazy(() => import('./settings/SettingsArea.js').then((m) => ({ default: m.SettingsArea })));
 const SpecificationsArea = lazy(() => import('./specs/SpecificationsArea.js').then((m) => ({ default: m.SpecificationsArea })));
+// Opened on demand (Ctrl/Cmd+Shift+I, chat, dashboard): not part of the start chunk (US-147).
+const CaptureIdeaDialog = lazy(() => import('./features/CaptureIdeaDialog.js').then((m) => ({ default: m.CaptureIdeaDialog })));
 const ChatArea = lazy(() => import('./chat/ChatArea.js').then((m) => ({ default: m.ChatArea })));
 
 const EMPTY_STATE: ShellState = {
@@ -167,7 +169,7 @@ export function App({
   // US-139 AC-4: the chat's thread and unsent message survive switching areas (per project, this session).
   const [chat, setChat] = useState<{ projectId: string; selection: ChatSelection } | null>(null);
   // US-140 AC-2: *New question* on the dashboard starts a new thread in the Chat area.
-  const [chatStartNew, setChatStartNew] = useState(false);
+  const [chatStartNew, setChatStartNew] = useState<boolean | NewThread>(false);
   /** US-112: the decision review opened from the next step. */
   const [decisionReview, setDecisionReview] = useState(false);
   /** Epic review opened from the pending decisions (US-104). */
@@ -777,6 +779,16 @@ export function App({
         refreshKey={state}
         onChanged={() => void refresh().catch(() => undefined)}
         onOpenArtifact={openArtifactPath}
+        onCreateFeature={(text) => setWizard({ resumeId: null, text })}
+        onAskInChat={(story) => {
+          // US-211 AC-2: a new thread "US-xxx: <title>" with the story attached; nothing is sent.
+          setChatStartNew({ title: `${story.storyId}: ${story.title}`, contextPaths: [story.path] });
+          navigate('chat');
+        }}
+        onOpenPending={() => {
+          setPendingOpen(true);
+          void loadPending().catch(() => undefined);
+        }}
       />
     );
   } else if (active === 'chat' && state.currentProjectId !== null) {

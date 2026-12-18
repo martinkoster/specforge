@@ -57,7 +57,13 @@ export interface BoardStoryRow {
   epicName?: string | null;
   /** US-196 (FR-169): the status value the story file holds when it differs from the column word; null/absent = the word. */
   statusValue?: string | null;
+  /** US-209 (FR-180): the parts a split story was replaced by — such a story is off the board and cannot move. */
+  supersededBy?: string[];
 }
+
+/** Why a split story cannot be moved or started (US-209 AC-3). */
+export const supersededReason = (storyId: string, parts: readonly string[]) =>
+  `${storyId} was split into ${parts.join(', ')} — work on the new stories.`;
 
 export interface BoardIndex {
   stories(projectId: string): BoardStoryRow[];
@@ -204,7 +210,8 @@ export class BoardService {
   constructor(private readonly deps: BoardServiceDeps) {}
 
   board(projectId: string): Board {
-    const rows = this.deps.index.stories(projectId);
+    // US-209 AC-3: a split story is replaced by its parts.
+    const rows = this.deps.index.stories(projectId).filter((r) => !r.supersededBy?.length);
     const dependencies = this.deps.index.dependencies(projectId);
     const impacts = this.deps.impacts?.(projectId) ?? new Map<string, { sourceRef: string; reason: string }>();
     const inFlight = this.deps.inFlight?.(projectId) ?? new Map<string, NonNullable<BoardCard['inFlight']>>();
@@ -275,6 +282,7 @@ export class BoardService {
       const rows = this.deps.index.stories(projectId);
       const story = rows.find((r) => r.storyId === storyId);
       if (!story) return { ok: false, reason: `Unknown story ${storyId}.` };
+      if (story.supersededBy?.length) return { ok: false, reason: supersededReason(storyId, story.supersededBy) };
       if (story.status === to) {
         this.place(projectId, rows, story, to, beforeStoryId);
         return { ok: true };

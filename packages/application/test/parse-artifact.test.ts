@@ -266,3 +266,20 @@ describe('US-164 AC-4: the work stage of a story', () => {
     expect(parseArtifact('spec/04_user_stories/US-007.md', plain).story?.stageId).toBeUndefined();
   });
 });
+
+describe('US-209 AC-3 / US-210 AC-4: split stories in the index', () => {
+  it('reads superseded_by and split_from; a superseded story is labelled with its parts', () => {
+    const original = parseArtifact(
+      'spec/04_user_stories/US-010.md',
+      '---\nkind: story\nid: US-010\ntitle: Login\nstatus: ready\nsuperseded_by: [US-012, US-013]\n---\n# US-010: Login\n',
+    );
+    expect(original.story).toMatchObject({ supersededBy: ['US-012', 'US-013'] });
+    expect(original.elements[0]!.title).toBe('Login (split into US-012, US-013)');
+    const part = parseArtifact(
+      'spec/04_user_stories/US-012.md',
+      '---\nkind: story\nid: US-012\ntitle: Form\nstatus: backlog\nsplit_from: US-010\n---\n',
+    );
+    expect(part.story).toMatchObject({ splitFrom: 'US-010' });
+    expect(part.elements[0]!.title).toBe('Form');
+  });
+});

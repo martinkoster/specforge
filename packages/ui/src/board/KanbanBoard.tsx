@@ -23,6 +23,7 @@ import { Hand, Zap } from 'lucide-react';
 import { Icon } from '../components/icons.js';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import type { DependencyEditorProps } from '../stories/DependencyEditor.js';
+import type { CoreSession } from '../core/core-session.js';
 import { earlyQueueWarning, relationsOf } from './dependencies.js';
 import { StoryCard, type Highlight, type StageAction } from './StoryCard.js';
 import { StoryDrawer, type BlockedAction } from './StoryDrawer.js';
@@ -357,6 +358,17 @@ export interface KanbanBoardProps {
   onReviewEpic?(epicId: string): void;
   onAddDependency?(storyId: string, dependency: Dependency & { rationale?: string }): ReturnType<DependencyEditorProps['onAdd']>;
   onRemoveDependency?(storyId: string, dependency: Dependency): ReturnType<DependencyEditorProps['onRemove']>;
+  /** US-204: the core the story drawer reads details from and saves sections through. */
+  session?: CoreSession;
+  projectId?: string;
+  /** Opens a file in the Specifications area (unreadable story file). */
+  onOpenArtifact?(path: string): void;
+  /** Opens the feature wizard pre-filled (rework story, new scope). */
+  onCreateFeature?(text: string): void;
+  /** US-211: *Ask in chat* from the drawer's AI menu. */
+  onAskInChat?(story: { storyId: string; title: string; path: string }): void;
+  /** Opens the pending decisions from the story drawer. */
+  onOpenPending?(): void;
 }
 
 export function KanbanBoard({
@@ -382,6 +394,12 @@ export function KanbanBoard({
   onReviewEpic,
   width: fixedWidth,
   grouped: groupedView = false,
+  session,
+  projectId,
+  onOpenArtifact,
+  onCreateFeature,
+  onAskInChat,
+  onOpenPending,
 }: KanbanBoardProps) {
   /** US-169: the stage chip filter of the grouped column and a drop waiting for its stage (drop menu). */
   const [stageFilter, setStageFilter] = useState<string | null>(null);
@@ -399,7 +417,17 @@ export function KanbanBoard({
     null,
   );
   const [selected, setSelected] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(initialOpenStory);
+  const [open, setOpenStory] = useState<string | null>(initialOpenStory);
+  /** US-206 AC-4: unsaved section edits in the drawer; switching to another card asks first. */
+  const drawerDirty = useRef(false);
+  const [switchTo, setSwitchTo] = useState<{ storyId: string | null } | null>(null);
+  const setOpen = useCallback((storyId: string | null) => {
+    if (drawerDirty.current) setSwitchTo({ storyId });
+    else setOpenStory(storyId);
+  }, []);
+  const onDrawerDirty = useCallback((dirty: boolean) => {
+    drawerDirty.current = dirty;
+  }, []);
   useEffect(() => {
     if (!initialOpenStory) return;
     setOpen(initialOpenStory);
@@ -854,6 +882,32 @@ export function KanbanBoard({
           }}
         />
       )}
+      {switchTo && (
+        <Dialog
+          role="alertdialog"
+          title="Discard changes?"
+          description="The open section has unsaved changes."
+          onClose={() => setSwitchTo(null)}
+          footer={
+            <>
+              <button className="btn btn-secondary" type="button" onClick={() => setSwitchTo(null)}>
+                Keep editing
+              </button>
+              <button
+                className="btn btn-danger"
+                type="button"
+                onClick={() => {
+                  drawerDirty.current = false;
+                  setOpenStory(switchTo.storyId);
+                  setSwitchTo(null);
+                }}
+              >
+                Discard
+              </button>
+            </>
+          }
+        />
+      )}
       {openCard && (
         <StoryDrawer
           key={openCard.storyId}
@@ -862,7 +916,14 @@ export function KanbanBoard({
           onRemoveFromQueue={() => void move(openCard.storyId, 'ready', null)}
           {...(onAddDependency ? { onAddDependency: (d) => onAddDependency(openCard.storyId, d) } : {})}
           {...(onRemoveDependency ? { onRemoveDependency: (d) => onRemoveDependency(openCard.storyId, d) } : {})}
-          onClose={() => setOpen(null)}
+          onClose={() => setOpenStory(null)}
+          onDirtyChange={onDrawerDirty}
+          onOpenStory={(storyId) => setOpen(storyId)}
+          {...(session && projectId ? { session, projectId } : {})}
+          {...(onOpenArtifact ? { onOpenArtifact } : {})}
+          {...(onCreateFeature ? { onCreateFeature } : {})}
+          {...(onAskInChat ? { onAskInChat } : {})}
+          {...(onOpenPending ? { onOpenPending } : {})}
           {...(renderReview ? { review: renderReview(openCard.storyId) } : {})}
           {...(renderDetails ? { details: renderDetails(openCard.storyId) } : {})}
           {...(renderTimeline && openCard.stage ? { timeline: renderTimeline(openCard) } : {})}

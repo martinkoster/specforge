@@ -1,7 +1,7 @@
 # SpecForge — Technical Decisions
 
-**Last updated:** 2026-12-15  
-See `c4_architecture.md` for ADR-001 – ADR-037.
+**Last updated:** 2026-12-17  
+See `c4_architecture.md` for ADR-001 – ADR-039.
 
 ## 1. Technology stack
 
@@ -13,7 +13,7 @@ See `c4_architecture.md` for ADR-001 – ADR-037.
 | UI components & styling | Design tokens (CSS custom properties) + plain CSS in cascade layers; Radix UI primitives for dialogs, menus, popovers, tooltips; Lucide icons (ISC) | Modern developer-tool look with light/dark themes under a strict CSP (D25, ADR-023, `ui_design_concept.md`); accessible primitives (NFR-020); Tailwind not adopted — 2026-11-18 |
 | Kanban DnD | dnd-kit | Accessible drag & drop incl. keyboard (NFR-020) |
 | Dependency graph | React Flow (xyflow) + dagre layout | Interactive graph view (FR-064); dagre (MIT) instead of elkjs (EPL-2.0 OR GPL-3.0, flagged for licence review) — 2026-10-16, US-041 |
-| Markdown edit / render | CodeMirror 6 / unified (remark + rehype) | Fast editor; same parser as indexer |
+| Markdown edit / render | Milkdown (rendered editing, Release 4, ADR-039) + CodeMirror 6 (source view) / unified (remark + rehype) | Rendered editing by default with a source tab (D49); block-level splice keeps unchanged bytes; same parser family as the indexer |
 | Diff view | CodeMirror 6 `@codemirror/merge` (MergeView / unified view) | Side-by-side/unified diffs (FR-043); chosen by the product owner instead of the Monaco diff editor — same editor stack and CSP style nonce as the artifact editor, no web workers or extra 5 MB bundle — 2026-10-16, US-057 |
 | Log view | Virtualised list (react-virtuoso) + ANSI rendering | 1M-line logs (NFR-005) |
 | UI state | Zustand (local) + TanStack Query over IPC | Simple, cache-aware |
@@ -161,6 +161,8 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 | NFR-039 Zero-configuration pipeline start (Release 4) | Missing `pipeline.yaml` resolves to the default pipeline for new projects (`createdWith`), shipped base stage skills `design-story` / `implementation` / `test` (ADR-032, ADR-036); E2E journey without opening the settings |
 | NFR-040 Traceability of stage decisions (Release 4) | `run.stage_id` / `pass_id`, `run_skill` hash + `rules_json` snapshot, `run_decision`, `agent_question` (ADR-033, ADR-035); review reads rule texts from the snapshot; tests for skill edits after the run and restart |
 | NFR-041 Import fidelity (Release 4) | Import writes only `.specforge/` (ADR-037); one minimal front-matter editor for every SpecForge write that preserves all other bytes; property tests over generated front matter (comments, CRLF, key order, no front matter); hash comparison of all files after an import of 500 files; index time measured in the perf suite |
+| NFR-042 Story drawer responsiveness and keyboard access (Release 4) | `stories.details` reads the indexed file once and splits it with the pure `storySections` (no agent, no Git); the drawer renders the Details tab first and loads Activity/Trace lazily; render time measured with `performance` marks in an E2E on the NFR-013 project; resize handle as a focusable separator (`role="separator"`, `aria-valuenow`); axe-core in light and dark (ADR-038) |
+| NFR-043 Rendered editing fidelity and speed (Release 4) | Pure block-level splice (ADR-039) with property tests (fast-check) over generated Markdown; a fidelity test opens and saves every `.md` of `spec/`, `.claude/skills/` and the pmd fixture without edits (0 changed bytes); protected source blocks for unrepresentable content; Milkdown as a lazy chunk checked by the US-147 start-chunk budget; open time measured with renderer marks |
 
 ## 9. Technical spikes (to run first)
 

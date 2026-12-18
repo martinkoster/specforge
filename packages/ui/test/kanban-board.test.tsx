@@ -125,6 +125,7 @@ describe('US-034 AC-1: trace of a story from the board', () => {
     const renderDetails = vi.fn((storyId: string) => <section aria-label="Trace">Trace of {storyId}</section>);
     render(<KanbanBoard board={board} onMove={vi.fn()} renderDetails={renderDetails} />);
     await userEvent.click(screen.getByRole('button', { name: 'Open US-001' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('tab', { name: 'Trace' }));
     expect(within(screen.getByRole('dialog')).getByRole('region', { name: 'Trace' })).toHaveTextContent('Trace of US-001');
   });
 });

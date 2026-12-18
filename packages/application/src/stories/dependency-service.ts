@@ -15,6 +15,8 @@ export interface DependencyIndex {
   storyIds(projectId: string): string[];
   storyPath(projectId: string, storyId: string): string | undefined;
   dependencies(projectId: string): StoryDependency[];
+  /** US-209 AC-3: split stories (`supersededBy`) are no target for new dependencies. */
+  stories?(projectId: string): ReadonlyArray<{ storyId: string; supersededBy?: string[] }>;
 }
 
 export type DependencyChange = { ok: true } | { ok: false; reason: string };
@@ -35,6 +37,8 @@ export class StoryDependencyService {
   ) {}
 
   async add(projectId: string, dependency: StoryDependency & { rationale?: string }): Promise<DependencyChange> {
+    const parts = this.index.stories?.(projectId).find((s) => s.storyId === dependency.to)?.supersededBy ?? [];
+    if (parts.length > 0) return { ok: false, reason: `${dependency.to} was split into ${parts.join(', ')} — depend on the new stories.` };
     const graph = new DependencyGraph(this.index.storyIds(projectId), this.index.dependencies(projectId));
     const validation = graph.validate(dependency);
     if (!validation.ok) return { ok: false, reason: validation.reason };

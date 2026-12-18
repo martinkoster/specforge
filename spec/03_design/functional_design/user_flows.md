@@ -1,6 +1,6 @@
 # SpecForge — User Flows
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-17
 
 ## UF-00: Application shell (always visible)
 
@@ -340,3 +340,23 @@ Entry points (all open the same **question card**): the pending-decisions drawer
 4. *Request corrections* dialog: feedback (pre-filled with failed DoD items and overridden assumptions), **Return to stage** select (stages of the pass, default: last stage that changed code, write-scope icon per option), note "Test will run again afterwards."
 5. *Approve* confirms the remaining assumptions (stated in the confirmation dialog).
 6. The story drawer (any state) shows the same timeline in compact form for running or waiting stories, with the current stage pulsing and a *Move to Test* action when a human gate waits.
+
+## UF-29: Story details in the board drawer (Release 4)
+
+1. Kanban board: click a card (or Enter on it) → the **story drawer** slides in from the right (640 px default, remembered width; the board stays usable). Header: `US-005` (mono), title, status badge (with stage / sub-state), approval badge, action bar **Edit** · **AI ▾** (*Refine with AI*, *AI review*, *Split story*, *Ask in chat*) · **Maximize** · **Close**. Tabs: **Details** · **Activity** · **Trace** (Review stories open on *Activity*).
+2. **Details**: properties row (size, epic, requirements/design chips, dependencies, Blocked marker) and the story's sections as rendered Markdown in file order — acceptance criteria as a checklist. Open AI-review findings appear in a callout above the sections.
+3. Hover or focus a section → pencil icon; click (or Enter) → the section becomes an inline Markdown editor with *Save* (Ctrl/Cmd+Enter) and *Cancel* (Esc). Save → only this section is written; a conflict opens the conflict dialog. The title is edited the same way in the header.
+4. In Progress / Review: no edit icons; info callout "Changes would not reach the running agent — use *Request corrections*". Done: info callout with *Create rework story*.
+5. **AI ▾ → Refine with AI**: popover with scope (*Whole story* / a section, pre-selected when opened from a section's menu) and instruction → run progress inline in the drawer (questions via the question card) → **Review changes** dialog (diff) with *Keep* / *Discard*. For a Ready story *Keep* confirms "US-005 goes back to Backlog until you approve it again".
+6. **AI ▾ → AI review**: findings callout (severity badge, location link scrolls to and highlights the section, *Apply fix* → step 5's review dialog, *Dismiss*); the *Details* tab shows the open-finding count.
+7. **AI ▾ → Split story**: optional instruction → review dialog listing the proposed stories (title, size, ACs, dependencies) and the changes to the original (*superseded by*) and its dependents → *Keep* → the parts appear in Backlog, the drawer shows the original as *Split into US-0xx, US-0yy* (read-only) with links to the parts.
+8. **AI ▾ → Ask in chat**: the chat area opens with a new thread "US-005: <title>" and the story attached as context.
+9. **Maximize** → the same view as a full page over the board; *Restore* (or Esc) returns to the drawer; Esc in the drawer closes it (after *Discard changes?* when a section has unsaved edits).
+
+## UF-30: Rendered Markdown editing (Release 4)
+
+1. Open an artifact (Intent / Specifications area), a story section (drawer) or a skill text: the editor shows the **Rendered** view — properties bar (front matter chips, *Edit in Source*) above the rendered, editable document; at the bottom edge a tab bar **Rendered** · **Source** (Ctrl/Cmd+/), with the save state on the right (*Saved* / *Unsaved changes*).
+2. Edit in place: click into a paragraph and type; `## ` + text makes a heading, `- ` a list, `[ ] ` a task; checkboxes toggle with a click or Space; table cells are edited in place (Tab moves to the next cell, a table toolbar adds/removes rows and columns); a slash-free block menu (`⋮⋮` handle on hover) offers *Turn into* (heading levels, list, quote, code) and *Delete block*.
+3. Protected blocks (raw HTML, comments, placeholders) look like a monospace box labelled *Source*; typing there edits the raw text.
+4. *Source* tab → CodeMirror with the same text (unsaved edits included); back to *Rendered* → the same block is at the top.
+5. Save → only changed blocks are written; the header's *History* and *Compare with baseline* show a one-block diff.

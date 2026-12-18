@@ -111,10 +111,10 @@
     min-width: 0;
   }
 
-  .split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-4);
+  /* US-219: one rendered document at reading width instead of source and preview side by side. */
+  .artifact-document {
+    max-width: 860px;
+    margin: 0 auto;
   }
 
   .markdown-editor {
@@ -129,6 +129,12 @@
     padding: 0 var(--space-4);
     border-left: 1px solid var(--border);
     line-height: var(--leading-lg);
+  }
+
+  .markdown-preview .md-task-checkbox {
+    margin: 0 var(--space-1) 0 0;
+    accent-color: var(--accent);
+    vertical-align: middle;
   }
 
   .markdown-preview h1,

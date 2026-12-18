@@ -39,6 +39,8 @@ describe('US-137 end-to-end: a scope-adding direct edit suggests a feature inten
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
     await page.getByRole('button', { name: 'functional_requirements.md' }).click();
 
+    // US-219: the artifact opens rendered; the source is one tab away.
+    await page.getByRole('tab', { name: 'Source' }).click();
     const editor = page.locator('.cm-content');
     await editor.waitFor();
     await editor.click();

@@ -1,7 +1,7 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-175), intent D1–D47  
-**Last updated:** 2026-12-15
+**Source:** `spec/02_requirements/` (FR-001 – FR-187), intent D1–D49  
+**Last updated:** 2026-12-17
 
 **Actors**
 - **User** — the human operator (architect, developer, tech lead). The only actor that may approve artifacts, move stories into *Ready* / *In Progress*, and accept work.
@@ -904,6 +904,52 @@
 **Postconditions**: Project registered with its specification root and mapping; no file outside `.specforge/` changed (NFR-041).
 **Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-160, FR-161, FR-162, FR-163, FR-164, FR-165, FR-166, FR-167, FR-168, FR-169, FR-170, FR-171, FR-172, FR-174, FR-175, FR-079, NFR-041
 
+## I. Story details on the board (Release 4)
+
+## UC-061: Work on a story in the board drawer (Release 4)
+**Actor(s)**: User, AI Agent (refine, review, split)
+**Trigger**: User clicks a story card on the Kanban board (or presses Enter on it), or opens a story linked from elsewhere (dashboard, trace, search).
+**Preconditions**: Project open; the story is indexed from the main workspace.
+**Main Success Flow**:
+1. System slides the story drawer in from the right at the remembered width (default 640 px) with the story's header (id, title, status, approval, actions) and the tab *Details* (*Activity* for a story in Review) (FR-176).
+2. System renders the story's sections in file order (description, acceptance criteria as a checklist, technical notes, …) and its properties (size, epic, links, dependencies, Blocked marker).
+3. User clicks a section of a story in Backlog or Ready; system turns it into the inline rendered editor with its *Source* tab (FR-177, UC-062).
+4. User edits and saves (Ctrl/Cmd+Enter); system replaces only that section in the file (conflict check against the hash read), keeps the approval and re-renders; for an approved story that gains new scope it suggests a feature intent (FR-114).
+5. User chooses *Refine with AI* for the story or a section and enters an instruction; system starts a specification refinement of the story file and shows its progress and questions in the drawer (FR-178).
+6. System shows the proposal as a diff; user chooses *Keep*; system writes it and sets the story to Draft.
+**Alternative Flows**:
+- 3a. Story is In Progress or Review: sections are read-only with the hint to use *Request corrections*; Done: read-only with *Create rework story* (FR-109).
+- 3b. User switches to another card or closes the drawer with unsaved edits: system asks *Discard changes?*.
+- 4a. File changed on disk since it was read: system shows the conflict dialog (reload / overwrite / compare) (FR-012).
+- 6a. Story is in Ready: before writing, system confirms "US-xxx goes back to Backlog until you approve it again"; confirming writes Draft and the Backlog status in one write.
+- 6b. User chooses *Discard*: file unchanged.
+- 5a. *AI review*: system runs the quality check on the story; findings appear above the sections with location, *Apply fix* (continues at step 6) and *Dismiss* (FR-179).
+- 5b. *Split story*: system proposes 2–4 stories; the review lists the parts and the changes to the original and its dependents; *Keep* creates the parts (new ids, Draft, Backlog, `split_from`), marks the original `superseded_by` (it leaves the board) and makes its dependents depend on all parts (FR-180).
+- 5c. *Ask in chat*: system opens the chat area with a new thread for the story and the story attached as context (FR-181).
+- 5d. Limited mode (no verified runtime/provider): AI actions are disabled with the capability explanation.
+- 1a. User chooses *Maximize*: the same view fills the page over the board; *Restore* returns to the drawer (FR-182).
+**Postconditions**: Only the edited section, title or the kept proposal changed in the story file (and, for a split, the new part files and the `depends_on` of dependents); approval and board status follow FR-177 / FR-178.
+**Related Requirements**: FR-012, FR-014, FR-019, FR-082, FR-109, FR-114, FR-176, FR-177, FR-178, FR-179, FR-180, FR-181, FR-182, NFR-042
+
+## J. Rendered Markdown editing (Release 4)
+
+## UC-062: Edit a Markdown document in the rendered or source view (Release 4)
+**Actor(s)**: User
+**Trigger**: User opens an artifact in the Intent or Specifications area, edits a story section in the drawer (UC-061) or a skill text in Settings.
+**Preconditions**: The document is readable; editing is allowed for it (story editability, FR-177).
+**Main Success Flow**:
+1. System opens the document in the **Rendered** tab: the front matter as a read-only properties bar (FR-186), the body rendered and editable (FR-183); the tab bar *Rendered* · *Source* is at the bottom.
+2. User edits text, toggles a checkbox, changes a table cell or types a Markdown shortcut; the document is marked unsaved.
+3. User saves (Ctrl/Cmd+S or *Save*); system replaces only the changed top-level blocks in the original text (FR-185) and writes the file atomically (FR-012 conflict rules).
+**Alternative Flows**:
+- 2a. User switches to *Source* (tab or Ctrl/Cmd+/): the CodeMirror editor shows the current text with the unsaved edits; edits there are kept when switching back (FR-184).
+- 2b. The document holds content the rendered view cannot represent (raw HTML, comments, placeholders, …): it appears as a protected source block, edited as plain text (FR-187).
+- 2c. User chooses *Edit in Source* in the properties bar: system switches to *Source* with the cursor in the front matter.
+- 3a. File changed on disk meanwhile: conflict dialog (reload / overwrite / compare).
+- 1a. A quality finding or search result points to a line: system scrolls the active view to it (rendered: the block containing the line, highlighted).
+**Postconditions**: Only the bytes of changed blocks differ from the file before the save; a save without edits writes nothing.
+**Related Requirements**: FR-012, FR-177, FR-183, FR-184, FR-185, FR-186, FR-187, NFR-043
+
 ## Coverage matrix (FR → UC)
 
 Generated from each use case's *Related Requirements*.
@@ -913,7 +959,7 @@ Generated from each use case's *Related Requirements*.
 | FR-001 | UC-001, UC-029 | FR-040 | UC-017, UC-024 | FR-079 | UC-030, UC-060 |
 | FR-002 | UC-002, UC-029 | FR-041 | UC-002, UC-023, UC-024 | FR-080 | UC-031 |
 | FR-003 | UC-003 | FR-042 | UC-017, UC-057 | FR-081 | UC-031 |
-| FR-004 | UC-001, UC-002, UC-029 | FR-043 | UC-022 | FR-082 | UC-032, UC-040 |
+| FR-004 | UC-001, UC-002, UC-029 | FR-043 | UC-022 | FR-082 | UC-032, UC-040, UC-061 |
 | FR-005 | UC-004 | FR-044 | UC-022 | FR-083 | UC-033 |
 | FR-006 | UC-005, UC-032 | FR-045 | UC-022, UC-046, UC-059 | FR-084 | UC-036 |
 | FR-007 | UC-006, UC-030 | FR-046 | UC-022 | FR-085 | UC-034 |
@@ -921,14 +967,14 @@ Generated from each use case's *Related Requirements*.
 | FR-009 | UC-006 | FR-048 | UC-025, UC-028 | FR-087 | UC-034 |
 | FR-010 | UC-006, UC-040 | FR-049 | UC-025, UC-026, UC-028 | FR-088 | UC-034 |
 | FR-011 | UC-006 | FR-050 | UC-026 | FR-089 | UC-035 |
-| FR-012 | UC-004, UC-007 | FR-051 | UC-020, UC-026, UC-028 | FR-090 | UC-034, UC-037 |
+| FR-012 | UC-004, UC-007, UC-061, UC-062 | FR-051 | UC-020, UC-026, UC-028 | FR-090 | UC-034, UC-037 |
 | FR-013 | UC-004, UC-006, UC-007, UC-031 | FR-052 | UC-026 | FR-091 | UC-035 |
-| FR-014 | UC-005, UC-008, UC-032 | FR-053 | UC-016, UC-026 | FR-092 | UC-035 |
+| FR-014 | UC-005, UC-008, UC-032, UC-061 | FR-053 | UC-016, UC-026 | FR-092 | UC-035 |
 | FR-015 | UC-011, UC-048 | FR-054 | UC-034, user_flows UF-00 | FR-093 | UC-040 |
 | FR-016 | UC-006, UC-009 | FR-055 | UC-009, UC-022 | FR-094 | UC-040 |
 | FR-017 | UC-008, UC-010, UC-031 | FR-056 | UC-019, UC-027 | FR-095 | UC-041, UC-042, UC-049 |
 | FR-018 | UC-002, UC-004, UC-012 | FR-057 | UC-025 | FR-096 | UC-041 |
-| FR-019 | UC-014, UC-056 | FR-058 | UC-001, (install: technical) | FR-097 | UC-041 |
+| FR-019 | UC-014, UC-056, UC-061 | FR-058 | UC-001, (install: technical) | FR-097 | UC-041 |
 | FR-020 | UC-012, UC-014 | FR-059 | — (Later) | FR-098 | UC-036, UC-041 |
 | FR-021 | UC-014, UC-015, UC-041, UC-056 | FR-060 | — (Later) | FR-099 | UC-017 |
 | FR-022 | UC-015, UC-017, UC-036, UC-041, UC-056 | FR-061 | — (Later) | FR-100 | UC-042 |
@@ -940,12 +986,12 @@ Generated from each use case's *Related Requirements*.
 | FR-028 | UC-005, UC-017 | FR-067 | UC-016, UC-049 | FR-106 | UC-044 |
 | FR-029 | UC-017 | FR-068 | UC-017 | FR-107 | UC-045 |
 | FR-030 | UC-017 | FR-069 | UC-019, UC-021 | FR-108 | UC-045 |
-| FR-031 | UC-019 | FR-070 | UC-017 | FR-109 | UC-045 |
+| FR-031 | UC-019 | FR-070 | UC-017 | FR-109 | UC-045, UC-061 |
 | FR-032 | UC-005, UC-020, UC-035 | FR-071 | UC-010 | FR-110 | UC-045, UC-046 |
 | FR-033 | UC-020, UC-027, UC-034, UC-042, UC-057 | FR-072 | UC-039, UC-048 | FR-111 | UC-043, UC-047 |
 | FR-034 | UC-021, UC-046 | FR-073 | UC-028 | FR-112 | UC-045, UC-048 |
 | FR-035 | UC-023 | FR-074 | UC-028, UC-038 | FR-113 | UC-034 |
-| FR-036 | UC-017, UC-058 | FR-075 | UC-028, UC-038, UF-08 | FR-114 | UC-004 |
+| FR-036 | UC-017, UC-058 | FR-075 | UC-028, UC-038, UF-08 | FR-114 | UC-004, UC-061 |
 | FR-037 | UC-017 | FR-076 | UC-029 | FR-115 | UC-016, UC-049 |
 | FR-038 | UC-016 | FR-077 | UC-029 | FR-116 | UC-012, UC-015, UC-017, UC-035, UC-039 |
 | FR-039 | UC-015, UC-016 | FR-078 | UC-029 | FR-117 | UF-08 (Appearance), ui_design_concept.md §3 |
@@ -1007,3 +1053,15 @@ Generated from each use case's *Related Requirements*.
 | FR-173 | UC-017 | | | | |
 | FR-174 | UC-014, UC-060 | | | | |
 | FR-175 | UC-060 | | | | |
+| FR-176 | UC-061 | | | | |
+| FR-177 | UC-061, UC-062 | | | | |
+| FR-178 | UC-061 | | | | |
+| FR-179 | UC-061 | | | | |
+| FR-180 | UC-061 | | | | |
+| FR-181 | UC-061 | | | | |
+| FR-182 | UC-061 | | | | |
+| FR-183 | UC-061, UC-062 | | | | |
+| FR-184 | UC-062 | | | | |
+| FR-185 | UC-062 | | | | |
+| FR-186 | UC-062 | | | | |
+| FR-187 | UC-062 | | | | |

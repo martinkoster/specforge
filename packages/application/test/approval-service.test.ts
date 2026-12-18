@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
+import { STANDARD_MAPPING } from '@specforge/domain';
 import { ApprovalService, generationInputCheck, type IndexedArtifact } from '../src/index.js';
 
 const artifacts: IndexedArtifact[] = [
@@ -159,5 +160,54 @@ describe('US-180 AC-5: own-format files keep their approval writes', () => {
     expect(files.get('spec/02_requirements/fr.md')).toBe(
       '---\nkind: requirements\napproval: approved\n# keep\napproved_at: 2026-10-16T09:00:00.000Z\n---\n### FR-001\n',
     );
+  });
+});
+
+describe('US-207 AC-3: Draft and Backlog in one front-matter write', () => {
+  it('own-format story: approval draft and status backlog are written together', async () => {
+    const path = 'spec/04_user_stories/US-001.md';
+    const files = new Map([[path, '---\nkind: story\nid: US-001\nstatus: ready\napproval: approved\n---\nBody\n']]);
+    const writes: string[] = [];
+    const service = new ApprovalService({
+      index: { artifacts: () => [{ path, kind: 'story', approval: 'approved', parseState: 'ok', parseError: null }] },
+      files: () => ({
+        read: async (p) => (files.has(p) ? { content: files.get(p)!, hash: 'h' } : undefined),
+        writeAtomic: async (p, content) => {
+          writes.push(p);
+          files.set(p, content);
+          return 'h2';
+        },
+      }),
+      reindex: async () => undefined,
+      now: () => '2026-12-17T09:00:00.000Z',
+    });
+
+    await service.markDraftAfterAiChange('p1', [path], 'run-7', { backToBacklog: [path] });
+
+    expect(writes).toEqual([path]);
+    expect(files.get(path)).toContain('status: backlog');
+    expect(files.get(path)).toContain('approval: draft');
+  });
+
+  it('imported story: the Backlog status in its own vocabulary next to approval', async () => {
+    const path = 'spec/stories/US-007.md';
+    const files = new Map([[path, '---\nid: US-007\nstatus: ready for development\n---\n# Login\n']]);
+    const service = new ApprovalService({
+      index: { artifacts: () => [{ path, kind: 'story', approval: 'approved', parseState: 'ok', parseError: null }] },
+      files: () => ({
+        read: async (p) => (files.has(p) ? { content: files.get(p)!, hash: 'h' } : undefined),
+        writeAtomic: async (p, content) => {
+          files.set(p, content);
+          return 'h2';
+        },
+      }),
+      reindex: async () => undefined,
+      now: () => '2026-12-17T09:00:00.000Z',
+      mapping: () => ({ ...STANDARD_MAPPING, write: { ...STANDARD_MAPPING.write, backlog: 'to do' } }),
+    });
+
+    await service.markDraftAfterAiChange('p1', [path], 'run-7', { backToBacklog: [path] });
+
+    expect(files.get(path)).toBe('---\nid: US-007\nstatus: to do\napproval: draft\n---\n# Login\n');
   });
 });

@@ -10,6 +10,7 @@ import { Callout, Dialog, Skeleton } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
 import { CheckConfirmation } from '../review/CheckConfirmation.js';
 import { DiffView } from '../review/DiffView.js';
+import { MarkdownDocumentEditor } from '../markdown/MarkdownDocumentEditor.js';
 
 type SkillList = QueryOutput<'skills.list'>;
 type SkillRow = SkillList['skills'][number];
@@ -825,10 +826,11 @@ function SkillFormEditor({ artifact, path, form, onSave }: SkillFormEditorProps)
           </fieldset>
         </>
       )}
-      <label className="field">
+      {/* US-220: rendered and editable by default; placeholders such as {{intentPath}} stay protected source. */}
+      <div className="field skill-body">
         <span className="field-label">Skill text</span>
-        <textarea className="textarea skill-body" rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
-      </label>
+        <MarkdownDocumentEditor value={body} onChange={setBody} label="Skill text" />
+      </div>
       <div className="skill-form-actions">
         <button className="btn btn-primary" type="submit">
           Save skill

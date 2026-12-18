@@ -2,7 +2,16 @@
 // Scripted agent for end-to-end tests (US-063, NFR-016): only used in test mode with SPECFORGE_MOCK_AGENT=1. It
 // produces plausible specification artifacts and code through the normal tool/permission path, so the e2e suite
 // exercises SpecForge exactly like a real agent would (runs, permission prompts, reviews).
-import { MockAdapter, decisionReport, dodItemIds, dodReport, structuredResult, type MockStep } from '@specforge/agent-mock';
+import {
+  MockAdapter,
+  decisionReport,
+  dodItemIds,
+  dodReport,
+  splitReport,
+  splitTitle,
+  structuredResult,
+  type MockStep,
+} from '@specforge/agent-mock';
 import type { QuestionAskItem, RunRequest } from '@specforge/application';
 
 const write = (file_path: string, content: string): MockStep => ({ type: 'tool', toolName: 'Write', input: { file_path, content } });
@@ -250,6 +259,18 @@ export function testAgentScript(request: RunRequest): MockStep[] {
       });
     return [...steps, { type: 'result', text: 'Epic and stories written.' }];
   }
+  // US-207: refining one story file adds a line below its description (Edit — a full rewrite of a story is denied).
+  const refinedStory = request.kind === 'refine' ? /Edit only (\S+\/US-\d+[^\s/]*\.md) /.exec(prompt)?.[1] : undefined;
+  if (refinedStory) {
+    return [
+      {
+        type: 'tool',
+        toolName: 'Edit',
+        input: { file_path: refinedStory, old_string: '## Description\n', new_string: '## Description\nRefined with AI.\n' },
+      },
+      { type: 'result', text: 'Story refined.' },
+    ];
+  }
   if (request.kind === 'generate' || request.kind === 'refine') {
     // The target folder below the project's specification root (US-078), or the folder of a refined artifact.
     const target = /Write only files inside (\S+)\//.exec(prompt)?.[1] ?? /Edit only (\S+)\/[^/\s]+\.md /.exec(prompt)?.[1] ?? '';
@@ -379,7 +400,20 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     );
     return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ criteria })}\n\`\`\`\n` }];
   }
+  // US-208: the AI review of a story file named `…review…` reports one finding on AC-1.
+  if (request.kind === 'quality_check' && /^Review \S+\/US-\d+[^\s/]*review[^\s/]*\.md for quality/m.test(prompt)) {
+    const finding = {
+      severity: 'minor',
+      element: 'AC-1',
+      category: 'testability',
+      explanation: 'AC-1 is not measurable.',
+      suggestedFix: 'Name the limit.',
+    };
+    return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ findings: [finding] })}\n\`\`\`\n` }];
+  }
   if (request.kind === 'quality_check') return [{ type: 'result', text: '```specforge-result\n{"findings":[]}\n```\n' }];
+  // US-209 AC-5: a two-part split for stories titled with `split`.
+  if (request.kind === 'split') return [{ type: 'result', text: splitReport(splitTitle(prompt)) }];
   // US-111 AC-3: two options for an open question, the second recommended.
   if (request.kind === 'decision_options') {
     const options = [

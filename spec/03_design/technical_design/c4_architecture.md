@@ -1,7 +1,7 @@
 # SpecForge — C4 Architecture
 
-**Last updated:** 2026-12-15  
-**Inputs:** intent v0.2 (D1–D47), FR-001 – FR-175, NFR-001 – NFR-041, CON-001 – CON-016
+**Last updated:** 2026-12-17  
+**Inputs:** intent v0.2 (D1–D49), FR-001 – FR-187, NFR-001 – NFR-043, CON-001 – CON-016
 
 ---
 
@@ -73,7 +73,7 @@ SpecForge is a single installable Electron application made of three OS processe
 
 | Container | Technology | Responsibility | Rationale |
 |---|---|---|---|
-| Renderer | React 19, TypeScript, Vite, design tokens + plain CSS (ADR-023), Radix UI primitives, Lucide icons, dnd-kit, React Flow, CodeMirror 6 (Markdown editor, `@codemirror/merge` diffs) | All UI; no Node access (sandboxed, `contextIsolation`) | Rich-client UX (§6), mature components for boards, graphs, diffs |
+| Renderer | React 19, TypeScript, Vite, design tokens + plain CSS (ADR-023), Radix UI primitives, Lucide icons, dnd-kit, React Flow, CodeMirror 6 (Markdown source editor, `@codemirror/merge` diffs), Milkdown (rendered Markdown editor, Release 4, ADR-039) | All UI; no Node access (sandboxed, `contextIsolation`) | Rich-client UX (§6), mature components for boards, graphs, diffs |
 | Main process | Electron main (TypeScript) | Window/app lifecycle, IPC broker between renderer and core, OS notifications, `safeStorage` encryption, close-with-active-runs guard (FR-041) | Keep thin so it never blocks UI event delivery |
 | Core service | Electron `utilityProcess` running Node 22+/TypeScript | All business logic and I/O | Isolates CPU/IO from the UI and from window management (NFR-001); crash of core does not kill the UI (shows "reconnecting") |
 | SQLite DB | SQLite 3 via better-sqlite3, WAL, FTS5 | Registry, index, runs, events, permissions, queue | Embedded, zero-admin, transactional, crash-safe (NFR-015, CON-012) |
@@ -189,6 +189,8 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-035 | Skill rules in the front matter; decision log with cited rules and declared deviations in the structured result; rule snapshot per run | Accepted (from intent D39, 2026-12-08) |
 | ADR-036 | Base skills adopted from SpecForge's own `.claude/skills` in a SpecForge edition; new base stage skills `design-story` and `test`; base skill version raised | Accepted (from intent D41, 2026-12-08) |
 | ADR-037 | Import of an existing specification through a per-project mapping file (`.specforge/mapping.yaml`) with write-back in the file's own format | Accepted (from intent D43, 2026-12-15; amended by D44, D45, D46 and D47, 2026-12-16) |
+| ADR-038 | Story details in the board drawer: heading-addressed section edits, the Ready guard in *Keep*, split as a read-only specification run whose structured proposal SpecForge writes | Accepted (from intent D48, 2026-12-17) |
+| ADR-039 | Rendered Markdown editing with Milkdown; block-level splice keeps unchanged blocks byte-identical; protected source blocks; CodeMirror stays the source view | Accepted (from intent D49, 2026-12-17) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -579,3 +581,44 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 - (+) The same minimal editor makes SpecForge's own front-matter writes smaller (fewer diffs).
 - (−) A second source of interpretation (the mapping) — the import preview, the settings preview and index issues make its effect visible.
 - (−) Reverse mapping is lossy when several foreign values map to one column; `write` lets the user pick the value.
+
+### ADR-038: Story details in the board drawer
+**Status**: Accepted (2026-12-17, implements intent D48)
+**Context**: The board's story drawer showed status, dependencies, review and trace, but not the story itself; reading or changing a story meant leaving the board for the Specifications area, whose editor works on whole files. D48 asks for a JIRA-style drawer that shows the story's content, edits it per section, and offers AI refinement, review, split and chat — without weakening the rules that only humans approve and move stories, that Done stories are immutable and that ids are never reused.
+**Decision**:
+1. **Sections, not files**: a pure domain `storySections(markdown)` splits a story body at its headings (ids derived from heading text and position, stable across edits of other sections); `replaceSection(markdown, id, body)` and the title edit change only the lines of one section and keep line endings and every other byte — the same minimal-edit principle as ADR-037's front-matter editor, so imported stories stay in their own format. Core command `stories.saveSection` with the expected file hash; the conflict dialog of FR-012 handles concurrent edits.
+2. **Editability is a domain rule** (`editability(state)`): Backlog and Ready only; the UI shows the reason the core returns.
+3. **Ready guard in *Keep***: AI changes still make an artifact Draft (FR-014). Because Ready requires approval, `specs.keep` refuses a change to a Ready story unless the caller confirms `backToBacklog`, and then writes Draft and the Backlog status in one front-matter write as a human transition — no Draft story is ever in Ready.
+4. **Split is a read-only spec run**: the agent never writes files; it returns the parts in the structured result (`split`), and *Keep* lets SpecForge assign ids (next free, never reused), write the part files, `split_from`, the original's `superseded_by` and the dependents' `depends_on` in one change. The original stays as a file (ids stable, trace intact) and the indexer keeps superseded stories off the board.
+5. **Chat context**: a thread may carry attached files (`chat_thread.context_paths`); *Ask in chat* creates such a thread and sends nothing by itself.
+6. **UI**: the drawer becomes a resizable `StoryView` component (drawer and full view share it) with tabs; width in `localStorage`; AI actions reuse `ArtifactAiPanel` logic (refine, quality findings) and the *Review changes* dialog.
+**Alternatives**:
+- Edit the whole file in the drawer (existing `ArtifactEditor`). Rejected by the product owner (D48 (2)): less JIRA-like; front matter and all sections at once.
+- A structured form (title, ACs as list items). Rejected: imported stories use their own section names, and the form would need a mapping per project.
+- Let the split agent write the new files. Rejected: ids would be chosen by the agent and could collide; SpecForge must own id assignment and the dependents' rewrite.
+- Delete or reuse the original on split. Rejected by the product owner (D48 (6)): ids are never reused and trace links must stay valid.
+**Consequences**:
+- (+) Stories can be read and corrected where they are planned; diffs stay one section wide.
+- (+) The approval invariant (Ready ⇒ approved) holds for AI changes without a new state.
+- (−) Section ids depend on headings; renaming a heading in another editor while a section is open is reported as a conflict.
+- (−) A split writes several files at once; the change is all-or-nothing and shown in full before *Keep*.
+
+### ADR-039: Rendered Markdown editing with Milkdown and block-level splice
+**Status**: Accepted (2026-12-17, implements intent D49; confirmed by spike S5, `docs/spikes/S5-milkdown.md`, US-214)
+**Context**: The artifact editor shows CodeMirror source and a `react-markdown` preview side by side, which halves the space for reading. D49 asks for a rendered view that is edited directly, with a *Source* tab at the bottom. Rendered (WYSIWYG) editors keep a document model and serialise it back to Markdown, which normalises formatting — at odds with NFR-041 (import fidelity) and the minimal-diff principle of ADR-037 / ADR-038.
+**Decision**:
+1. **Milkdown** 7 as individual packages (`@milkdown/core`, `ctx`, `prose`, `transformer`, `utils`, `preset-commonmark`, `preset-gfm`, `plugin-history`, `plugin-listener`, `plugin-clipboard`; MIT; ProseMirror + remark underneath) is the rendered editor, loaded as a lazy chunk (≈ 148 KB gzip, S5). `@milkdown/kit` / `@milkdown/crepe` are not used — they pull in Vue through `@milkdown/components` — and neither is `@milkdown/react`: a React effect mounts `Editor.make()` on a ref. SpecForge styles the ProseMirror nodes with token CSS.
+2. **CodeMirror stays the source view**; both views share one in-memory text. Switching to *Source* serialises the rendered document through the splice (3); switching to *Rendered* parses the current text.
+3. **Block-level splice** (pure, `packages/ui/src/markdown/block-splice.ts`): the original text is parsed with remark (`mdast` with positions); the edited document's top-level blocks are serialised individually; blocks are aligned with the original's (LCS over a normalised block fingerprint); unchanged blocks are copied from the original byte range, changed or new blocks are written with the file's line ending, deleted blocks are cut with their separating blank line; front matter and the text between unchanged blocks are copied verbatim. A save without edits is a no-op by construction.
+4. **Protected source blocks**: a remark plugin marks top-level nodes the GFM schema cannot round-trip (`html`, `definition`, `footnoteDefinition`, unknown syntax, and any block whose re-serialisation does not parse to the same `mdast`) as a custom Milkdown node holding the raw text; it renders as a monospace block and serialises its text unchanged.
+5. **Front matter** is split off before Milkdown sees the text and shown as a read-only properties bar (parsed with the existing YAML reader); only the *Source* view edits it.
+6. **CSP**: unchanged — Milkdown and ProseMirror insert no `<style>` elements and set styles only through the CSSOM (`element.style.cssText`), which `style-src 'self'` allows (S5); no nonce is needed.
+**Alternatives**:
+- CodeMirror 6 live preview (decorations hide Markdown syntax; byte-exact by construction, no new framework). Proposed as the recommendation; the product owner chose Milkdown for a true rendered editing experience (D49), with the splice keeping the fidelity.
+- TipTap with `tiptap-markdown`. Rejected: Markdown only through a community extension; some extensions are commercial.
+- Normalise whole files on save. Rejected by the product owner (D49 (3)): large diffs, imported files change format.
+**Consequences**:
+- (+) Documents use the full width; checklists, tables and headings are edited where they are read.
+- (+) Diffs stay one block wide; imported files keep their bullets, line endings and table layout.
+- (−) A second editor framework (ProseMirror) and a larger lazy chunk; licence review and THIRD_PARTY_NOTICES updated.
+- (−) The splice is block-granular: a changed block is written in Milkdown's style (e.g. `*` bullets inside an edited list may become `-`); mitigated by configuring remark-stringify options from the file's predominant style (bullet, emphasis marker, fence).

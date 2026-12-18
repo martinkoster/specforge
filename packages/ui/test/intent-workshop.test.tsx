@@ -2,7 +2,8 @@
 // @vitest-environment happy-dom
 // US-128: intent workshop view — question card with suggestions, free text and Skip; live draft with highlighted
 // sections, Edit and Undo; coverage chips that focus the AI; Finish and the summary screen (FR-118, FR-119, UF-20).
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IpcError, type QueryOutput } from '@specforge/ipc-contract';
@@ -155,14 +156,17 @@ describe('US-128 AC-1: two panes — question card and live draft', () => {
     expect(b.answer).toHaveBeenLastCalledWith({ sessionId: 'w1', answer: { skip: true } });
   });
 
-  it('renders the draft; Edit switches to a text field that saves the file', async () => {
+  it('renders the draft; Edit opens the Markdown editor (US-219) that saves the file', async () => {
     const b = await renderWorkshop(view(['covered', 'covered', 'open'], TWO_TURNS));
     const draft = screen.getByRole('region', { name: 'Draft' });
     expect(await within(draft).findByRole('heading', { name: 'Target users' })).toBeInTheDocument();
     await userEvent.click(within(draft).getByRole('button', { name: 'Edit' }));
-    const editor = within(draft).getByRole('textbox', { name: 'Intent draft' });
-    expect(editor).toHaveValue(DRAFT);
-    await userEvent.type(editor, 'More.');
+    const rendered = await within(draft).findByRole('textbox', { name: 'Intent draft' }, { timeout: 15_000 });
+    expect(rendered).toHaveAttribute('contenteditable', 'true');
+    await userEvent.click(within(draft).getByRole('tab', { name: 'Source' }));
+    const cm = EditorView.findFromDOM(draft.querySelector('.cm-content') as HTMLElement)!;
+    expect(cm.state.doc.toString()).toBe(DRAFT);
+    act(() => cm.dispatch({ changes: { from: cm.state.doc.length, insert: 'More.' } }));
     await userEvent.click(within(draft).getByRole('button', { name: 'Save draft' }));
     expect(b.save).toHaveBeenCalledWith({ projectId: 'p1', path: INTENT, content: `${DRAFT}More.`, expectedHash: 'h1' });
   });

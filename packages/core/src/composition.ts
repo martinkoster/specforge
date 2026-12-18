@@ -67,6 +67,9 @@ import {
   ApprovalError,
   ArtifactService,
   BoardService,
+  StoryDetailsError,
+  StoryDetailsService,
+  StorySplitService,
   ProjectService,
   ProjectRegistryError,
   ProjectSettingsService,
@@ -465,6 +468,28 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     // The ExecutionService is created below; launches happen only after startup has finished wiring.
     launcher: { launch: (request) => runs.launch(request) },
   });
+  // US-204/US-205 (FR-176, FR-177): the story drawer's details and section saves.
+  const storyDetails = new StoryDetailsService({
+    story: (projectId, storyId) => index.stories(projectId).find((r) => r.storyId === storyId),
+    storyPath: (projectId, storyId) => index.storyPath(projectId, storyId),
+    dependencies: (projectId) => index.dependencies(projectId),
+    read: (projectId, path) => artifacts.read(projectId, path),
+    save: async (projectId, path, content, expectedHash) => {
+      await history.beforeWrite(projectId, path);
+      const saved = await artifacts.save(projectId, path, content, expectedHash);
+      if (saved.ok) await history.record(projectId, path);
+      return saved;
+    },
+    aiDisabledReason: () => setup.aiDisabledReason(),
+  });
+  const detailsCall = async <T>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await mapped(fn);
+    } catch (e) {
+      if (e instanceof StoryDetailsError) throw new IpcError(e.code, e.message);
+      throw e;
+    }
+  };
   const board = new BoardService({
     mapping: mappingOf,
     // US-194 (FR-167): the specification's index files follow the status writes of imported stories.
@@ -829,6 +854,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
     storyStatus: (projectId, storyId) => index.stories(projectId).find((s) => s.storyId === storyId)?.status,
     parseContext: (projectId) => ({ specRoot: specRootOf(projectId), mapping: mappingOf(projectId) }),
+    mapping: (projectId) => mappingOf(projectId),
   });
   let currentProjectId: string | null = null;
 
@@ -1274,6 +1300,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     config: runConfig,
     permissions: broker,
     approvals,
+    readyStories: (projectId, changed) =>
+      index
+        .stories(projectId)
+        .filter((r) => r.status === 'ready')
+        .flatMap((r) => {
+          const path = index.storyPath(projectId, r.storyId);
+          return path && changed.includes(path) ? [{ storyId: r.storyId, path }] : [];
+        }),
     reindex: async (projectId, changed) => {
       for (const path of changed) await reindexIn(projectId, path);
     },
@@ -1312,6 +1346,36 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     now: () => new Date().toISOString(),
     skills,
     instructions: projectInstructions,
+  });
+
+  // US-209 (FR-180, ADR-038 (4)): a read-only split run proposes 2–4 parts; *Keep* writes them in one change.
+  const storySplits = new StorySplitService({
+    adapter: agentAdapter,
+    store: execution,
+    stories: (projectId) =>
+      index.stories(projectId).map((r) => ({ storyId: r.storyId, status: r.status, path: index.storyPath(projectId, r.storyId) })),
+    dependencies: (projectId) => index.dependencies(projectId),
+    files: (projectId) => workspaceFiles(projectId),
+    reindex: async (projectId, changed) => {
+      for (const path of changed) await reindexIn(projectId, path);
+      for (const path of changed) void history.record(projectId, path, null).catch(() => undefined);
+    },
+    mapping: (projectId) => mappingOf(projectId),
+    workspace: (projectId) => ({ root: specFolder(projectId, '.'), nonGit: vcsModes.get(projectId) === 'none' }),
+    implementationActive: (projectId) => execution.activeImplementationRuns(projectId) > 0,
+    env: runEnv,
+    config: runConfig,
+    permissions: broker,
+    questions: { ask: (run, ask, transport) => questions.ask(run, ask, transport), cancelRun: (runId) => questions.cancelRun(runId) },
+    aiDisabledReason: () => setup.aiDisabledReason(),
+    onReviewReady: (review) => {
+      if (closing) return;
+      emit?.('spec.reviewReady', { projectId: review.projectId, runId: review.runId, state: review.state });
+    },
+    emit: (runId, event, seq) => {
+      if (event.type === 'output') emit?.('run.output', { runId, seq, text: event.text });
+    },
+    now: () => new Date().toISOString(),
   });
 
   // US-083: AI review and clarification of wizard drafts (read-only feature_review runs).
@@ -2167,8 +2231,31 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         if (projectId) projectChanged(projectId);
         return saved;
       }),
-    'specs.keep': async ({ runId, withoutAnswers }) => specRuns.keep(runId, withoutAnswers ? { withoutAnswers } : {}),
+    'specs.keep': async ({ runId, withoutAnswers, backToBacklog }) =>
+      specRuns.keep(runId, { ...(withoutAnswers ? { withoutAnswers } : {}), ...(backToBacklog ? { backToBacklog } : {}) }),
     'specs.discard': async ({ runId }) => specRuns.discard(runId),
+    'specs.split': async ({ projectId, storyId, instruction }) =>
+      storySplits.split({ projectId, storyId, ...(instruction ? { instruction } : {}) }),
+    'specs.keepSplit': async ({ runId }) => {
+      const result = await storySplits.keepSplit(runId);
+      const review = execution.specReview(runId);
+      if (result.ok && review) projectChanged(review.projectId);
+      return result;
+    },
+    'specs.discardSplit': async ({ runId }) => storySplits.discardSplit(runId),
+    'specs.splitProposal': async ({ runId }) => {
+      const review = execution.specReview(runId);
+      if (!review || review.kind !== 'split') return null;
+      const proposal = storySplits.proposal(runId);
+      return {
+        runId,
+        state: review.state,
+        reason: review.reason,
+        storyId: proposal?.storyId ?? null,
+        parts: proposal?.parts ?? [],
+        dependents: proposal ? storySplits.dependents(review.projectId, proposal.storyId) : [],
+      };
+    },
     'specs.fix': async ({ runId }) => specRuns.fix(runId),
     'specs.review': async ({ runId }) => withQuestions(specRuns.review(runId)),
     'specs.openAnalysis': async ({ projectId }) => withQuestions(specRuns.openAnalysis(projectId)),
@@ -2379,8 +2466,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'epics.approveAll': ({ projectId }) => epicChange(projectId, () => epics.approveAll(projectId)),
     'stories.setEpic': ({ projectId, storyId, epicId }) =>
       epicChange(projectId, async () => (await epics.assign(projectId, storyId, epicId), {})),
-    'chat.createThread': async ({ projectId, title }) => {
-      const thread = chat.createThread(projectId, title);
+    'chat.createThread': async ({ projectId, title, contextPaths }) => {
+      // US-211: only workspace-relative paths inside the workspace (no absolute paths, no `..`).
+      const bad = (contextPaths ?? []).find((p) => p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.split(/[\\/]/).includes('..'));
+      if (bad) throw new IpcError('INVALID_REQUEST', `${bad} is not a file inside the workspace.`);
+      const thread = chat.createThread(projectId, title, contextPaths ?? []);
       return { id: thread.id, title: thread.title };
     },
     'chat.send': async ({ threadId, text }) => chat.send(threadId, text),
@@ -2396,6 +2486,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     'runs.cancel': async ({ runId }) => {
       const run = execution.run(runId);
+      // US-207 AC-2: specification runs (refine, AI review fixes, split) are cancelled by their service.
+      if (run && !run.storyId && specRuns.review(runId)?.state === 'running') {
+        if (await storySplits.cancel(runId)) return { ok: true as const };
+        return specRuns.cancel(runId);
+      }
       if (!run?.storyId) return { ok: false as const, reason: `Run ${runId} is not active.` };
       const active = runs.activeRuns().some((r) => r.runId === runId);
       if (!active) return { ok: false as const, reason: `Run ${runId} is not active.` };
@@ -2517,7 +2612,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       dismissed: settingsStore.setupChecklistDismissed(projectId),
     }),
     'chat.threads': async ({ projectId }) =>
-      chat.threads(projectId).map((t) => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, active: chat.isAnswering(t.id) })),
+      chat.threads(projectId).map((t) => ({
+        id: t.id,
+        title: t.title,
+        updatedAt: t.updatedAt,
+        active: chat.isAnswering(t.id),
+        ...(t.contextPaths ? { contextPaths: t.contextPaths } : {}),
+      })),
     'chat.messages': async ({ threadId }) =>
       chat.messages(threadId).map(({ threadId: _t, baselineRef: _b, changes, ...m }) => ({
         ...m,
@@ -2637,6 +2738,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),
     'stories.blockerSection': ({ projectId, storyId }) => board.clearOptions(projectId, storyId),
+    'stories.details': ({ projectId, storyId }) => detailsCall(() => storyDetails.details(projectId, storyId)),
     'stories.moveOptions': ({ projectId, storyId }) => board.moveOptions(projectId, storyId),
     'specCommit.runBase': async ({ projectId }) => {
       const workspace = paths.get(projectId);
@@ -2693,6 +2795,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         ...(then === undefined ? {} : { then }),
       }),
     'stories.markBlocked': ({ projectId, storyId, reason }) => board.markBlocked(projectId, storyId, reason),
+    'stories.saveSection': ({ projectId, storyId, sectionId, body, expectedHash }) =>
+      detailsCall(() => storyDetails.saveSection(projectId, storyId, sectionId, body, expectedHash)),
     'stories.returnToStage': ({ projectId, storyId, stageId, feedback, fresh }) =>
       returnToStage(projectId, storyId, stageId, feedback, fresh),
     'board.startEpic': ({ projectId, epicId }) => plans.startEpic(projectId, epicId),

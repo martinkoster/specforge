@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-12-16_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 200 |
-| **Total** | **202** |
+| done | 219 |
+| **Total** | **221** |
 
 ## Stories
 
@@ -218,3 +218,22 @@ _Last updated: 2026-12-16_
 | US-200 | Classic runs commit their work | Import an existing specification (Release 4) | S | done |
 | US-201 | Settled blocker sections on Move to Ready | Import an existing specification (Release 4) | S | done |
 | US-202 | Count rows in wide tables | Import an existing specification (Release 4) | XS | done |
+| US-203 | Resizable story drawer with header and tabs | Story details on the board (Release 4) | M | done |
+| US-204 | Story content in the Details tab | Story details on the board (Release 4) | M | done |
+| US-205 | Edit a story section in the drawer | Story details on the board (Release 4) | M | done |
+| US-206 | Read-only states and unsaved edits in the drawer | Story details on the board (Release 4) | S | done |
+| US-207 | Refine a story with AI from the drawer | Story details on the board (Release 4) | M | done |
+| US-208 | AI review of a story from the drawer | Story details on the board (Release 4) | S | done |
+| US-209 | Split a story: proposal run and Keep | Story details on the board (Release 4) | M | done |
+| US-210 | Split a story in the drawer | Story details on the board (Release 4) | S | done |
+| US-211 | Ask the chat about a story | Story details on the board (Release 4) | S | done |
+| US-212 | Full view of a story | Story details on the board (Release 4) | S | done |
+| US-213 | Story drawer end to end and accessibility | Story details on the board (Release 4) | S | done |
+| US-214 | Spike S5: Milkdown in SpecForge's renderer | Rendered Markdown editing (Release 4) | M | done |
+| US-215 | Block-level splice keeps unchanged Markdown | Rendered Markdown editing (Release 4) | M | done |
+| US-216 | Markdown document editor with Rendered and Source tabs | Rendered Markdown editing (Release 4) | M | done |
+| US-217 | Protected source blocks | Rendered Markdown editing (Release 4) | S | done |
+| US-218 | Properties bar for front matter | Rendered Markdown editing (Release 4) | S | done |
+| US-219 | Intent and specifications edited in the rendered view | Rendered Markdown editing (Release 4) | S | done |
+| US-220 | Skill text edited in the rendered view | Rendered Markdown editing (Release 4) | XS | done |
+| US-221 | Rendered editing end to end, fidelity and speed | Rendered Markdown editing (Release 4) | S | done |

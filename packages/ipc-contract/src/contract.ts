@@ -61,6 +61,38 @@ const Clarification = z.object({
   reason: z.string().nullable(),
 });
 const Answers = z.record(z.string(), z.string().max(5000));
+/** US-204 (FR-176): the drawer's view of a story file (`stories.details`). */
+const StoryDetails = z.object({
+  path: z.string(),
+  hash: z.string(),
+  title: z.string(),
+  status: z.enum(['backlog', 'ready', 'in_progress', 'review', 'done']),
+  approval: z.enum(['draft', 'approved']),
+  sections: z.array(z.object({ id: z.string(), heading: z.string(), level: z.number().int(), body: z.string() })),
+  properties: z.object({
+    size: z.string().nullable(),
+    epic: z.string().nullable(),
+    requirements: z.array(z.string()),
+    design: z.array(z.string()),
+    dependsOn: z.array(z.string()),
+    related: z.array(z.string()),
+    blocked: z.string().nullable(),
+  }),
+  supersededBy: z.array(z.string()),
+  splitFrom: z.string().nullable(),
+  /** Null = the drawer may edit the story (Backlog/Ready), otherwise why not (US-206). */
+  editable: z.string().nullable(),
+  /** Per AI action: null = offered, otherwise why not (limited mode, not editable). */
+  aiActions: z.object({
+    refine: z.string().nullable(),
+    review: z.string().nullable(),
+    split: z.string().nullable(),
+    chat: z.string().nullable(),
+  }),
+  /** The story file could not be read (no sections); the drawer offers *Open in Specifications* (US-204 AC-5). */
+  readError: z.string().nullable(),
+});
+
 const TraceNode = z.object({
   kind: z.enum(['element', 'story', 'run', 'file']),
   id: z.string(),
@@ -998,8 +1030,30 @@ export const CONTRACT = {
       output: SpecDecision,
     },
     /** US-160 AC-4: refused while questions of the run are open, unless `withoutAnswers` (cancels them). */
-    'specs.keep': { input: z.object({ runId: z.string().min(1), withoutAnswers: z.boolean().optional() }), output: SpecDecision },
+    /** US-207 AC-3: keeping a change to a Ready story asks first (`confirm`); `backToBacklog` also writes Draft + Backlog. */
+    'specs.keep': {
+      input: z.object({ runId: z.string().min(1), withoutAnswers: z.boolean().optional(), backToBacklog: z.boolean().optional() }),
+      output: z.union([
+        z.object({ ok: z.literal(true) }),
+        z.object({ ok: z.literal(false), reason: z.string(), confirm: z.literal('back_to_backlog'), stories: z.array(z.string()) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
     'specs.discard': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
+    /** US-209: split a Backlog/Ready story — a read-only run proposing 2–4 parts. */
+    'specs.split': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1), instruction: z.string().max(20_000).optional() }),
+      output: SpecStart,
+    },
+    /** US-209 AC-2: writes the parts, supersedes the original and rewires its dependents in one change. */
+    'specs.keepSplit': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), storyIds: z.array(z.string()) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    'specs.discardSplit': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
     /** Ask agent to fix the validation issues (US-027 AC-4). */
     'specs.fix': { input: z.object({ runId: z.string().min(1) }), output: SpecStart },
     /** Health check on demand (US-013 AC-1). */
@@ -1053,6 +1107,24 @@ export const CONTRACT = {
         then: z.literal('ready').optional(),
       }),
       output: MoveOutcome,
+    },
+    /**
+     * US-205 (FR-177, ADR-038 (1)): replaces one section's body (or the title) of a Backlog/Ready story; every other byte
+     * stays. A changed file returns the FR-012 conflict; a story that is not editable returns the reason.
+     */
+    'stories.saveSection': {
+      input: z.object({
+        projectId: z.string().min(1),
+        storyId: z.string().min(1),
+        sectionId: z.string().min(1),
+        body: z.string(),
+        expectedHash: z.string(),
+      }),
+      output: z.union([
+        z.object({ ok: z.literal(true), hash: z.string() }),
+        z.object({ ok: z.literal(false), conflict: z.object({ theirs: z.string(), theirsHash: z.string(), diff: z.string() }) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
     },
     /** US-181 AC-5: *Mark as blocked…* with a reason (Backlog only). */
     'stories.markBlocked': {
@@ -1170,8 +1242,13 @@ export const CONTRACT = {
       output: z.object({}),
     },
     /** Read-only project chat (US-062). */
+    /** US-211: `contextPaths` — workspace files attached to the thread (named in every message's context). */
     'chat.createThread': {
-      input: z.object({ projectId: z.string().min(1), title: z.string().max(200) }),
+      input: z.object({
+        projectId: z.string().min(1),
+        title: z.string().max(200),
+        contextPaths: z.array(z.string().min(1)).max(20).optional(),
+      }),
       output: z.object({ id: z.string(), title: z.string() }),
     },
     'chat.send': { input: z.object({ threadId: z.string().min(1), text: z.string().trim().min(1).max(20_000) }), output: SpecStart },
@@ -1343,6 +1420,22 @@ export const CONTRACT = {
       }),
     },
     'specs.review': { input: z.object({ runId: z.string().min(1) }), output: SpecReview.nullable() },
+    /** US-210: the split proposal of a split run (parts, dependents that will depend on all parts). */
+    'specs.splitProposal': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z
+        .object({
+          runId: z.string(),
+          state: z.enum(['running', 'open', 'failed', 'cancelled', 'kept', 'discarded', 'superseded']),
+          reason: z.string().nullable(),
+          storyId: z.string().nullable(),
+          parts: z.array(
+            z.object({ title: z.string(), size: z.enum(['XS', 'S', 'M', 'L']), body: z.string(), dependsOn: z.array(z.number()) }),
+          ),
+          dependents: z.array(z.string()),
+        })
+        .nullable(),
+    },
     /** The running or undecided codebase analysis (US-080). */
     'specs.openAnalysis': { input: z.object({ projectId: z.string().min(1) }), output: SpecReview.nullable() },
     /** US-080 AC-1: the workspace holds code besides the specifications (offers *Analyse codebase*). */
@@ -1804,7 +1897,15 @@ export const CONTRACT = {
     },
     'chat.threads': {
       input: z.object({ projectId: z.string().min(1) }),
-      output: z.array(z.object({ id: z.string(), title: z.string(), updatedAt: z.string(), active: z.boolean() })),
+      output: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          updatedAt: z.string(),
+          active: z.boolean(),
+          contextPaths: z.array(z.string()).optional(),
+        }),
+      ),
     },
     'chat.messages': { input: z.object({ threadId: z.string().min(1) }), output: z.array(ChatMessageView) },
     /** US-098 AC-3: baseline and new content of one changed file. */
@@ -2247,6 +2348,11 @@ export const CONTRACT = {
           items: z.array(PendingItem),
         }),
       ),
+    },
+    /** US-204 (FR-176, ADR-038): a story's content for the drawer — sections, properties, editability, AI actions. */
+    'stories.details': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: StoryDetails,
     },
     /** US-187 (FR-162): the blocker section *Clear blocked* offers to remove; null in SpecForge's own format. */
     'stories.blockerSection': {

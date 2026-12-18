@@ -184,10 +184,6 @@
     gap: var(--space-3);
   }
 
-  .skill-body {
-    font-family: var(--font-mono);
-  }
-
   .skill-checks {
     display: flex;
     flex-direction: column;

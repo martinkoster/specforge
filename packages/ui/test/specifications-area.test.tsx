@@ -85,4 +85,34 @@ describe('Specifications area wiring', () => {
     render(<SpecificationsArea session={failing.session} projectId="p1" />);
     expect(await screen.findByText('index unavailable')).toHaveAttribute('role', 'alert');
   });
+
+  it('US-218 AC-2: a properties-bar chip opens the artifact holding the element at its heading', async () => {
+    const STORY = 'spec/04_user_stories/US-001-login.md';
+    const read = vi.fn(async ({ path }: { path: string }) =>
+      path === STORY
+        ? { content: '---\nid: US-001\nkind: story\nrequirements: [FR-002]\n---\n# Login\n', hash: 's1' }
+        : { content: '# FR\n\n### FR-001: Login\n\nText.\n\n### FR-002: Logout\n\nText.\n', hash: 'h1' },
+    );
+    const { session } = await fakeCoreWithEvents({
+      'artifacts.list': async () => [
+        { kind: 'story', label: 'Stories', artifacts: [{ path: STORY, approval: 'draft', invalid: null }] },
+        { kind: 'requirements', label: 'Requirements', artifacts: [{ path: PATH, approval: 'draft', invalid: null }] },
+      ],
+      'trace.issues': async () => [],
+      'trace.get': async ({ target }) =>
+        ({
+          node: { kind: 'element', id: target.id, label: 'Logout', path: PATH, exists: true },
+          upstream: [],
+          downstream: [],
+          issues: [],
+        }) as never,
+      'artifact.read': read as never,
+    });
+    render(<SpecificationsArea session={session} projectId="p1" initialPath={STORY} />);
+    const bar = await screen.findByRole('group', { name: 'Properties' });
+    await userEvent.click(within(bar).getByRole('button', { name: 'FR-002' }));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith({ projectId: 'p1', path: PATH }));
+    const rendered = await screen.findByRole('textbox', { name: `Edit ${PATH}` }, { timeout: 15_000 });
+    await waitFor(() => expect(rendered.querySelector('.rendered-focus')).toHaveTextContent('FR-002: Logout'), { timeout: 15_000 });
+  });
 });

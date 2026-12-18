@@ -3,7 +3,18 @@
 import { ReviewDecisionsButton } from './decisions/ReviewDecisionsButton.js';
 import { Callout, PageHeader, Skeleton } from './components/index.js';
 import { specLayout } from '@specforge/domain';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession, CoreStatus } from './core/core-session.js';
@@ -45,8 +56,19 @@ const FeatureWizard = lazy(() => import('./features/FeatureWizard.js').then((m) 
 const ProjectsArea = lazy(() => import('./projects/ProjectsArea.js').then((m) => ({ default: m.ProjectsArea })));
 const SettingsArea = lazy(() => import('./settings/SettingsArea.js').then((m) => ({ default: m.SettingsArea })));
 const SpecificationsArea = lazy(() => import('./specs/SpecificationsArea.js').then((m) => ({ default: m.SpecificationsArea })));
-// Opened on demand (Ctrl/Cmd+Shift+I, chat, dashboard): not part of the start chunk (US-147).
-const CaptureIdeaDialog = lazy(() => import('./features/CaptureIdeaDialog.js').then((m) => ({ default: m.CaptureIdeaDialog })));
+// Opened on demand (Ctrl/Cmd+Shift+I, chat, dashboard): not part of the start chunk (US-147). Preloaded after the first
+// screen, so the dialog is there at once and the text typed right after the shortcut is not lost (NFR-032).
+let loadedCaptureIdea: ComponentType<ComponentProps<typeof LazyCaptureIdeaDialog>> | undefined;
+const loadCaptureIdea = () =>
+  import('./features/CaptureIdeaDialog.js').then((m) => {
+    loadedCaptureIdea = m.CaptureIdeaDialog;
+    return { default: m.CaptureIdeaDialog };
+  });
+const LazyCaptureIdeaDialog = lazy(loadCaptureIdea);
+function CaptureIdeaDialog(props: ComponentProps<typeof LazyCaptureIdeaDialog>) {
+  const Loaded = loadedCaptureIdea ?? LazyCaptureIdeaDialog;
+  return <Loaded {...props} />;
+}
 const ChatArea = lazy(() => import('./chat/ChatArea.js').then((m) => ({ default: m.ChatArea })));
 
 const EMPTY_STATE: ShellState = {
@@ -166,6 +188,13 @@ export function App({
     // The board reads it as its initial view only; later openings start on the board again.
     if (active === 'kanban' && boardView === 'plan') setBoardView('board');
   }, [active, boardView]);
+  // NFR-032: the idea dialog is loaded once a project is open, after the first screen (not in the start chunk).
+  const projectOpen = state.currentProjectId !== null;
+  useEffect(() => {
+    if (!projectOpen || loadedCaptureIdea) return;
+    const timer = setTimeout(() => void loadCaptureIdea(), 0);
+    return () => clearTimeout(timer);
+  }, [projectOpen]);
   // US-139 AC-4: the chat's thread and unsent message survive switching areas (per project, this session).
   const [chat, setChat] = useState<{ projectId: string; selection: ChatSelection } | null>(null);
   // US-140 AC-2: *New question* on the dashboard starts a new thread in the Chat area.

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Locator, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { axeViolations, closePendingPanel, dismissToasts, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { KEYS, axeViolations, closePendingPanel, dismissToasts, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -126,7 +126,7 @@ describe('US-213: story drawer end to end', () => {
     const editor = drawer.locator('.section-editor .rendered-editor-content');
     await editor.waitFor();
     await editor.focus();
-    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press(KEYS.documentEnd);
     await page.keyboard.type(' (under 1 s)');
     await page.keyboard.press('ControlOrMeta+Enter');
     await drawer.locator('.section-editor').waitFor({ state: 'detached' });
@@ -188,6 +188,7 @@ describe('US-213: story drawer end to end', () => {
     await dismissToasts(page);
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(300); // colour transitions of the controls
       expect(await axeViolations(page, '.story-drawer')).toEqual([]);
     }
     await drawer.getByRole('button', { name: 'Maximize' }).focus();
@@ -195,6 +196,7 @@ describe('US-213: story drawer end to end', () => {
     await expect.poll(() => drawer.getAttribute('class')).toContain('story-full');
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(300); // colour transitions of the controls
       expect(await axeViolations(page, '.story-drawer')).toEqual([]);
     }
     await page.emulateMedia({ colorScheme: 'light' });

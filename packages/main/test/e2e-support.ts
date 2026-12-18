@@ -127,11 +127,29 @@ export async function allowPending(page: Page, options: { close?: boolean } = {}
   if (options.close ?? true) await closePendingPanel(page);
 }
 
-/** Closes the pending-decisions panel if it is open. */
+/**
+ * Closes the pending-decisions panel if it is open. The click is dispatched on the button: a dialog the answered run
+ * opens right away (a spec review) lies above the panel, and its overlay would take a pointer click.
+ */
 export async function closePendingPanel(page: Page): Promise<void> {
   const panel = page.getByRole('dialog', { name: /^Pending decisions/ });
-  if ((await panel.count()) > 0) await panel.getByRole('button', { name: 'Close' }).click();
+  if ((await panel.count()) > 0) {
+    await panel.getByRole('button', { name: 'Close' }).dispatchEvent('click');
+    await panel.waitFor({ state: 'detached' });
+  }
 }
+
+/**
+ * Caret keys in editable regions: on macOS, Home/End and Cmd+Home/End scroll instead of moving the caret; Cmd+arrows
+ * move it to the line or document start/end.
+ */
+const mac = process.platform === 'darwin';
+export const KEYS = {
+  documentStart: mac ? 'Meta+ArrowUp' : 'Control+Home',
+  documentEnd: mac ? 'Meta+ArrowDown' : 'Control+End',
+  lineStart: mac ? 'Meta+ArrowLeft' : 'Home',
+  lineEnd: mac ? 'Meta+ArrowRight' : 'End',
+} as const;
 
 /** Dismisses the toasts that stay until dismissed (warnings, errors); they can cover controls on smaller windows. */
 export async function dismissToasts(page: Page): Promise<void> {

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { axeViolations, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { KEYS, axeViolations, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -112,20 +112,21 @@ describe('US-221: rendered Markdown editing end to end', () => {
     await openArtifact(page, 'functional_requirements.md');
     await expect.poll(() => rendered(page).locator('td').count()).toBe(4);
     await rendered(page).focus();
-    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press(KEYS.documentEnd);
     await page.keyboard.type(' or Could');
-    await page.keyboard.press('ControlOrMeta+Home');
+    await page.keyboard.press(KEYS.documentStart);
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('End');
+    await page.keyboard.press(KEYS.lineEnd);
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.type(' daily');
     await page.getByText('Unsaved changes').waitFor();
 
     // The table toolbar of the focused table and the properties bar: axe in light and dark (AC-4).
-    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press(KEYS.documentEnd);
     await page.getByRole('toolbar', { name: 'Table' }).waitFor();
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(300); // colour transitions of the controls
       expect(await axeViolations(page, '.markdown-document')).toEqual([]);
     }
     await page.emulateMedia({ colorScheme: 'light' });
@@ -153,9 +154,9 @@ describe('US-221: rendered Markdown editing end to end', () => {
     await openArtifact(page, /US-001-login\.md/);
     await expect.poll(() => rendered(page).locator('li[data-item-type="task"]').count()).toBe(2);
     await rendered(page).focus();
-    await page.keyboard.press('ControlOrMeta+Home');
+    await page.keyboard.press(KEYS.documentStart);
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Home');
+    await page.keyboard.press(KEYS.lineStart);
     await page.keyboard.press('Space');
     await page.getByText('Unsaved changes').waitFor();
     await page.keyboard.press('ControlOrMeta+S');

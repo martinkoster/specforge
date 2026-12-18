@@ -108,9 +108,35 @@
   input.radio {
     width: 1rem;
     height: 1rem;
+    min-height: 0;
     margin: 0;
     accent-color: var(--accent);
     cursor: pointer;
+  }
+
+  /* A plain label around a checkbox or radio: the control is centred on the first text line (also when the text
+     wraps) instead of sitting on the text baseline. Inline-flex keeps the labels flowing like inline text. */
+  label:has(> input.checkbox, > input.radio) {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-inline-end: var(--space-4);
+    cursor: pointer;
+  }
+
+  label:has(> input.checkbox, > input.radio) > input.checkbox,
+  label:has(> input.checkbox, > input.radio) > input.radio {
+    flex: none;
+    margin-top: calc((1lh - 1rem) / 2);
+  }
+
+  .checkbox input,
+  .radio input {
+    flex: none;
+  }
+
+  label:has(> input.checkbox:disabled, > input.radio:disabled) {
+    cursor: not-allowed;
   }
 
   /* On/off switch built from a native checkbox (role="switch"). */

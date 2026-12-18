@@ -5,6 +5,7 @@ import { Callout, Dialog } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
+import { EpicNamesDialog, epicNamesLabel } from './EpicNamesDialog.js';
 
 type EpicList = QueryOutput<'epics.list'>;
 type Epic = EpicList['epics'][number];
@@ -117,6 +118,42 @@ function EpicRow({
   );
 }
 
+/** US-183 AC-2: *Create epic files for n epic names* while imported stories group by epic names only. */
+function EpicNamesAction({ session, projectId, onCreated }: { session: CoreSession; projectId: string; onCreated(): void }) {
+  const [count, setCount] = useState(0);
+  const [open, setOpen] = useState(false);
+  const load = useCallback(async () => {
+    setCount((await session.client().query('epics.draftFromNames', { projectId })).drafts.length);
+  }, [session, projectId]);
+  useEffect(() => {
+    void load().catch(() => setCount(0));
+  }, [load]);
+  if (count === 0) return null;
+  return (
+    <>
+      <Callout tone="info" role="status">
+        {count === 1 ? '1 epic name has' : `${count} epic names have`} no epic file yet.{' '}
+        <button className="btn btn-secondary" type="button" onClick={() => setOpen(true)}>
+          {epicNamesLabel(count)}
+        </button>
+      </Callout>
+      {open && (
+        <EpicNamesDialog
+          session={session}
+          projectId={projectId}
+          onClose={(created) => {
+            setOpen(false);
+            if (created) {
+              void load().catch(() => setCount(0));
+              onCreated();
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 export function EpicsPanel({ session, projectId, onOpen, onChanged, refreshKey }: EpicsPanelProps) {
   const [list, setList] = useState<EpicList | null>(null);
   const [title, setTitle] = useState('');
@@ -147,6 +184,14 @@ export function EpicsPanel({ session, projectId, onOpen, onChanged, refreshKey }
     <section aria-label="Epics" className="epics-panel">
       <h2>Epics</h2>
       {error && <p role="alert">{error}</p>}
+      <EpicNamesAction
+        session={session}
+        projectId={projectId}
+        onCreated={() => {
+          void load();
+          onChanged();
+        }}
+      />
       {list && list.uncovered.length > 0 && (
         <Callout tone="warning" role="status">
           Must-have requirements without an epic: {list.uncovered.join(', ')}

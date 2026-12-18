@@ -27,10 +27,53 @@ const SPEC: Record<StoryCommand, [Initiator, string[], string]> = {
   startRun: ['system', ['in_progress/preparing'], 'in_progress/running'],
   requestPermission: ['system', ['in_progress/running'], 'in_progress/awaiting_permission'],
   resolvePermission: ['system', ['in_progress/awaiting_permission'], 'in_progress/running'],
-  completeRun: ['system', ['in_progress/running', 'in_progress/awaiting_permission'], 'review/none'],
-  failRun: ['system', ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'], 'in_progress/failed'],
-  interruptRun: ['system', ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'], 'in_progress/interrupted'],
-  cancelRun: ['human', ['in_progress/preparing', 'in_progress/running', 'in_progress/awaiting_permission'], 'ready/none'],
+  // US-156: a blocking agent question holds the run like a permission wait (ADR-034).
+  requestAnswer: ['system', ['in_progress/running'], 'in_progress/awaiting_answer'],
+  resolveAnswer: ['system', ['in_progress/awaiting_answer'], 'in_progress/running'],
+  // US-123: SpecForge's check commands run between the agent's end and Review.
+  startChecks: [
+    'system',
+    ['in_progress/running', 'in_progress/awaiting_permission', 'in_progress/awaiting_answer'],
+    'in_progress/checking',
+  ],
+  completeRun: [
+    'system',
+    ['in_progress/running', 'in_progress/awaiting_permission', 'in_progress/awaiting_answer', 'in_progress/checking'],
+    'review/none',
+  ],
+  failRun: [
+    'system',
+    [
+      'in_progress/preparing',
+      'in_progress/running',
+      'in_progress/awaiting_permission',
+      'in_progress/awaiting_answer',
+      'in_progress/checking',
+    ],
+    'in_progress/failed',
+  ],
+  interruptRun: [
+    'system',
+    [
+      'in_progress/preparing',
+      'in_progress/running',
+      'in_progress/awaiting_permission',
+      'in_progress/awaiting_answer',
+      'in_progress/checking',
+    ],
+    'in_progress/interrupted',
+  ],
+  cancelRun: [
+    'human',
+    [
+      'in_progress/preparing',
+      'in_progress/running',
+      'in_progress/awaiting_permission',
+      'in_progress/awaiting_answer',
+      'in_progress/checking',
+    ],
+    'ready/none',
+  ],
   retryRun: ['human', ['in_progress/failed', 'in_progress/interrupted'], 'in_progress/queued'],
   resumeRun: ['human', ['in_progress/failed', 'in_progress/interrupted'], 'in_progress/queued'],
   discardRun: ['human', ['in_progress/failed', 'in_progress/interrupted'], 'ready/none'],
@@ -62,7 +105,8 @@ describe('US-037 AC-1: FR-021 transition table with initiators and In Progress s
   it('only allows sub-state "none" outside In Progress and requires a sub-state inside', () => {
     expect(isValidStoryState({ status: 'review', subState: 'running', approval: 'approved' })).toBe(false);
     expect(isValidStoryState({ status: 'in_progress', subState: 'none', approval: 'approved' })).toBe(false);
-    expect(allStates()).toHaveLength(2 * (4 + 7));
+    // 4 columns without a sub-state + In Progress with 10 sub-states (US-164 added stage_done), each draft or approved.
+    expect(allStates()).toHaveLength(2 * (4 + 10));
   });
 
   for (const [command, [initiator, from, to]] of Object.entries(SPEC) as Array<[StoryCommand, [Initiator, string[], string]]>) {
@@ -174,5 +218,31 @@ describe('US-037 AC-3: agent-initiated and wrong-initiator transitions are rejec
 
   it('covers all initiators in the test matrix', () => {
     expect(INITIATORS).toHaveLength(3);
+  });
+});
+
+describe('US-181 AC-2: the Blocked marker refuses Ready in the state machine (FR-155)', () => {
+  const blocked: StoryState = { status: 'backlog', subState: 'none', approval: 'approved', blocked: 'Waiting for the API contract' };
+
+  it('refuses approveForReady and the board move with the reason', () => {
+    expect(applyStoryCommand(blocked, 'approveForReady', 'human')).toEqual({
+      ok: false,
+      reason: 'Blocked: Waiting for the API contract. Clear the Blocked marker before moving it to Ready.',
+    });
+    expect(moveStory(blocked, 'ready', 'human')).toMatchObject({ ok: false, reason: expect.stringContaining('Clear the Blocked marker') });
+  });
+
+  it('allows the move once the marker is cleared; a marker without a reason still blocks', () => {
+    expect(moveStory({ ...blocked, blocked: null }, 'ready', 'human')).toMatchObject({ ok: true });
+    expect(moveStory({ ...blocked, blocked: '' }, 'ready', 'human')).toEqual({
+      ok: false,
+      reason: 'Blocked. Clear the Blocked marker before moving it to Ready.',
+    });
+  });
+  it('US-189: a reason of several blocker lines is one sentence in the refusal', () => {
+    expect(applyStoryCommand({ ...blocked, blocked: 'ADR-001 open.\nTeam open' }, 'approveForReady', 'human')).toEqual({
+      ok: false,
+      reason: 'Blocked: ADR-001 open; Team open. Clear the Blocked marker before moving it to Ready.',
+    });
   });
 });

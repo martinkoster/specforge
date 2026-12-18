@@ -318,6 +318,7 @@ export class FeatureReviewService {
         runId,
         projectId: wizard.projectId,
         kind: 'feature_review',
+        questions: true,
         cwd: space.root,
         nonGit: space.nonGit,
         prompt,

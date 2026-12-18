@@ -65,6 +65,7 @@ export type ProjectRegistryErrorCode =
   | 'FOLDER_MISSING'
   | 'NOT_A_PROJECT'
   | 'INVALID_SPEC_ROOT'
+  | 'INVALID_MAPPING'
   | 'NOT_REPOSITORY_ROOT';
 
 export class ProjectRegistryError extends Error {

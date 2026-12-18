@@ -65,3 +65,18 @@ describe('US-022 (shell wiring): renderer session over the IPC contract', () => 
     await expect(session.client().query('system.info', {})).resolves.toEqual({ contractVersion: CONTRACT_VERSION, platform: 'test' });
   });
 });
+
+describe('a dropped link never throws synchronously', () => {
+  it('while disconnected, calls reject with "not connected" and subscriptions are no-ops', async () => {
+    const session = new CoreSession();
+    await session.attach(core(1));
+    session.setStatus('reconnecting');
+    // Effects may still run with a stale "connected" status: `client()` must not throw inside them.
+    const client = session.client();
+    await expect(client.query('system.info', {})).rejects.toThrow('The SpecForge core is not connected.');
+    await expect(client.command('system.ping', { nonce: 'x' })).rejects.toThrow('The SpecForge core is not connected.');
+    const off = client.subscribe('pending.changed', () => undefined);
+    expect(() => off()).not.toThrow();
+    expect(session.connectedClient()).toBeUndefined();
+  });
+});

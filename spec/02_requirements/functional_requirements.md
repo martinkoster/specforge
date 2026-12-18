@@ -1,7 +1,7 @@
 # SpecForge — Functional Requirements
 
-**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D22)  
-**Last updated:** 2026-11-18
+**Source:** `spec/01_intent/intent.md` v0.2 incl. §13 Clarified decisions (D1–D47)  
+**Last updated:** 2026-12-15
 
 Each requirement has a **Release** (R1 = MVP per intent §8, R2, R3, Later) and a MoSCoW **Priority** within that release. Capabilities deferred beyond the planned releases are listed as *Won't Have (MVP)* with Release *Later* so they stay traceable. The release overview is in `requirements_summary.md`.
 
@@ -148,7 +148,7 @@ Each requirement has a **Release** (R1 = MVP per intent §8, R2, R3, Later) and 
 ## 4. Kanban-based execution
 
 ### FR-019: Kanban board with five states
-**Description**: The project has a Kanban board with columns *Backlog*, *Ready*, *In Progress*, *Review*, *Done*, showing each story as a card with ID, title, execution indicator, and dependency indicators (FR-064). Queued stories (FR-065) are shown in *In Progress* with a distinct *Queued* sub-state.
+**Description**: The project has a Kanban board with columns *Backlog*, *Ready*, *In Progress*, *Review*, *Done*, showing each story as a card with ID, title, execution indicator, and dependency indicators (FR-064). Queued stories (FR-065) are shown in *In Progress* with a distinct *Queued* sub-state. From R4 the columns between *Ready* and *Review* are the work stages of the project pipeline (FR-137, FR-143); the five columns above are the *Classic* pipeline (FR-138).
 **Source**: §5.4 table of states; §4.4.
 **Priority**: Must Have
 **Release**: R1
@@ -190,14 +190,14 @@ Any other transition is rejected with an explanation. Backlog → Ready requires
 | Failed | Run could not complete (agent error, timeout, agent crash) | → Queued (human: Retry / Resume, via Scheduler, FR-035); → Ready (human: discard) |
 | Interrupted | Run stopped by app close/crash (FR-041) | same as Failed |
 
-Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → Preparing → Running) in the same execution space.
+Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → Preparing → Running) in the same execution space. From R4 *In Progress* stands for the work stages of the project pipeline (FR-137): the rows *Ready → In Progress* and *In Progress → Review* apply to the first and last stage, transitions between stages follow their gates (FR-142), *Review → In Progress* returns to a chosen stage (FR-144), and the sub-states apply per stage, extended by *Awaiting answer* (a blocking agent question, FR-146; exits like *Awaiting permission*).
 **Source**: §5.4; §4.4; D5; D11.
 **Priority**: Must Have
 **Release**: R1
 **Acceptance**: Dragging a card from Backlog directly to In Progress is refused with a message; each permitted transition succeeds only via its designated initiator.
 
 ### FR-022: Start execution when a story is moved to In Progress
-**Description**: When a human moves a story from *Ready* to *In Progress*, SpecForge starts a background run of the configured coding agent for that story in the project workspace (git: dedicated branch/worktree; non-git: workspace directly) — provided all blocking predecessors are *Done* and a run slot is free (FR-027). Otherwise the story is queued (FR-065).
+**Description**: When a human moves a story from *Ready* to *In Progress*, SpecForge starts a background run of the configured coding agent for that story in the project workspace (git: dedicated branch/worktree; non-git: workspace directly) — provided all blocking predecessors are *Done* and a run slot is free (FR-027). Otherwise the story is queued (FR-065). From R4 the move starts the first work stage of the project pipeline with the skill of that transition (FR-140, FR-141).
 **Source**: §5.4 "Moving a story from Ready to In Progress shall initiate execution through the configured AI coding agent."; Goal 4; §8; D10; D11.
 **Priority**: Must Have
 **Release**: R1
@@ -278,7 +278,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: When the agent attempts to run a shell command, a permission prompt appears in SpecForge; choosing Deny prevents the command and the agent receives a denial; both decisions are recorded in the run log.
 
 ### FR-033: Pending-decisions queue and notifications
-**Description**: SpecForge shows a global, always-visible indicator and list of pending human decisions (permission requests, stories in Review, failed runs, queue blockages such as conflicts in stacked branches), grouped by story/run when several runs are active. New permission requests raise an in-app notification and, if the window is not focused, an OS notification.
+**Description**: SpecForge shows a global, always-visible indicator and list of pending human decisions (permission requests, stories in Review, failed runs, queue blockages such as conflicts in stacked branches), grouped by story/run when several runs are active. New permission requests raise an in-app notification and, if the window is not focused, an OS notification. From R4 the queue also holds the agents' open questions as batched question cards (FR-147).
 **Source**: D3 "the UI needs a pending-approvals queue and clear notifications."; §6 "clear feedback about … pending human decisions".
 **Priority**: Must Have
 **Release**: R1
@@ -299,7 +299,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Retrying a failed story creates a new run record linked to the same story; prior runs remain in its history.
 
 ### FR-036: Structured run result
-**Description**: Implementation runs instruct the agent to finish with a structured result conforming to a SpecForge-defined schema (at least: outcome, summary, tests run/passed/failed, coverage if available, changed files, open issues). SpecForge validates and stores it; if missing or invalid, the run is shown as completed with *result unavailable* and the raw log remains the reference.
+**Description**: Implementation runs instruct the agent to finish with a structured result conforming to a SpecForge-defined schema (at least: outcome, summary, tests run/passed/failed, coverage if available, changed files, open issues). SpecForge validates and stores it; if missing or invalid, the run is shown as completed with *result unavailable* and the raw log remains the reference. From R3 the result also carries the definition-of-done item reports (FR-129). From R4 the result also carries the run's decisions with cited skill rules (FR-150), its assumptions (FR-148) and, for planning stages, the plan (FR-141).
 **Source**: D7; §5.6 "present the generated changes and available test results."
 **Priority**: Must Have
 **Release**: R1
@@ -341,7 +341,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Closing during a run shows the warning; after confirming and relaunching, the run shows *Interrupted* with its log and the Retry/Resume/Cancel actions; no agent process from the previous session is still running.
 
 ### FR-042: Run timeouts
-**Description**: Each run is subject to a configurable maximum duration and maximum idle time (no output). Exceeding either terminates the run and marks it *Failed (timeout)*. Time spent awaiting a human permission decision pauses both the idle timeout and the maximum-duration timeout. Permission prompts themselves have no timeout; dismissal or shutdown counts as deny (NFR-007).
+**Description**: Each run is subject to a configurable maximum duration and maximum idle time (no output). Exceeding either terminates the run and marks it *Failed (timeout)*. Time spent awaiting a human permission decision pauses both the idle timeout and the maximum-duration timeout. Permission prompts themselves have no timeout; dismissal or shutdown counts as deny (NFR-007). From R4 the same applies to time spent awaiting an answer to a blocking agent question (FR-146).
 **Source**: §5.7 "Execution timeouts".
 **Priority**: Must Have
 **Release**: R1
@@ -366,7 +366,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Approving moves the card to Done; the story detail shows the branch to merge; the base branch is unchanged by SpecForge.
 
 ### FR-045: Request corrections
-**Description**: The user can request corrections by entering feedback. The story returns to *In Progress* and the agent resumes the same session on the same branch/worktree with the feedback as input. The correction round is recorded as part of the story's run history.
+**Description**: The user can request corrections by entering feedback. The story returns to *In Progress* and the agent resumes the same session on the same branch/worktree with the feedback as input. The correction round is recorded as part of the story's run history. From R4 the user chooses the pipeline stage the story returns to (FR-144).
 **Source**: §5.6 "request corrections"; D5.
 **Priority**: Must Have
 **Release**: R1
@@ -380,7 +380,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Rejecting moves the card to Ready, the run history shows *Rejected* with the reason, and the branch still exists (git mode).
 
 ### FR-047: Show execution results in review
-**Description**: The review view shows the structured result (FR-036): outcome, summary, test counts, coverage, open issues; plus access to the full log and permission decisions.
+**Description**: The review view shows the structured result (FR-036): outcome, summary, test counts, coverage, open issues; plus access to the full log and permission decisions. From R4 the review adds the stage timeline with decision logs, questions and assumptions (FR-151).
 **Source**: §5.6 "present the generated changes and available test results"; Success criterion 6.
 **Priority**: Must Have
 **Release**: R1
@@ -437,7 +437,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 ## 8. User experience
 
 ### FR-054: Primary navigation
-**Description**: The main navigation exposes Dashboard (project home, FR-085), Projects, Intents, Specifications, Kanban, Agent executions, and Settings. The Kanban entry is disabled until at least one user story exists (FR-088).
+**Description**: The main navigation exposes Dashboard (project home, FR-085), Projects, Intents, Specifications, Kanban, Agent executions, and Settings. The Kanban entry is disabled until at least one user story exists (FR-088). From R3 the navigation also contains *Chat* (project chat, FR-089, FR-135) between Agent executions and Settings.
 **Source**: §6 "The primary navigation shall expose a project dashboard, projects, intents, specifications, Kanban, agent execution, and settings."; D16.
 **Priority**: Must Have
 **Release**: R1
@@ -557,7 +557,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 ## 10. User workflow: setup, start wizard, guided phases, dashboard, chat
 
 ### FR-073: First-start setup wizard
-**Description**: On first start (no completed setup recorded) SpecForge opens a setup wizard with the steps: (1) agent runtime — detect and verify Claude Code (path, version, minimum version); (2) AI provider — enter API key or select cloud provider configuration (ADR-007), stored in the OS credential store, with a connection test run; (3) Git — detect Git and version (optional); (4) default approval rules — choose which tools/commands may run without prior approval (global defaults, FR-051), starting from suggested rules, none pre-enabled; (5) execution defaults — parallel runs, timeouts, notifications, log retention; (6) summary and health check. Each step shows status (OK / warning / missing) and help to fix it.
+**Description**: On first start (no completed setup recorded) SpecForge opens a setup wizard with the steps: (1) agent runtime — detect and verify Claude Code (path, version, minimum version); (2) AI provider — enter API key or select cloud provider configuration (ADR-007), stored in the OS credential store, with a connection test run; (3) Git — detect Git and version (optional); (4) default approval rules — choose which tools/commands may run without prior approval (global defaults, FR-051), starting from suggested rules, none pre-enabled; (5) execution defaults — parallel runs, timeouts, notifications, log retention; (6) summary and health check. Each step shows status (OK / warning / missing) and help to fix it. From R3 the provider step guides the creation of the API key or cloud provider access (FR-133, FR-134).
 **Source**: D13; user request "on first start-up … the app starts in a configuration mode".
 **Priority**: Must Have
 **Release**: R1
@@ -599,7 +599,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: Picking a new empty folder `task-manager/` and confirming the pre-filled name "task-manager" creates in it `.git`, `.specforge/`, `spec/` and one initial commit, and opens the Intent phase.
 
 ### FR-079: Brownfield onboarding (adopt existing code)
-**Description**: *Adopt existing code folder* registers a folder that contains code but no SpecForge metadata. SpecForge creates the SpecForge structure (Git detected; offer `git init` if absent), then — on request — runs an analysis run in which the agent reads the codebase (read-only) and drafts: a current-state summary, a draft intent ("as-is" description plus a section for the desired change, to be completed by the user), and draft current-state requirements and design (architecture, components, technologies). All drafts are *Draft* and enter the guided phase process. The user chooses the specification folder during adoption (default `spec/`; `docs/spec/` is proposed when `spec/` already exists for another purpose, D27); it is stored in `.specforge/project.yaml` and all SpecForge specification paths are relative to it. Adoption requires the folder to be a repository root or not under version control; a subfolder of a Git repository is rejected with an explanation.
+**Description**: *Adopt existing code folder* registers a folder that contains code but no SpecForge metadata. SpecForge creates the SpecForge structure (Git detected; offer `git init` if absent), then — on request — runs an analysis run in which the agent reads the codebase (read-only) and drafts: a current-state summary, a draft intent ("as-is" description plus a section for the desired change, to be completed by the user), and draft current-state requirements and design (architecture, components, technologies). All drafts are *Draft* and enter the guided phase process. The user chooses the specification folder during adoption (default `spec/`; `docs/spec/` is proposed when `spec/` already exists for another purpose, D27) — from Release 4, a chosen folder that already holds a specification is imported as it is (FR-153, D43); it is stored in `.specforge/project.yaml` and all SpecForge specification paths are relative to it. Adoption requires the folder to be a repository root or not under version control; a subfolder of a Git repository is rejected with an explanation.
 **Source**: D14 "adopt an existing code folder … AI analyses the codebase and drafts intent and current-state specifications".
 **Priority**: Should Have
 **Release**: R2
@@ -641,7 +641,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: For stories A→B→C and independent D, E, the plan shows wave 1 {A, D, E}, wave 2 {B}, wave 3 {C} and critical path A→B→C.
 
 ### FR-085: Project dashboard
-**Description**: Opening a project shows its dashboard (project home) with: current phase and phase stepper (FR-080); recommended next step with a one-click action (FR-086); story statistics (total; per state Backlog / Ready / In Progress incl. queued / Review / Done; merged); implementation progress (Done vs. total, by wave if available); active and queued runs; pending decisions (FR-033); usage & cost summary (from Release 2, FR-090); recent activity (last generations, approvals, runs, reviews).
+**Description**: Opening a project shows its dashboard (project home) with: current phase and phase stepper (FR-080); recommended next step with a one-click action (FR-086); story statistics (total; per state Backlog / Ready / In Progress incl. queued / Review / Done; merged); implementation progress (Done vs. total, by wave if available); active and queued runs; pending decisions (FR-033); usage & cost summary (from Release 2, FR-090); recent activity (last generations, approvals, runs, reviews). From R3 the dashboard is arranged as a focus zone, a progress column and a context column (FR-135).
 **Source**: D16; user request "a Dashboard … overview on the current project status".
 **Priority**: Must Have
 **Release**: R1
@@ -669,7 +669,7 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Acceptance**: In a new project the Kanban link is disabled with the hint; after the first story file is indexed it becomes enabled.
 
 ### FR-089: Project chat with the AI agent
-**Description**: The dashboard contains a chat panel (also openable full-screen) to converse with the configured agent about the project: ask questions, get explanations, request analyses or suggestions. The chat agent works in the project's main workspace and receives project context (intent summary, artifact index, board state, project instructions). Conversations are organised in multiple threads per project (title, created/last used); each thread is a resumable agent session and can be continued after restarts. Chat runs are specification-type runs (not counted toward the concurrency limit, ADR-009). **In Release 1 the chat is read-only**: all write requests are denied by policy with an explanation; write capability (FR-091) follows in Release 2.
+**Description**: The dashboard contains a chat panel (also openable full-screen) to converse with the configured agent about the project: ask questions, get explanations, request analyses or suggestions. The chat agent works in the project's main workspace and receives project context (intent summary, artifact index, board state, project instructions). Conversations are organised in multiple threads per project (title, created/last used); each thread is a resumable agent session and can be continued after restarts. Chat runs are specification-type runs (not counted toward the concurrency limit, ADR-009). **In Release 1 the chat is read-only**: all write requests are denied by policy with an explanation; write capability (FR-091) follows in Release 2. From R3 the chat has its own navigation area *Chat* instead of the dashboard panel; the dashboard links to it (FR-135).
 **Source**: D17; user request "the Dashboard also allows the user to chat with the underlying AI CLI".
 **Priority**: Must Have
 **Release**: R1
@@ -885,7 +885,511 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 
 ---
 
-## 14. Deferred capabilities (traceability only)
+## 14. Guided project start and artifact skills (Release 3)
+
+### FR-118: Develop the intent with the AI (intent workshop)
+**Description**: Besides writing the intent directly (FR-005, unchanged), the user can develop it together with the AI in an *intent workshop*: a dedicated view with a dialogue and a live draft of the intent file side by side. The AI asks one question at a time, offers suggested answers (selectable or freely edited), summarises what was agreed and updates the draft after each round. The workshop writes only the intent file, through the permission relay (FR-042); every update can be reverted. The start wizard (FR-076) and the intent phase both offer *Write intent myself* and *Develop with AI*. Finishing the workshop leaves a Draft intent that goes through the existing quality check and approval (FR-013).
+**Source**: D28 "develop the intent together with the AI … a dedicated view with a dialogue … and a live draft"; §5.2.
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: Starting *Develop with AI* in a new project opens the workshop; after answering the first question the draft shows the corresponding section; reverting the last update restores the previous draft; finishing leaves `intent.md` with `approval: draft`; *Write intent myself* still opens the editor directly.
+
+### FR-119: Workshop key points and coverage
+**Description**: The workshop works through the key points defined by the resolved intent skill (FR-123, FR-124); the base set is problem, target users, goals, scope and non-goals, constraints, success criteria, risks and open questions. A coverage indicator shows for every key point whether it is covered, partially covered or open; the AI addresses open points before proposing to finish and lists remaining gaps as open questions in the draft. The user can finish at any time.
+**Source**: D28 "works through the key points defined by the intent skill … coverage indicator"; D29.
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: With the base intent skill the indicator lists the eight base key points; after the problem is discussed it shows *Problem* as covered; a project intent skill that adds the key point *Compliance* makes it appear in the indicator of the next workshop; finishing with open points writes them under open questions.
+
+### FR-120: Pause and resume workshop sessions
+**Description**: A workshop session (dialogue, draft state, coverage) is stored by SpecForge (like feature wizard drafts) and can be paused and resumed later, also after a restart; resuming continues the same conversation (agent session resume where available, otherwise a new session with the stored dialogue summary). One open session per intent.
+**Source**: D28 "a workshop session can be paused and resumed".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: Pausing a session after three questions, restarting SpecForge and resuming shows the previous dialogue and coverage, and the next question continues where the session stopped.
+
+### FR-121: Workshop on an adopted codebase
+**Description**: For a project adopted from existing code (FR-079), the workshop starts from the current-state intent drafted by the codebase analysis and focuses on its *Desired change* section, keeping the as-is description unless the user changes it.
+**Source**: D28 "for adopted codebases the workshop starts from the current-state intent of the analysis".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: After adopting and analysing a sample repository, *Develop with AI* opens with the as-is description in the draft; the first question concerns the desired change; the as-is section is unchanged after the session.
+
+### FR-122: Project setup checklist
+**Description**: SpecForge shows a project setup checklist for new and existing projects: specification root, intent, artifact skills (base or adapted), definition of done and check commands, approval rules, provider access. Each item shows its status (done / recommended / missing) and links to the place where it is configured. The checklist can be dismissed and re-opened from the project overview.
+**Source**: D28 "a project setup checklist guides the configuration of new and existing projects".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: In a new project the checklist shows *Definition of done* as recommended with a link to the implementation skill; after adapting the skill the item shows done; after dismissing it, it can be re-opened from the project overview.
+
+### FR-123: Base skills per artifact type
+**Description**: Every artifact-producing run uses a skill — a prompt recording the standards the artifact must meet (format, sections, conventions). SpecForge ships read-only base skills for intent, requirements, design, epics, stories, test concepts, implementation, quality check and codebase analysis; they replace the conventions currently built into the run prompts. The resolved skill (FR-124) is included in the prompt of the run by SpecForge; FR-050 project instructions continue to apply in addition. From R4 base skills also exist for the artifact type `stage` (pipeline stage skills, FR-140) and their content is adopted from SpecForge's own spec-driven skills (FR-152).
+**Source**: D29 "SpecForge ships base skills per artifact type … they replace the conventions currently built into the prompts".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A story generation run in a project without project skills contains the base stories skill in its prompt; every listed artifact type has a base skill visible in the skills settings; no artifact-producing run uses conventions that are not part of a skill or the project instructions.
+
+### FR-124: Project skills extend or replace base skills
+**Description**: Project skills are stored in the repository under `.specforge/skills/<name>/SKILL.md` in the Claude skill format (front-matter `name`, `description` plus SpecForge fields: `artifact`, `mode`, required sections and fields, check commands). There are two levels only — base and project. With `mode: extend` (default) the project skill is appended to the base skill, so later improvements of the base skill still apply; with `mode: replace` it replaces the base skill. An invalid project skill (unknown artifact, malformed front-matter) is reported and the base skill is used.
+**Source**: D29 "Project skills live in the repository … two levels only … extends the base skill (default) or replaces it".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A project stories skill with `mode: extend` adds its rules after the base rules in the next story run's prompt; switching it to `mode: replace` removes the base rules; a skill with malformed front-matter shows an error in the skills settings and the run uses the base skill.
+
+### FR-125: Skill-declared artifact checks
+**Description**: Required sections and front-matter fields declared in the resolved skill are checked by the validation after a specification run (in addition to FR-063 and the existing schema checks). Failures are listed per file and can be passed to a fix run, as for other validation issues.
+**Source**: D29 "Required sections and fields declared in a skill are checked by the validation after the run (fix run on failure)".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A stories skill requiring the section *Definition of Ready* makes a generated story without that section fail validation with a message naming file and section; the fix run adds it and validation passes.
+
+### FR-126: Manage skills in the settings
+**Description**: Settings → Project → Skills lists every artifact type with its effective skill (base, extended, replaced). The user can create a project skill from the base skill, edit it, compare it with the base skill (diff), switch between extend and replace, and reset to the base skill (deleting the project skill after confirmation). Changes are ordinary workspace files, versioned with the repository.
+**Source**: D29 "settings UI for skills (editor, diff against base, reset to default, import)".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: Creating a project skill for stories from the base skill writes `.specforge/skills/stories/SKILL.md`; the diff shows the edits against the base; *Reset to base* removes the file after confirmation and the list shows *base* again.
+
+### FR-127: Import Claude skills
+**Description**: Existing Claude skills in the workspace (`.claude/skills/*/SKILL.md`) can be imported once as project skills: SpecForge shows a preview, the user assigns each skill to an artifact type and mode, and the skill is copied to `.specforge/skills/`. The originals are not changed and are never loaded by the agent through its own settings.
+**Source**: D29 "Existing Claude skills from `.claude/skills/` can be imported once as copies (with preview)".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: In a workspace with `.claude/skills/user-stories/SKILL.md`, the import lists it; assigning it to *stories* / *replace* creates `.specforge/skills/user-stories/SKILL.md` with the SpecForge fields added; the original file is unchanged.
+
+### FR-128: Record skill versions per run
+**Description**: Every run record (FR-040) stores, per skill used, its source (base / project), mode and content hash (base skills: SpecForge version). The run panel shows which skills a run used and whether a skill changed since.
+**Source**: D29 "Every run records the skill versions it used".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: After a story generation run the run panel lists *stories (project, extend)* with its hash; after editing the project skill the same run shows *changed since this run*.
+
+### FR-129: Definition of done in the implementation skill
+**Description**: The implementation skill holds the project's definition of done (DoD) as a list of items. Implementation runs receive the DoD in their prompt and must report the status of every item (met / not met / not applicable, with a short note) in the structured result (FR-036). Missing item reports are shown as *not reported*.
+**Source**: D30 "The implementation skill holds the project's definition of done … the agent reports the status of every DoD item in its structured result".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: With a DoD of three items, a completed run's structured result contains three item reports; a run that omits one shows it as *not reported* in the review.
+
+### FR-130: Check commands after implementation runs
+**Description**: The implementation skill may declare check commands (e.g. tests, lint, coverage), each with an optional pass condition. After an implementation run completes, SpecForge itself runs the confirmed check commands (FR-131) in the run's worktree or snapshot workspace, with a timeout, without a shell (argument arrays), capturing redacted output and exit code. Check commands never run in the main workspace and occupy only their own run's slot.
+**Source**: D30 "SpecForge itself runs the check commands declared in the skill … in the run's worktree after the run".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: With the check command `pnpm test`, a completed run shows its exit code and output in the review; a command exceeding its timeout is shown as *timed out*; the main workspace is untouched.
+
+### FR-131: Confirm check commands
+**Description**: Because check commands come from the repository, SpecForge runs a check command only after the user has confirmed it for the project; any change to the declared commands requires a new confirmation. Unconfirmed commands are shown as *awaiting confirmation* in the review and in the project setup checklist and are not executed.
+**Source**: D30 "Check commands … are confirmed by the user before first use and after every change".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: After cloning a project with declared check commands, the first completed run shows them as awaiting confirmation and does not execute them; after confirming, the next run executes them; changing one command in the skill makes it require confirmation again.
+
+### FR-132: Definition-of-done results in the review
+**Description**: The review screen (FR-047) shows a DoD checklist combining the agent's item reports (FR-129) and the check command results (FR-130), each marked with its source (agent / SpecForge). Failed or unreported items do not block approval; the human approves or requests corrections, and the failed items are offered as context for the correction run.
+**Source**: D30 "The review shows both … a failed item does not block — the human decides".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: A run with a failed coverage command shows the item as failed with source *SpecForge*; *Approve* remains available; *Request corrections* pre-fills the failed items.
+
+### FR-133: Guided API key setup
+**Description**: The provider step of the setup wizard (FR-073) and Settings → Environment (FR-075) guide the user through creating an Anthropic API key: *Open Claude Console* opens the API key page in the browser; step-by-step instructions cover workspace choice, a suggested key name (`specforge-<machine>`) and a spend limit; the pasted key is verified immediately and stored only in the OS credential store; typical errors (invalid key, no credit, rate limit) are explained with the next step. SpecForge does not create keys itself and offers no claude.ai subscription login.
+**Source**: D31 "the setup wizard and Settings → Environment guide the user … paste with immediate verification … help for typical errors".
+**Priority**: Must Have
+**Release**: R3
+**Acceptance**: In the provider step, *Open Claude Console* opens the key page; pasting a valid key shows *verified* and stores it in the credential store; pasting a key of an account without credit shows the no-credit explanation with a link to billing.
+
+### FR-134: Guided cloud provider setup
+**Description**: For Amazon Bedrock, Google Vertex AI and Microsoft Foundry the provider step offers equivalent guides: required settings (region, project, resource, model access), detection of existing credentials (AWS profile / SSO, gcloud application-default login, Azure login) with their status, and a connection test through the agent.
+**Source**: D31 "equivalent guides for Amazon Bedrock, Google Vertex AI and Microsoft Foundry that detect existing credentials".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: On a machine with a configured AWS profile, the Bedrock guide shows the profile as detected; entering the region and running the test reports success or the missing model access.
+
+### FR-135: Focused dashboard and chat area
+**Description**: The dashboard (FR-085) is arranged for overview: below the header and phase stepper a **focus zone** shows the recommended next step (FR-086) and compact chips for items waiting on the user — pending decisions (FR-033), an open intent workshop (FR-120), draft features (FR-110) and open setup checklist items (FR-122); below it a **progress column** (stories with Kanban link, active features, epics, runs) and a **context column** (project chat card, idea inbox, usage, spec baselines); artifacts and recent activity follow at the bottom. Below 1280 px window width the columns stack in this order. The project chat (FR-089) is a navigation area *Chat* of its own with the thread list and the conversation at full width; the dashboard shows a chat card with the latest thread (title, last used, start of the last answer) and *Open chat* / *New question*.
+**Source**: D34 "rearranged for overview … the project chat moves out of the dashboard into its own navigation area".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: In a 1280 × 800 window, for a project with a pending decision and a paused workshop, the next step and both chips are visible above the stories widget without scrolling; the sidebar shows *Chat*, and *Open chat* on the dashboard opens the Chat area with the latest thread selected.
+
+### FR-136: Startup splash screen
+**Description**: From the window's first frame until the first screen (setup wizard, start screen or the reopened project) is interactive, the window shows a splash screen instead of an empty page: the animated SpecForge mark (*Forge sparks*: the mark draws itself, sparks per hammer blow, accent glow, shimmering lettering), the version, the start steps with their state — *Starting SpecForge*, *Checking environment*, *Opening “<project>”* — and a progress line. It then fades into the app within 300 ms. The splash never delays the app (no minimum display time). If the core fails to start, the splash shows the error with *Show details* and *Retry*. With reduced motion (OS setting) the mark is static and no sparks are shown; the colours follow the theme preference (light/dark). While starting, the taskbar (Windows) / dock (macOS) shows indeterminate progress.
+**Source**: D35 "a splash screen in the main window from its first frame until the first screen is interactive".
+**Priority**: Should Have
+**Release**: R3
+**Acceptance**: On a start with a last-opened project, the first rendered frame of the window shows the splash; *Opening “Task Manager”* is shown while the project opens; with reduced motion no animation runs; the splash is gone within 300 ms after the project screen is interactive.
+
+---
+
+## 15. Configurable story pipeline (Release 4)
+
+### FR-137: Project-specific story pipeline
+**Description**: The story lifecycle on the board is defined per project by a **pipeline**: the fixed states *Backlog*, *Ready*, *Review* and *Done* plus an ordered list of one to eight **work stages** between *Ready* and *Review* (id, name, optional description). The **transitions** are derived from the order — *Ready* → first stage, stage → next stage, last stage → *Review* — and each transition into a work stage names the **skill** it executes (FR-140), its **gate** (FR-142) and its **write scope** (*none* / *code*). Backward moves (Review → a stage for corrections, a stopped stage → *Ready*) follow FR-021 and FR-144. The pipeline is stored in the repository as `.specforge/pipeline.yaml` (versioned and shared like project skills; no agent run may write it, NFR-037); a missing file means the default pipeline (FR-138). SpecForge validates the file on every change (unique ids, 1–8 stages, existing stage skills, allowed gates and write scopes) and shows problems in Settings → Pipeline; an invalid file keeps the last valid pipeline in force and blocks new stage starts with an explanation, while running stages continue.
+**Source**: D36 "between the fixed states … the user configures work stages … every transition into a work stage names a skill that is executed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A pipeline with the stages *Spec check*, *Build* and *Verify* shows these columns between *Ready* and *Review*; deleting the skill used by *Verify* marks the pipeline invalid in Settings → Pipeline, the board keeps the previous pipeline and starting a story explains the problem.
+
+### FR-138: Default and Classic pipelines
+**Description**: SpecForge needs no pipeline configuration. New projects are created with the **default pipeline** *Design → Build → Test* (gates as in D40, shipped stage skills of FR-152): *Design* (write scope *none*; produces a plan and raises questions), *Build* (write scope *code*; implementation skill, test-first), *Test* (write scope *code*; verifies the acceptance criteria, coverage and check commands). Projects that existed before R4 keep the **Classic pipeline** — one stage *In Progress* with the implementation skill, i.e. the behaviour of FR-021/FR-022 — until the user switches. Settings → Pipeline offers both as templates; applying a template writes `.specforge/pipeline.yaml` after a preview of the change.
+**Source**: D40 "SpecForge works without any pipeline configuration … Existing projects keep the Classic pipeline".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A newly created project shows the columns *Backlog, Ready, Design, Build, Test, Review, Done* without any configuration, and moving an approved story to *Design* starts a run with the *design-story* skill; a project opened from R3 shows *In Progress* as before; applying *Design / Build / Test* in its settings changes the board after the preview is confirmed.
+
+### FR-139: Pipeline editor in the settings
+**Description**: Settings → Project → Pipeline shows the pipeline as a horizontal flow (fixed states muted, work stages as cards, transitions as arrows labelled with gate and skill). The user can add, rename, describe, reorder (drag and drop and keyboard) and remove stages, and per transition choose the skill (effective stage skills with source, a link to open it in Settings → Skills, *Create skill* from the stage template), the gate, the write scope and an optional maximum-duration override. Changes are validated live (FR-137) and saved after a diff preview of `.specforge/pipeline.yaml`; *Reset to template* restores the default or Classic pipeline. Removing a stage that holds stories is refused with those stories listed (FR-145).
+**Source**: D36 "the user configures work stages … and the transitions between them in Settings → Pipeline".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Using only the keyboard, the user adds a stage *Security review* between *Build* and *Test*, assigns a project skill and the gate *human*, sees the file diff and saves; the board shows the new column; removing *Build* while a story is in it is refused with that story listed.
+
+### FR-140: A skill per transition
+**Description**: Every transition into a work stage executes the skill configured for it as one agent run for the story (FR-141). Stage skills are skills of the artifact type `stage` (FR-123, FR-124) — base stage skills (FR-152) or project skills in `.specforge/skills/<name>/SKILL.md` — and may declare rules (FR-149), a definition of done (FR-129) and check commands (FR-130, FR-131), which apply to that stage's runs. The run prompt contains the resolved stage skill, the story context (FR-037) and the handover (FR-141); FR-050 project instructions apply in addition. The run record stores the stage, the transition and the skill version used (FR-128).
+**Source**: D36 "Every transition into a work stage names a skill that is executed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With *Build → Test* configured to the project skill *test-e2e*, the run panel of the story's Test run lists *test-e2e (project)* with its hash, its DoD items and its check commands — and no other stage skill.
+
+### FR-141: Stage runs on a shared story branch
+**Description**: All stage runs of a story use the same execution space: one worktree and branch (git) or the workspace with snapshots (non-git), created by the first stage run with stacked bases as in FR-067. Each stage run is a separate run with a fresh agent session; its prompt contains a **handover** from the completed earlier stages of the current pass — summaries, decisions (FR-150), answered questions (FR-146), assumptions with their confirmation state (FR-148), the design plan if any, and diff statistics. Stages with write scope *none* may only read (built-in deny for every write); stages with *code* follow the implementation write rules (no writes to the specification root or `.specforge/**`). After a completed stage with changes SpecForge commits them on the story branch with the stage name in the message. Stage runs are implementation-type runs for slots, queue and priorities (FR-027, FR-065); an automatic next stage that starts immediately keeps the slot.
+**Source**: D37 "All stages of a story work on the same worktree and branch … Each stage is its own run with a fresh agent session … handover".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: For a story passing *Design → Build → Test*, the story branch holds one commit per stage that changed files, the Build run's context shows the Design plan and the answered questions in its handover, and a Design run's attempt to write a file is denied without a permission prompt.
+
+### FR-142: Transition gates
+**Description**: Each transition into a work stage has a gate: **human** — the user moves the card (drag and drop, card action or keyboard) and the move authorises the run — or **automatic after success** — the next stage is queued as soon as the previous stage run completed with a valid result, every confirmed check command passed, no DoD item is *not met* and no blocking question is open. The transition out of *Ready* is always human (D11), the transition from the last stage to *Review* is automatic, and the transition to *Done* is always the human approval (FR-025). When an automatic transition does not start, the story stays in its stage with the reason and the actions *Retry*, *Resume*, *Continue anyway* (human override, recorded) and *Back to Ready*. Agents can never trigger a transition (FR-023).
+**Source**: D36 "each transition has a gate — human … or automatic after success"; D11; FR-025.
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With *Design → Build* automatic and *Build → Test* human, a successful Design run queues Build without user action; after Build the story waits in *Build* with *Move to Test*; a Build run with a failed `pnpm test` check stays in *Build* with the reason and *Continue anyway*.
+
+### FR-143: Board with configured stages
+**Description**: The Kanban board (FR-019) shows one column per state of the project pipeline in order, with epic swimlanes, dependency badges and the queue as before. Cards in a work stage show the execution sub-state (FR-021, extended by **awaiting answer**), the stage progress of the story (e.g. *Stage 2 of 3*) and the number of open questions and unconfirmed assumptions. While dragging, allowed drop targets are highlighted and disallowed ones explain why on hover/focus (e.g. *Build starts automatically after Design*). Columns narrower than their minimum width collapse to a strip with the column name and count. With more than five work stages the board can show them grouped as one *In Progress* column with stage chips (toggle, remembered per project).
+**Source**: D36; §6 "clear feedback"; D25.
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With the default pipeline, a story waiting for an answer in *Design* shows *Awaiting answer · 2 questions* on its card; dragging a Ready story highlights only *Design* and a drop on *Build* shows the explanation; with eight stages the grouped view shows one *In Progress* column with stage chips.
+
+### FR-144: Corrections and retries per stage
+**Description**: *Request corrections* in *Review* (FR-045) lets the user choose the stage to return to (default: the last stage that changed code); the correction run of that stage resumes its agent session where possible and receives the feedback, overridden assumptions (FR-148) and failed DoD items; the later stages then run again according to their gates. A failed or interrupted stage run can be retried (fresh session) or resumed in its stage; *Back to Ready* ends the pass and keeps the branch as in FR-046 *Reject*.
+**Source**: D37 "Corrections from Review return to a stage chosen by the user … later stages run again".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Requesting corrections for a story in *Review* with *Build* selected resumes the Build session with the feedback; after it completes, the *Test* stage runs again before the story returns to *Review*.
+
+### FR-145: Pipeline changes with stories in flight
+**Description**: A story keeps the stage list that was in force when it left *Ready* (stored with the story's pass) until it reaches *Review* or returns to *Ready*; a correction from *Review* (FR-144) continues that pass with the same stage list. Saving a pipeline that removes or reorders stages holding stories is refused with those stories listed; renaming a stage or changing a transition's skill, gate or write scope is allowed and takes effect from that transition's next run. Switching the template (FR-138) is allowed only while no story is between *Ready* and *Review*.
+**Source**: D36; D40 "No migration of stories in flight".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: While a story is in *Build*, changing the skill of *Build → Test* takes effect for that story's Test run, whereas removing *Test* is refused naming the story; switching from Classic to the default pipeline is refused while a story is *In Progress*.
+
+### FR-146: Questions from the agent during a run
+**Description**: Every agent run except the chat (FR-089, which asks within the conversation) can raise questions — through Claude Code's question tool (relayed by the adapter instead of a permission prompt) or a SpecForge question block for adapters without such a tool. A question has a text, why it is asked (optionally citing a skill rule, FR-149), two to four options with trade-offs and one recommended option, whether an own answer is allowed, and whether it is **blocking** (default from the skill; non-blocking ones follow FR-148). A blocking question puts the story into the sub-state *awaiting answer* (other runs: run status *awaiting answer*), keeps the slot and pauses the idle and duration timeouts (as FR-042); the answer — an option or own text — is returned into the same agent session. Questions have no timeout. Unanswered questions survive a restart: the run is *interrupted* (FR-026 recovery) and *Resume* asks them again with their stored context. Questions and answers are stored with the run (FR-040) and redacted like logs.
+**Source**: D38 "Agents may raise questions in every agent run … A blocking question pauses the run … The answer goes back into the same agent session".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A Design run asking a blocking question with three options shows the story *awaiting answer*; choosing the second option continues the run and its log shows the answer received; when SpecForge is closed and reopened before answering, the run is interrupted and *Resume* shows the same question again.
+
+### FR-147: Efficient question cards
+**Description**: Open questions appear in the pending-decisions queue (FR-033) grouped by story and run, on the board card, in the run panel and — when the window is not focused — as an OS notification; the dashboard focus zone counts them (FR-135). Questions of one run raised within a short window (3 s) or before the user opens them are **batched into one card** that shows them one at a time with progress (*question 1 of 3*): context, why (with the cited rule and a link to it), options with the recommended one pre-selected and its trade-offs, own answer, and the actions *Answer*, *Answer all recommended* and *Later*. Cards are fully keyboard-operable (number keys select an option, Enter answers, Ctrl/Cmd+Enter answers all remaining with the recommended options). Answering the last question of a blocking batch continues the run immediately. The run panel keeps the answered history.
+**Source**: D38 "shown as a question card … several questions of one run are batched into one card with Answer all recommended".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A run raising three questions within one second produces one OS notification and one card *question 1 of 3*; pressing Ctrl+Enter answers all three with the recommended options and the run continues; the pending counter drops by one.
+
+### FR-148: Non-blocking questions as assumptions
+**Description**: For a non-blocking question the agent continues with its recommended option and records an **assumption** (question, chosen option, rationale, cited rule). Assumptions are shown live in the run panel and, when the stage completes, in the review (FR-151) as a list with **Confirm all**, confirm individually or **Override** with another option or own text. An override marks the result *needs correction* and pre-fills the feedback of a correction run (FR-144); confirmed assumptions are passed on in the handover (FR-141). Unconfirmed assumptions do not block automatic gates but are counted on the card and in the review; approving a story confirms its remaining assumptions.
+**Source**: D38 "A non-blocking question does not stop the run … recorded as an assumption … confirmed or overridden at once in the review".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A Build run recording two assumptions completes and the next automatic stage starts; in *Review* the list shows both with *Confirm all*; overriding one and requesting corrections pre-fills the feedback with the overridden assumption.
+
+### FR-149: Skill rules
+**Description**: A skill may declare numbered **rules** in its front matter (`rules: [{id, text}]`, ids unique within the skill, e.g. `IMP-1`). Rules are rendered into the prompt with their ids, and the agent is instructed to cite them for its decisions (FR-150) and questions (FR-146). Settings → Skills shows and edits the rules in the front-matter form (FR-126); the effective skill of an *extend* project skill contains the base rules plus the project rules, and a project rule with the id of a base rule replaces it. Invalid rule declarations are reported as skill issues.
+**Source**: D39 "skills declare numbered rules (front-matter rules, like the DoD items)".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A project skill extending *implementation* with the rule `IMP-9 No new runtime dependencies without an ADR` shows the base rules and IMP-9 in the effective view; the context of the next Build run lists IMP-9 with its id.
+
+### FR-150: Decision log per run
+**Description**: The structured result (FR-036) of every skill-driven run carries a list of **decisions** — what was decided, the cited rule ids, the rationale and whether it is a **deviation** from a cited rule (with reason). SpecForge validates the rule ids against the run's skill version and flags unknown ids. The review and run panel show the decision log **grouped by rule** (rule text from the skill version used), then *no rule cited*; deviations, unknown rules and decisions without a rule are highlighted. A result without decisions shows *no decisions reported*.
+**Source**: D39 "Every stage run reports its decisions … each citing the rule(s) it followed … declaring any deviation … decision log grouped by rule".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A Build run reporting three decisions — two citing `IMP-1`, one a deviation from `IMP-4` — shows *IMP-1 · 2 decisions* and *IMP-4 · deviation* (highlighted) in the review; a decision citing `IMP-77` is shown as *unknown rule*.
+
+### FR-151: Stage timeline in the review
+**Description**: The review screen (FR-047) and the story drawer show the story's **stage timeline** of the current pass: one entry per stage with skill and version, outcome, duration and commit, and expandable sections for the plan (Design-type stages), the decision log (FR-150), questions and answers (FR-146), assumptions (FR-148), the DoD checklist and check results (FR-132) and the diff of that stage. The overall diff (base … story branch) stays the default view. An entry whose skill changed since the run shows *skill changed since this run* (FR-128).
+**Source**: D37; D39 "The review shows a decision log"; §5.6.
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: For a story that passed three stages, the review shows three timeline entries; expanding *Design* shows its plan, two answered questions and its decisions; selecting *Build* shows only the Build commit's diff.
+
+### FR-152: Shipped base skills from SpecForge's spec-driven workflow
+**Description**: The base skills for requirements, design, stories and implementation adopt the method of the skills SpecForge is developed with (`.claude/skills/` of the SpecForge repository) in a SpecForge edition (D41): layout placeholders instead of fixed `spec/` paths, one story per implementation run, no writes to the specification root or `.specforge/**`, no story status changes, questions through FR-146 instead of interactive prompts, rules (FR-149), and definition of done and check-command templates in the front matter. The implementation skill (strict TDD — failing tests per acceptance criterion first, then the implementation, then refactoring; coverage target ≥ 75 % for changed code) is the *Build* stage skill. New base stage skills: *design-story* (plan of components, files, tests and risks for one story; questions for unclear acceptance criteria; write scope *none*) and *test* (every acceptance criterion verified by a test, regression run, coverage, check commands; may change tests and fix defects). The base skill version is raised; projects with *extend* skills receive the new base content (FR-124).
+**Source**: D41 "The base skills shipped with SpecForge adopt the method of the skills SpecForge itself is built with … in a SpecForge edition".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A new project's Settings → Skills lists *design-story*, *implementation* and *test* as base stage skills; the base *implementation* skill contains the red–green–refactor rules with rule ids and the coverage DoD item; no base skill contains a literal `spec/` path or an instruction to change a story status.
+
+---
+
+## 16. Import an existing specification (Release 4)
+
+### FR-153: Import an existing specification folder
+**Description**: When the user adopts a folder (FR-079) whose chosen specification folder already exists and contains Markdown files, the adopt dialog switches to **import mode** instead of refusing the folder: the specification folder is pre-filled with a detected candidate (a folder holding `01_intent/` or `04_user_stories/`, e.g. `spec/` or `docs/spec/`) and stays editable; the dialog shows a preview of the mapping (FR-154) with the number of files per artifact type and the files that match no pattern, the foreign story status values found and the board column each maps to (FR-155), and the approval question (FR-156); *Analyse the codebase now* is off by default. Importing writes only `.specforge/project.yaml` (with the chosen `specRoot`) and `.specforge/mapping.yaml`; no file of the specification or the code is changed. After the import SpecForge indexes the specification and shows an import summary (artifacts per type, stories per column, blocked stories, files with issues, epic names without epic files).
+**Source**: D43 (1) "the user chooses the folder where the existing specification resides … uses it as the project's specification root as it is"; "The import writes nothing but `.specforge/`".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Adopting a copy of a repository with `spec/01_intent/intent.md`, `spec/02_requirements/README.md` and 16 story files `spec/04_user_stories/US-0xx-*.md` without `kind:` front matter offers import mode with `spec` pre-filled, previews *1 intent · 16 stories · 3 supporting files*, and after *Import* the board shows the 16 stories; `git status` shows only `.specforge/` as new.
+
+### FR-154: Configurable artifact mapping
+**Description**: Each project has a **specification mapping** (`.specforge/mapping.yaml`): an ordered list of glob patterns relative to the specification root, each mapped to an artifact kind (intent, feature intent, requirements, design, epic, story, test concept), and a list of supporting files that are no artifacts (e.g. `README.md`, `backlog.md`, `_TEMPLATE.md`). The first matching pattern decides a file's kind when the file has no `kind:` in its front matter; an explicit `kind:` always wins; files without front matter are accepted. A missing mapping file means **front matter only** (an artifact's kind comes from its `kind:` key, as before Release 4), so existing projects behave unchanged; the **standard layout** (SpecForge's own folders, FR-002) is the pre-fill of a new mapping, and *Reset to standard layout* removes the file. The mapping is edited in the import dialog (FR-153) and in Settings → Project → *Specification mapping* with a live preview (files per kind, unmatched files); saving re-indexes the project. Story files found by the mapping need an `id:` (`US-xxx`) and a `title:` — taken from the first `#` heading when missing.
+**Source**: D43 (2) "a configurable mapping per project (folder/file patterns → artifact type …) edited in the import dialog and in the settings and pre-filled with SpecForge's standard layout … an explicit `kind:` always wins".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: With the standard mapping, `spec/04_user_stories/US-003-backend.md` without `kind:` is indexed as story US-003 and `spec/04_user_stories/README.md` as a supporting file; after changing the story pattern to `stories/*.md` in Settings the preview shows the new count before saving, and saving re-indexes; a file with `kind: design` inside the stories folder stays a design artifact.
+
+### FR-155: Status mapping and the Blocked marker
+**Description**: The mapping holds a **status mapping** from the story status values used in the files (e.g. `ready for development`, `in progress`, `blocked`) to board statuses; SpecForge's own values map to themselves and need no entry. A value may map to *Backlog with the Blocked marker*. A **blocked** story is shown in Backlog with a *Blocked* badge and its reason — the text of the configured blocker section (default `## Blockers`) or of the front-matter key `blocked:` in SpecForge's own format; it cannot be moved to Ready (the move is refused with the reason) until a human clears the marker (*Clear blocked* on the card, written back per FR-157). Unknown status values are reported as index issues and the story is shown in Backlog with the issue. The marker is independent of dependency badges (FR-034).
+**Source**: D43 (2) "foreign story status values → board columns"; D43 (3) "Backlog with a Blocked marker and the reason from its blocker section; it cannot be moved to Ready until a human clears the marker".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: A story file with `status: blocked` and a `## Blockers` section *ADR-001 not yet approved* is shown in Backlog with *Blocked — ADR-001 not yet approved*; dragging it to Ready is refused with that reason; after *Clear blocked* it can be moved; a story with `status: parked` (unmapped) appears in Backlog with the issue *Unknown status "parked"*.
+
+### FR-156: Approval of imported artifacts
+**Description**: The import asks once, per artifact kind, whether artifacts **without an `approval:` key** count as approved (*Treat the existing specification as approved?*; pre-selected: stories whose status maps to Ready, In Progress, Review or Done, and the intent when stories exist). The answer is stored in the mapping (`approvalDefaults`) and can be changed in the settings; an explicit `approval:` in a file always wins. No file is changed by the answer. Approving or un-approving such an artifact later writes `approval:` into that file (FR-157). Stories that count as approved can be moved to Ready; others need an approval first (FR-018 unchanged).
+**Source**: D43 (4) "the import asks once whether the existing artifacts count as approved (per artifact type) — the answer is stored with the mapping, the files stay untouched".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Importing with *stories: approved* and *requirements: draft* lets the user move an imported Backlog story to Ready without approving it first, while the requirements show *Draft*; the story file is byte-identical after the import; approving a requirements file adds `approval: approved` to its front matter and changes nothing else.
+
+### FR-157: Write-back in the file's own format
+**Description**: When SpecForge changes an imported file — a board move, clearing the Blocked marker, the stage key, an approval — it writes **only the changed front-matter key**, keeps all other lines, key order, comments and the body byte for byte, and writes the status through the **reverse status mapping** (the first foreign value mapped to the target column, or the mapping's `write` override; SpecForge's own value if none exists). Keys SpecForge would add in its own format (`specforge:`, `kind:`) are not added to imported files. Files without front matter get a minimal front matter only when a key must be written. The result is shown in the usual change tracking (FR-072).
+**Source**: D43 (5) "SpecForge writes back in the file's own format: the status through the reverse mapping, only the changed key, `approval:` only on an explicit approval, so the project's own skills keep working".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Moving an imported story from Backlog to Ready changes exactly one line from `status: backlog` to `status: ready for development` (with the mapping `ready for development → Ready`); `git diff` shows no other change; moving it to In Progress writes the mapped value and the `stage:` key and nothing else.
+
+### FR-158: Dependencies from a Markdown section
+**Description**: The mapping names a **dependencies section** (default `## Dependencies`); every list item in that section that starts with a story id (`- US-002 …`) becomes a blocking dependency of the story, the rest of the line its rationale. Front-matter `depends_on:` wins when present (the section is then ignored for that story). Dependencies read from the section are validated like all dependencies (FR-033: unknown ids and cycles are issues) and drive the *Blocked by n* badges, the graph and the queue order. SpecForge never rewrites the section.
+**Source**: D43 (6) "dependencies listed in a Markdown section (`- US-xxx …`) become blocking dependencies (`depends_on:` wins)".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A story whose `## Dependencies` lists `- US-002 (Spring Boot 4.2) – …` shows *Blocked by 1 (US-002)* while US-002 is not Done; with an additional `depends_on: [US-005]` in its front matter only US-005 counts.
+
+### FR-159: Epic names without epic files
+**Description**: A story whose `epic:` value is not an epic id (e.g. `epic: plattform`) is grouped under that **epic name**: the board's epic swimlanes, filters and the story drawer show the name; no dangling-reference issue is raised. The import summary and Specifications offer *Create epic files for n epic names*: SpecForge drafts one epic file per name (next free EP ids, title from the name, the stories listed) as a specification change the user reviews and keeps or discards (FR-072); keeping it does not rewrite the stories' `epic:` values — the mapping records name → epic id.
+**Source**: D43 (7) "free epic names group stories into swimlanes, and the import summary offers to create epic files for them as a reviewed change".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Stories with `epic: plattform` and `epic: modularisierung` show two swimlanes *plattform* and *modularisierung* without link issues; *Create epic files* proposes `EP-001-plattform.md` and `EP-002-modularisierung.md` in a review; after *Keep*, the swimlanes show *EP-001 plattform* and the story files are unchanged.
+
+### FR-160: Written-back status values asked at import
+**Description**: The import dialog (FR-153) and *Specification mapping* in the settings show, per board column, the **status value SpecForge writes** when a story moves there (FR-157). The value is pre-filled from (1) a status value found in the files that maps to the column, else (2) a status value the project **declares** — a backticked or quoted word in a line mentioning *status* of the project's Claude skills (`.claude/skills/*/SKILL.md`) or of a supporting file of the specification (index, backlog), whose column suggestion (FR-155) is that column —, else (3) SpecForge's own word, marked *not used by the project*. Declared values that no file uses are added to the status mapping so that they read back. A written value must map back to the same column (and, for Backlog, not to the Blocked marker); otherwise the field shows the issue and *Import* / *Save* stay disabled. The values are stored as the mapping's `write` entries; SpecForge's own word needs no entry.
+**Source**: D44 (1) "written-back status values are asked at import … pre-filled from the values in the files, else from the status values the project declares … a written value must read back into the same column".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Importing a repository whose stories use only `blocked` and `done` and whose `.claude/skills/generate-userstories/SKILL.md` says the status must be `ready for development`, `blocked`, or `done` pre-fills *Ready → ready for development* and *Backlog → backlog (not used by the project)*; after the import, moving a story to Ready writes `status: ready for development`; entering `done` for Ready shows *"done" reads back as Done* and disables *Import*.
+
+### FR-161: Blocker lines that only wait for stories
+**Description**: A line of a story's blocker section (FR-155) that **only waits for other stories** — it references story ids and no other ids (e.g. `ADR-001`, `D1`), or no id at all while it names stories (*story*, *stories*, *Stories*) and the story has dependencies — is no Blocked reason: the story's dependencies (FR-158, FR-034) already express the wait. The Blocked reason consists of the remaining lines; a story whose blocker section holds only such lines gets **no Blocked marker** and sits in the column its status maps to without the marker (Backlog for a blocked value). The file is not changed. The import preview and summary say how many stories only wait for dependencies.
+**Source**: D44 (2) "blocker lines that only wait for stories … are not a Blocked reason … a story without any other blocker line gets no Blocked marker; the file is unchanged".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A story with `status: blocked`, `## Dependencies` listing US-002 and a `## Blockers` section with only *US-002 ist noch nicht done.* is shown in Backlog without *Blocked* and with *Blocked by 1*; a story whose blocker section also says *ADR-001 is not yet approved* is blocked with only that line as its reason.
+
+### FR-162: Removing the blocker section with Clear blocked
+**Description**: *Clear blocked* (FR-155) of a story whose file contains the blocker section asks *Clear the Blocked marker of US-xxx?* with the checkbox **Also remove the Blockers section** (checked) and the section's text. Confirming writes the status per FR-157 and, when checked, removes the section — its heading and all lines up to the next heading of the same or a higher level (subsections included) — and nothing else. A story in SpecForge's own format (`blocked:` key, no section) is cleared without the question.
+**Source**: D44 (3) "*Clear blocked* of a story whose file has a blocker section asks Also remove the Blockers section (checked by default) — the only write beyond the changed key, and only on that explicit choice".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Clearing an imported story with a `## Blockers` section and the checkbox left checked changes the status line and removes the section in `git diff`, the other sections stay byte-identical; with the checkbox unchecked only the status line changes.
+
+### FR-163: Board workflow chosen at import
+**Description**: The import dialog asks *Workflow on the board*: **Classic (In Progress)**, pre-selected, or **Default (Design → Build → Test)** (FR-138). Classic is pinned by writing the Classic template to `.specforge/pipeline.yaml`; Default needs no file (`createdWith: R4`). The dialog's note lists the files the import writes. The choice can be changed later in Settings → Pipeline (FR-139).
+**Source**: D44 (4) "the import dialog asks for the board workflow: Classic (In Progress) pre-selected, or Default (Design → Build → Test); Classic is pinned in `.specforge/pipeline.yaml`".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Importing with the pre-selection shows the board with an *In Progress* column and writes `.specforge/pipeline.yaml`; importing with *Default* shows *Design*, *Build* and *Test* columns and writes no pipeline file.
+
+### FR-164: Readable import results
+**Description**: (1) A Blocked reason made of several blocker lines is shown as a list — one item per line, as written — on the card, in the drawer and in the import summary; (2) the Backlog header's *n blocked* count stays on one line in narrow columns; (3) supporting files (FR-154) are listed apart from artifacts: Specifications shows them in a collapsed *Supporting files* group without approval badges, the dashboard's artifact list leaves them out; (4) the import dialog keeps *Cancel* / *Import* visible while its content scrolls.
+**Source**: D44 (5) "import results stay readable: several blocker lines are shown as a list, the Backlog's blocked count fits narrow columns, supporting files are listed apart from artifacts, the import dialog keeps its actions in view".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: A story with two blocker lines shows two list items on its card; at a 180 px column the header reads *Backlog 14 · 14 blocked* on one line; `spec/04_user_stories/README.md` appears under *Supporting files* and not in the dashboard's artifact list; at 1280 × 800 *Import* is visible without scrolling.
+
+### FR-165: Clearing a blocker without a Backlog status value
+**Description**: When an imported story is cleared (FR-155, FR-162) and the project has **no own status value for Backlog** — no `write` entry, no non-blocked status value mapped to Backlog, and no story whose file holds such a value —, the *Clear blocked* dialog asks *Then*: **Move to Ready** (pre-selected; writes the project's Ready value, FR-157) or *Keep in Backlog* (writes SpecForge's word, marked *not used by the project*). Move to Ready is the human transition Backlog → Ready (FR-030) in the same write and is refused for the same reasons (e.g. an unapproved story). With an own Backlog value the dialog does not ask.
+**Source**: D45 (1) "when the project has no own status value for Backlog … *Clear blocked* asks what follows: Move to Ready (pre-selected) … or Keep in Backlog".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In a project whose stories use only `blocked`, `done` and `ready for development`, *Clear blocked* of US-003 shows *Move to Ready (writes "ready for development")* selected; confirming moves the card to Ready and `git diff` shows `-status: blocked` / `+status: ready for development` only; choosing *Keep in Backlog* writes `status: backlog`.
+
+### FR-166: Status and blocker edits do not flag impact
+**Description**: The content hash of a story (FR-071) leaves out its blocker section (the mapping's `blockers` heading, default *Blockers*) — like the front matter, which already holds the status. Clearing a blocker, removing the blocker section or editing it therefore flags no dependent or downstream element as *Potentially impacted*; changes to the description, acceptance criteria or other sections still do.
+**Source**: D45 (2) "status and blocker edits are no content change: a story's Blockers section does not count for *Potentially impacted*".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: After *Clear blocked* with *Also remove the Blockers section* on an approved US-003 that US-004, US-012 and US-013 depend on, none of them is *Potentially impacted*; editing US-003's acceptance criteria still flags them as before.
+
+### FR-167: Index files kept in step with written statuses
+**Description**: When SpecForge writes the status of an **imported** story (a file without `kind:`, FR-157), it also updates the specification's supporting files (FR-154) that list the story: in a Markdown table with a *Status* column, the row containing the story id gets the new value — only if the cell held the old value —; in a table with a *Status* column followed by a *Count*/*Anzahl* column, the old value's count goes down and the new value's up (a missing row is added before the total row of a two-column table). Only those cells change (minimal line edits, CRLF and padding kept); nothing else in the file. SpecForge's own format is unchanged.
+**Source**: D45 (3) "when SpecForge writes an imported story's status, it also updates that story's status cell in the tables of the specification's supporting files … and the matching Status / Count rows — only cells that held the old value".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Moving imported US-003 from `blocked` to Ready changes `| US-003 | … | blocked |` to `… | ready for development |` in `backlog.md` and `README.md`, and the counts `blocked 14 → 13`, `ready for development 0 → 1`; `git diff` shows only those lines.
+
+### FR-168: Next step respects later phases
+**Description**: The next-step engine (FR-086) and the phase stepper (FR-080) skip an earlier specification phase that has **no artifacts** when a later specification phase has artifacts: it is not the current or recommended phase and no *Generate …* step is proposed for it. Generating it stays possible from Specifications.
+**Source**: D45 (4) "an earlier specification phase without artifacts is not recommended when a later phase already has artifacts".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: An imported project with an approved intent, two draft design files, stories and no requirements recommends *Review and approve the design*, not *Generate the requirements*; the stepper's recommended phase is Design.
+
+### FR-169: Dependency waits are no own Backlog value
+**Description**: For the *Then* question of FR-165, a story counts as using an own Backlog value only when its file holds a status value that maps to Backlog **without** the Blocked marker. A story whose file holds a blocked value but only waits for its dependencies (FR-161 (2), no Blocked marker) does not count.
+**Source**: D46 (1) "a story whose file says `blocked` but only waits for its dependencies … does not count as a story using a Backlog value".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In a project with `blocked`, `ready for development` and `done`, where US-018 is `blocked` and only waits for US-017, *Clear blocked* of US-003 still asks *Then* with *Move to Ready* selected and does not write `status: backlog`.
+
+### FR-170: SpecForge's words in the project's spelling
+**Description**: When the project has no status value for a column (no `write` entry, no non-blocked mapped value), SpecForge writes its own word for the column in the project's spelling: with spaces between words when any of the project's status values contains a space, with hyphens when any contains a hyphen, otherwise unchanged (`in_progress`). Reading a status value, a board word in any of these spellings (`in progress`, `In-Progress`) maps to its column. The import (FR-153, FR-160) keeps a value spelled differently from SpecForge's word (e.g. a declared `in progress`) as a mapping entry, so it counts as the project's own.
+**Source**: D46 (2) "for a column the project has no value for … SpecForge writes its own word in the project's spelling".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In pmd (values `ready for development`, `blocked`, `done`) a story moved to In Progress gets `status: in progress` in its file and in `backlog.md`; the board re-reads it as In Progress; *Status values SpecForge writes* shows `in progress`.
+
+### FR-171: No empty count rows of SpecForge's words
+**Description**: When FR-167 lowers a count in a two-column *Status / Count* table to 0 and the row's value is not part of the project's vocabulary (a mapped status value or a `write` value), the row is removed. Rows of the project's own values stay, also at 0; count columns in wider tables are only counted.
+**Source**: D46 (3) "a Status / Count row of a two-column table whose value is not part of the project's vocabulary is removed when its count drops to 0".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: After US-017 goes from In Progress to Review in pmd, `backlog.md` has `| review | 1 |` and no `| in progress | 0 |` row; `| ready for development | 0 |` stays.
+
+### FR-172: What runs do not see
+**Description**: In git mode the board shows, while there is something to show, a notice that runs start from the last commit of the current branch and what they would not see: files under the specification root that were never committed, new or changed files under `.claude/skills/`, and changed or new code files (outside the specification root, `.specforge/` and `.claude/`). With uncommitted specification or skill files it offers **Commit specification**, which commits exactly the uncommitted files under the specification root, `.specforge/` and `.claude/skills/` on the current branch (FR-072 rules: hooks may refuse, nothing else is staged). Code changes are only named. *Dismiss* hides the notice for the session until what is uncommitted changes. The import summary (FR-153) shows the same notice.
+**Source**: D47 (1) "runs only see committed work … SpecForge names on the board (and in the import summary) what runs would not see … and offers Commit specification".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: After importing pmd (untracked `spec/` and `.claude/`, 31 changed files) the board says *Runs start from the last commit on feature/US-001-java-25* with the counts of specification files, skills and code files; *Commit specification* commits the specification and skill files only, the notice then names only the code files; in non-git mode no notice appears.
+
+### FR-173: Classic runs commit their work
+**Description**: After a completed implementation, retry, resume or correction run outside a pipeline stage (git mode), SpecForge commits the run's remaining changes on the story branch after the checks, as `<story>: Implementation` (corrections: `<story>: Corrections`) with the run summary as body — like stage commits (FR-141): the user's identity (else SpecForge's), hooks and signing skipped. Nothing to commit → no commit. Non-git mode is unchanged.
+**Source**: D47 (2) "after a completed Classic implementation or correction run SpecForge commits the run's remaining changes on the story branch".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: After US-017 reaches Review, `git log -1 specforge/US-017` shows `US-017: Implementation` with the files the run changed; the review diff and the merge instructions are unchanged.
+
+### FR-174: Settled blocker sections on Move to Ready
+**Description**: When a user moves an imported story (FR-157) from Backlog to Ready and its blocker section only waits for stories (FR-161) that are all Done (a line without ids waits for the story's dependencies), SpecForge shows the section and offers *Also remove the Blockers section* (checked); confirming removes it in the same write as the status. Without such a section the move happens at once, as before.
+**Source**: D47 (3) "moving an imported story from Backlog to Ready offers to remove its blocker section when every line only waits for stories and all of them are Done".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: With US-017 Done, moving US-018 (Blockers: "US-017 ist noch nicht `done`.") to Ready asks *Move US-018 to Ready?*; confirming writes `status: ready for development` and removes the section; with US-017 still in Review the move does not ask.
+
+### FR-175: Count rows in wide tables
+**Description**: FR-167 and FR-171 also apply to a *Status / Count* column pair inside a wider table: a missing value gets a new row in which only Status and Count are filled (before the row holding the total), and such a row — all other cells empty, value not part of the project's vocabulary — is removed when its count drops to 0. Rows with other cells filled are only counted.
+**Source**: D47 (4) "a Status / Count column pair inside a wider table also gets a row for a new value … and loses it again at 0".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: In pmd's README (`| Größe | Anzahl | | Status | Anzahl |`) US-017 → In Progress adds `|  |  | | in progress | 1 |` before `| L | 2 | | **Gesamt** | **26** |` and lowers `ready for development`; at Done the row is gone and `done` is 3.
+
+
+### FR-176: Story details in the board drawer
+**Description**: Clicking a story card (or pressing Enter on it) slides the story drawer in from the right, JIRA-style. The drawer is 640 px wide by default and can be resized by dragging its left edge or with the keyboard (480 px up to 75 % of the window; the width is remembered per user). Its header shows the story id, title, board status (with stage and sub-state), approval and an action bar; below are three tabs: **Details** — the story's content rendered from its Markdown sections in file order (description, acceptance criteria with their check state, technical notes, …, in the file's own headings, also for imported stories) and its properties (size, epic, requirements and design links, dependencies, Blocked marker); **Activity** — queue position, runs, the stage timeline (FR-151) and, for stories in Review, the review (FR-043); **Trace** — the trace panel (FR-016) and rejected branches. Stories in Review open on *Activity*, all others on *Details*. The board stays usable while the drawer is open; clicking another card switches the drawer to that story.
+**Source**: D48 (1) "the drawer slides in from the right at 640 px, resizable … header … tabs Details, Activity and Trace".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Clicking US-005 on the board shows its description, its acceptance criteria as a checklist and its technical notes under *Details*; dragging the left edge to 900 px and reopening the drawer after a restart shows it at 900 px; a story in Review opens on *Activity* with the review.
+
+### FR-177: Edit a story section in the drawer
+**Description**: In *Details*, each section of a story in **Backlog** or **Ready** can be edited in place: clicking the section (or its edit icon, or Enter on the focused section) turns it into an inline Markdown editor (the shared rendered editor of FR-183, with its *Source* tab) with *Save* (Ctrl/Cmd+Enter) and *Cancel* (Esc); the title is edited the same way. Saving replaces only that section's body (or the `title`), keeps every other byte of the file, and is refused with the conflict dialog when the file changed meanwhile (FR-012 save rules). Manual edits keep the approval; the direct-edit scope suggestion (FR-114) applies to approved stories. Stories in **In Progress** and **Review** are read-only with the hint "Changes would not reach the running agent — use *Request corrections*"; **Done** stories are read-only with *Create rework story* (FR-109). An editor with unsaved changes asks before the drawer switches story or closes.
+**Source**: D48 (2) "clicking a section opens it inline as a Markdown editor and saving writes only that section"; D48 (3) "editable only in Backlog and Ready".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Editing AC-2 of a Ready story and saving changes only the lines of the *Acceptance Criteria* section on disk (`git diff`), the story stays approved and in Ready; a story in Review shows no edit icons and the read-only hint.
+
+### FR-178: Refine a story with AI from the drawer
+**Description**: For a story in Backlog or Ready the drawer offers **Refine with AI** for the whole story or for one section (section menu), with a free instruction (e.g. "make the acceptance criteria measurable", "add error cases"). It runs as a specification refinement (FR-014) limited to the story file; while it runs the drawer shows its progress and questions (FR-147); the proposal is shown as a diff with *Keep* / *Discard*. Keeping makes the story Draft (FR-014). For a story in **Ready**, *Keep* first confirms "US-xxx goes back to Backlog until you approve it again" and then writes Draft and the Backlog status in one write. Not offered in limited mode (capability explanation) or for stories in In Progress, Review or Done.
+**Source**: D48 (4) "AI changes that are kept make the story Draft … for a story in Ready … it goes back to Backlog"; D48 (5) "Refine with AI (whole story or one section, free instruction)".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: *Refine with AI* on the *Acceptance Criteria* of a Ready story with "add error cases" shows a diff of that section; *Keep* asks for confirmation, then the story is Draft in Backlog and the file holds the new criteria; *Discard* leaves the file unchanged.
+
+### FR-179: AI review of a story from the drawer
+**Description**: For a story in Backlog or Ready the drawer offers **AI review**, the quality check (FR-082) of the story file (INVEST, testable acceptance criteria, links to requirements, dependencies). Its findings appear in the *Details* tab above the sections, ordered by severity, each with its location (clicking it scrolls to and highlights the section), explanation and *Apply fix* (a proposal reviewed like FR-178, with the same Ready guard) or *Dismiss*. A badge on the tab counts open findings; findings of an earlier review stay until dismissed or the story changes.
+**Source**: D48 (5) "AI review (quality check with findings, Apply fix / Dismiss)".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: AI review of a story whose acceptance criteria are not testable returns a finding located at *Acceptance Criteria*; *Apply fix* shows the diff, *Keep* writes it (Ready: after the Back-to-Backlog confirmation) and the finding is marked applied.
+
+### FR-180: Split a story with AI
+**Description**: For a story in Backlog or Ready the drawer offers **Split story**: an AI run proposes 2–4 smaller stories that together cover the original's acceptance criteria (optionally guided by an instruction). The review lists the proposed stories (title, size, acceptance criteria, dependencies among them) and the changes to the original and its dependents; *Keep* writes them in one change: each part gets the next free story id, `approval: draft`, `status: backlog` (in the project's vocabulary for imported projects), the original's epic, the original's dependencies plus those among the parts, and `split_from: <original id>`; the original keeps its file and id, gets `superseded_by: [ids]`, leaves the board and the dependency graph and is shown as *Split into …* in search, trace and its own drawer (read-only); stories that depended on the original depend on all parts. Ids are never reused or renumbered. *Discard* changes nothing. A superseded story cannot be moved or started.
+**Source**: D48 (5) "Split story (2–4 proposed stories)"; D48 (6) "the parts get new ids … the original stays as a file with superseded_by … stories that depended on the original depend on all parts".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: Splitting US-030 (size L, 6 ACs) into two parts and keeping creates US-0xx and US-0yy in Backlog (Draft) with `split_from: US-030`; US-030 has `superseded_by: [US-0xx, US-0yy]` and is no longer on the board; US-031, which depended on US-030, now depends on both parts.
+
+### FR-181: Ask the chat about a story
+**Description**: The drawer's action menu offers **Ask in chat**: it opens the chat area (FR-135) with a new thread titled after the story, the story file attached as context (path and id), and the cursor in the message field; nothing is sent until the user sends a message. Chat rules (FR-091 / FR-092) apply unchanged: changes to the story file made by the chat are approved per write, revertible, and make the story Draft.
+**Source**: D48 (5) "Ask in chat (opens the project chat with the story as context)".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: *Ask in chat* on US-005 opens the chat area with a thread "US-005: <title>" showing the story as attached context and an empty message field; the first message the user sends includes the story file in the agent's context.
+
+### FR-182: Full view of a story
+**Description**: The drawer header offers **Maximize**, which shows the same story view (header, tabs, editing, actions) as a full page over the board, with *Restore* to return to the drawer at its previous width and *Close*; Esc restores first, then closes. The full view is reachable by keyboard and keeps unsaved section edits when toggled.
+**Source**: D48 (1) "Maximize shows the same content as a full page over the board".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: With a section editor open, *Maximize* shows the story full-page with the editor and its unsaved text; *Restore* returns to the drawer at its width; Esc twice closes it.
+
+
+### FR-183: Rendered Markdown editing by default
+**Description**: Every Markdown editor of SpecForge — the intent and specification editors, the draft editor of the intent workshop, the section editor of the story drawer (FR-177) and the skill text in Settings → Skills — opens in a **rendered view that can be edited directly**: headings, paragraphs, bold/italic/code, links, bullet and numbered lists, task lists (checkboxes toggle with a click or Space), tables (cells editable, rows/columns added and removed), fenced code blocks (with language), block quotes, horizontal rules and images (relative paths from the workspace). Typing Markdown shortcuts (`## `, `- `, `1. `, `[ ] `, `**…**`, `` ` ``) converts them as in common editors; Undo/Redo work as usual. The side-by-side source/preview split view is removed. Raw HTML is never rendered as markup (FR-012 safety).
+**Source**: D49 (1) "every Markdown editor … opens in a rendered view that can be edited directly … the split view is removed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Opening `requirements_summary.md` shows its tables rendered; changing a priority cell to *Could Have* and saving changes that table row on disk; typing `## Scope` at the start of a new line produces a heading.
+
+### FR-184: Switch between rendered and source view
+**Description**: A tab bar at the **bottom** of every Markdown editor offers *Rendered* and *Source* (CodeMirror Markdown editor as before); Ctrl/Cmd+/ toggles. A document always opens in *Rendered*; a switch holds while the document stays open (also across saves). Switching keeps the current content including unsaved changes, the dirty state and the scroll position of the block at the top of the view; the search and quality-finding jumps (*go to line*) work in both views (the rendered view scrolls to and highlights the block containing the line).
+**Source**: D49 (2) "a tab bar at the bottom of the editor switches between Rendered and Source … every document opens rendered".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Editing a paragraph in *Rendered*, switching to *Source* shows the edit unsaved; switching back keeps it; reopening the file shows *Rendered* again; a quality finding at line 120 scrolls the rendered view to the block of line 120.
+
+### FR-185: Only changed blocks are rewritten
+**Description**: Saving after edits in the rendered view writes the original file text with **only the top-level blocks the user changed** replaced by their new Markdown; every unchanged block, the front matter and the whitespace between unchanged blocks keep their original bytes (line endings included). Inserted blocks are written with the file's line ending; deleted blocks are removed with their separating blank line. A rendered view that is opened and saved without edits changes nothing. The same applies to section edits (FR-177) and skill texts.
+**Source**: D49 (3) "SpecForge compares the edited document block by block … and writes Milkdown's Markdown only for blocks the user changed".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: In an imported story using `*` bullets and CRLF line endings, checking one acceptance-criterion box in the rendered view and saving changes exactly that line (`git diff`: one line); all other bullets keep `*` and CRLF.
+
+### FR-186: Properties bar for front matter
+**Description**: In the rendered view the YAML front matter is not shown as text but as a read-only **properties bar** above the content: status, approval, size, epic and, as chips, requirements/design links and dependencies (artifact kinds show their own keys; unknown keys under *More*). Chips that name an artifact or element open it. The front matter is edited only in *Source*; the rendered view never changes it.
+**Source**: D49 (4) "front matter as a read-only properties bar in the rendered view … edited only in Source".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A story with `status: ready`, `approval: approved`, `size: M`, `epic: EP-002` shows those values in the bar and no YAML text; clicking `EP-002` opens the epic; the bar offers *Edit in Source*, which switches to *Source* with the cursor in the front matter.
+
+### FR-187: Protected source blocks
+**Description**: Content the rendered editor cannot represent without loss — raw HTML, HTML comments, reference-style link definitions, footnotes, unknown fenced or inline syntax such as `{{placeholders}}` in skills, and any top-level block whose Markdown would not read back to the same structure — is shown in the rendered view as a **protected source block** (monospace, labelled *Source*), editable as plain text and written back exactly as typed; it is never re-serialised. Each protected block offers *Edit in Source*.
+**Source**: D49 (3) "content the rendered view cannot represent without loss … is shown as a protected source block".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A base skill containing `{{folders.stories}}` and an HTML comment opens with both as protected blocks; editing a paragraph elsewhere and saving leaves the placeholder line and the comment byte-identical.
+
+---
+
+## 17. Deferred capabilities (traceability only)
 
 ### FR-059: Additional agent adapters (OpenCode, Cline, others)
 **Description**: Adapters for further agent runtimes, selectable through configuration without changes to the application core.

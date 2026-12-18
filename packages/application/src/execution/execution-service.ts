@@ -1,14 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 // Run lifecycle (US-048, UC-017, FR-030/040/042): the Scheduler's RunLauncher. Prepares the execution space, starts the
-// agent, streams and batch-persists redacted events, enforces timeouts (paused while waiting for a permission decision)
-// and applies the outcome to run and story.
-import type { AgentSettings, ExecSubState, StartKind } from '@specforge/domain';
+// agent, streams and batch-persists redacted events, enforces timeouts (paused while waiting for a permission decision or
+// for the answer to an agent question, US-156) and applies the outcome to run and story.
+import type { AgentSettings, ExecSubState, StageRunReport, StartKind } from '@specforge/domain';
 import type { PermissionRunContext } from '../permissions/permission-broker.js';
-import type { AgentAdapter, AgentConfig, AgentEvent, PermissionAnswer, PermissionAsk, RunKind } from '../ports/agent-adapter.js';
+import type {
+  AgentAdapter,
+  AgentConfig,
+  AgentEvent,
+  PermissionAnswer,
+  PermissionAsk,
+  QuestionAnswer,
+  QuestionAsk,
+  RunHooks,
+  RunKind,
+} from '../ports/agent-adapter.js';
+import type { QuestionRunContext, QuestionTransport } from '../questions/question-broker.js';
 import type { LaunchRequest, RunLauncher } from '../scheduling/scheduler.js';
-import type { RunStatus } from '../scheduling/ports.js';
+import type { RunStatus, StageRun } from '../scheduling/ports.js';
 import { createRedactor, type Redactor } from '../secrets/redactor.js';
-import { parseRunResult, type RunResult } from './result-parser.js';
+import {
+  decisionRecords,
+  dodReports,
+  parseQuestionBlock,
+  QUESTION_BLOCK_INSTRUCTION,
+  parseRunResult,
+  parseAssumptionLines,
+  ASSUMPTION_LINE_PREFIX,
+  type ReportedAssumption,
+  questionAnswersPrompt,
+  type DodItemReport,
+  type RunDecisionRecord,
+  type RunResult,
+} from './result-parser.js';
+import type { CheckCommand, DodItem, SkillRule } from '../skills/skills.js';
+import { withoutSecrets, type CheckResultRecord, type CheckRunInput } from './check-runner.js';
 
 export interface RunEventRecord {
   seq: number;
@@ -28,8 +54,19 @@ export interface ExecutionStorePort {
   /** Structured result (or why it is unavailable) and the computed changes of a completed run (US-051). */
   saveResult(
     runId: string,
-    result: { result: RunResult | null; unavailableReason: string | null; computedFiles: ChangedFileStat[]; rawResult: string | null },
+    result: {
+      result: RunResult | null;
+      unavailableReason: string | null;
+      computedFiles: ChangedFileStat[];
+      rawResult: string | null;
+      /** One report per definition-of-done item of the run (US-122); absent without a DoD. */
+      dodItems?: DodItemReport[];
+    },
   ): void;
+  /** The decision log of a completed run, rule ids validated (`run_decision`, US-151); an empty list stores none. */
+  saveDecisions?(runId: string, decisions: RunDecisionRecord[]): void;
+  /** US-171: the commit a stage run made on the story branch (stage timeline). */
+  setStageCommit?(runId: string, sha: string): void;
   /** Identity of the agent process (pid + start time + command line) for orphan cleanup after a crash (FR-041). */
   recordProcess(runId: string, record: ProcessIdentity): void;
   /** Files a story's runs touched (overlap detection, dependency context; FR-070). */
@@ -38,7 +75,7 @@ export interface ExecutionStorePort {
   requeueConflict(
     projectId: string,
     storyId: string,
-    entry: { queuedAt: string; startKind: StartKind; parentRunId?: string },
+    entry: { queuedAt: string; startKind: StartKind; parentRunId?: string; stageId?: string; stageTransition?: StageRun['transition'] },
     files: string[],
   ): void;
 }
@@ -67,12 +104,41 @@ export interface ChangedFileStat {
 
 export interface ExecutionSpaces {
   prepare(request: LaunchRequest): Promise<PreparedSpace>;
-  /** What the run changed (git: worktree vs. base commit; non-git: snapshot diff). */
+  /** What the run changed (git: worktree vs. base commit; non-git: snapshot diff); a stage run: only its own stage. */
   changes(request: LaunchRequest): Promise<ChangedFileStat[]>;
+  /** Undoes the changes of a stage run (write scope violation, US-166 AC-4). */
+  restore?(request: LaunchRequest): Promise<void>;
+  /**
+   * Commits a completed stage's changes on the story branch (US-166 AC-5) — and a Classic run's as `Implementation` /
+   * `Corrections` (US-200); the commit id, or null without a commit.
+   */
+  commitStage?(request: LaunchRequest, info: { stageName: string; summary: string }): Promise<string | null>;
+}
+
+/** Settings of a stage run's stage, read when it launches (US-166, ADR-032 §4). */
+export interface StagePromptSettings {
+  name: string;
+  writeScope: 'none' | 'code';
+  maxDurationS?: number;
 }
 
 export interface RunPromptBuilder {
-  build(request: LaunchRequest): Promise<{ prompt: string; systemAppend?: string }>;
+  /** `dod`: the definition-of-done items the run must report on (US-122); `rules`: the rule snapshot of its skills (US-151). */
+  build(request: LaunchRequest): Promise<{
+    prompt: string;
+    systemAppend?: string;
+    dod?: DodItem[];
+    checks?: CheckCommand[];
+    rules?: SkillRule[];
+    /** Stage runs (US-166). */
+    stage?: StagePromptSettings;
+  }>;
+}
+
+/** A completed stage run as the transition gate sees it (US-167). */
+export interface StageCompletion {
+  runId: string;
+  report: Omit<StageRunReport, 'openBlockingQuestions'>;
 }
 
 export interface RunConfig {
@@ -93,12 +159,35 @@ export interface ExecutionDeps {
   env(projectId: string): Promise<{ env: Record<string, string>; secrets: string[] }>;
   config(projectId: string): RunConfig;
   permissions: { ask(run: PermissionRunContext, ask: PermissionAsk): Promise<PermissionAnswer> };
+  /** QuestionBroker (US-156): blocking agent questions; `cancelRun` cancels the open questions of a cancelled run. */
+  questions?: {
+    ask(run: QuestionRunContext, ask: QuestionAsk, transport?: QuestionTransport): Promise<QuestionAnswer[]>;
+    /** US-161: non-blocking questions the agent answered itself (live lines and the result). */
+    recordAssumptions?(run: QuestionRunContext, assumptions: readonly ReportedAssumption[]): void;
+    /** US-159 AC-2: the open questions of the interrupted run, asked again for the resumed one (null: none open). */
+    reask?(fromRunId: string, run: QuestionRunContext): { ask: QuestionAsk; answers: Promise<QuestionAnswer[]> } | null;
+    cancelRun(runId: string): void;
+  };
   implementationActive(projectId: string): boolean;
-  /** System transition after a completed run: the story moves to Review. */
-  transitions: { completed(projectId: string, storyId: string): Promise<void> };
+  /** System transition after a completed run: the story moves to Review; a stage run completes its stage (US-166). */
+  transitions: {
+    completed(projectId: string, storyId: string): Promise<void>;
+    /**
+     * US-167: the gate after a completed stage run, with its report. A returned follow-up runs once the run is
+     * reported as completed (it queues the next stage, which then takes over the slot).
+     */
+    stageCompleted?(
+      projectId: string,
+      storyId: string,
+      stage: StageRun,
+      completion: StageCompletion,
+    ): Promise<void | (() => Promise<void>)>;
+  };
   /** The slot is free again (→ Scheduler `RunFinished`). */
   onFinished(request: LaunchRequest, outcome: RunEndOutcome): void;
   processes?: ProcessControl;
+  /** Runs the skill's check commands after a completed run (US-123, ADR-028). */
+  checks?: { run(input: CheckRunInput): Promise<CheckResultRecord[]> };
   /** Agent session of the stopped run to continue (`resume` starts, US-055). */
   resumeSession?(request: LaunchRequest): string | undefined;
   /** Live stream to the UI (already redacted). */
@@ -234,6 +323,8 @@ export class ExecutionService implements RunLauncher {
     if (!entry) return false;
     const ended = (ms: number) => Promise.race([entry.done.then(() => true), sleep(ms).then(() => false)]);
     entry.cancelRequested = true;
+    // US-156 AC-4: the open questions of the run are cancelled; the agent's waiting question call is released.
+    this.deps.questions?.cancelRun(runId);
     void entry.stop?.('Cancelled by the user.').catch(() => undefined);
     if (await ended(CANCEL_GRACE_MS)) return true;
     entry.registerPid?.();
@@ -271,7 +362,12 @@ export class ExecutionService implements RunLauncher {
       deps.store.requeueConflict(
         request.projectId,
         request.storyId,
-        { queuedAt: deps.now(), startKind: request.startKind, ...(request.parentRunId ? { parentRunId: request.parentRunId } : {}) },
+        {
+          queuedAt: deps.now(),
+          startKind: request.startKind,
+          ...(request.parentRunId ? { parentRunId: request.parentRunId } : {}),
+          ...(request.stage ? { stageId: request.stage.stageId, stageTransition: request.stage.transition } : {}),
+        },
         space.files,
       );
       deps.store.setSubState(request.projectId, request.storyId, 'blocked_conflict');
@@ -280,7 +376,10 @@ export class ExecutionService implements RunLauncher {
     }
 
     const [{ env, secrets }, prompt] = await Promise.all([deps.env(request.projectId), deps.prompts.build(request)]);
-    const config = deps.config(request.projectId);
+    const baseConfig = deps.config(request.projectId);
+    const stage = request.stage && prompt.stage ? { ...request.stage, ...prompt.stage } : undefined;
+    // US-166: a stage's maximum duration overrides the project's.
+    const config = stage?.maxDurationS ? { ...baseConfig, maxRunDurationS: stage.maxDurationS } : baseConfig;
     const redactor = createRedactor(secrets);
     const kind: RunKind = request.startKind === 'correct' ? 'correct' : 'implement';
     const batch = deps.batch ?? { intervalMs: 100, maxEvents: 200 };
@@ -304,64 +403,161 @@ export class ExecutionService implements RunLauncher {
       workspaceRoot: space.workspaceRoot,
       nonGit: space.nonGit,
       implementationActive: () => deps.implementationActive(request.projectId),
+      ...(stage ? { stageWriteScope: stage.writeScope } : {}),
     };
     let seq = 0;
+    const record = (event: AgentEvent) => {
+      seq += 1;
+      events.add({ seq, ts: deps.now(), type: event.type, payload: event });
+      deps.emit?.(request.runId, event, seq);
+    };
+    const log = (text: string) => record({ type: 'output', text: redactor.text(text) });
     // Resume and corrections (US-059) continue the previous run's agent session where the adapter supports it and a
     // session is available (`resumeSession` decides; a correction may ask for a fresh session); otherwise a fresh one.
+    // US-166 AC-1: every stage starts with a fresh session (resume and corrections of a stage continue it).
     const resumes = request.startKind === 'resume' || request.startKind === 'correct';
     const resumeSessionId = resumes && adapter.capabilities().resume ? deps.resumeSession?.(request) : undefined;
 
+    const questionRun: QuestionRunContext = {
+      runId: request.runId,
+      projectId: request.projectId,
+      storyId: request.storyId,
+      redact: (text) => redactor.text(text),
+    };
+    /** Holds the run in *awaiting answer* (timers paused) while the user answers `ask`. */
+    const awaitAnswers = async (ask: QuestionAsk, answers: () => Promise<QuestionAnswer[]>): Promise<QuestionAnswer[]> => {
+      timers.pause();
+      deps.store.setSubState(request.projectId, request.storyId, 'awaiting_answer');
+      for (const q of ask.questions) log(`Question from the agent: ${q.text}`);
+      try {
+        const received = await answers();
+        for (const a of received) log(`Answer received: ${a.text}`);
+        return received;
+      } finally {
+        if (!entry.cancelRequested) deps.store.setSubState(request.projectId, request.storyId, 'running');
+        timers.resume();
+      }
+    };
+    const askUser = async (ask: QuestionAsk, transport: QuestionTransport): Promise<QuestionAnswer[]> => {
+      const questions = deps.questions;
+      if (!questions) throw new Error('This run cannot ask questions.');
+      const redacted = redactor.value(ask);
+      return awaitAnswers(redacted, () => questions.ask(questionRun, redacted, transport));
+    };
     // Timers start before the agent: an agent may already ask for a permission while starting.
     timers.start();
-    const handle = adapter.start(
-      {
-        runId: request.runId,
-        kind,
-        cwd: space.cwd,
-        prompt: prompt.prompt,
-        ...(prompt.systemAppend ? { systemAppend: prompt.systemAppend } : {}),
-        config: agentConfig(config.agent, env),
-        ...(resumeSessionId ? { resumeSessionId } : {}),
+    const hooks: RunHooks = {
+      onEvent: (event) => {
+        timers.activity();
+        if (event.type === 'session') {
+          deps.store.setSessionId(request.runId, event.sessionId);
+          entry.registerPid?.();
+        }
+        // US-161 AC-1: assumption lines show up in the run panel while the agent continues.
+        if (event.type === 'output' && event.text.includes(ASSUMPTION_LINE_PREFIX)) {
+          const live = parseAssumptionLines(event.text);
+          if (live.length) deps.questions?.recordAssumptions?.(questionRun, redactor.value(live));
+        }
+        record(redact(redactor, event));
       },
-      {
-        onEvent: (event) => {
-          timers.activity();
-          if (event.type === 'session') {
-            deps.store.setSessionId(request.runId, event.sessionId);
-            entry.registerPid?.();
-          }
-          const redacted = redact(redactor, event);
-          seq += 1;
-          events.add({ seq, ts: deps.now(), type: event.type, payload: redacted });
-          deps.emit?.(request.runId, redacted, seq);
-        },
-        onPermission: async (ask) => {
-          timers.pause();
-          deps.store.setSubState(request.projectId, request.storyId, 'awaiting_permission');
-          try {
-            return await deps.permissions.ask(permissionContext, ask);
-          } finally {
-            deps.store.setSubState(request.projectId, request.storyId, 'running');
-            timers.resume();
-          }
-        },
+      onPermission: async (ask) => {
+        timers.pause();
+        deps.store.setSubState(request.projectId, request.storyId, 'awaiting_permission');
+        try {
+          return await deps.permissions.ask(permissionContext, ask);
+        } finally {
+          deps.store.setSubState(request.projectId, request.storyId, 'running');
+          timers.resume();
+        }
       },
-    );
-    control.cancel = () => handle.cancel(timeoutReason);
-    entry.stop = (reason) => handle.cancel(reason);
-    if (timeoutReason) void control.cancel();
-    entry.registerPid = () => {
-      const pid = handle.pid?.();
-      if (pid === undefined || entry.pid !== undefined) return;
-      entry.pid = pid;
-      void this.deps.processes
-        ?.identify(pid)
-        .then((identity) => identity && deps.store.recordProcess(request.runId, identity))
-        .catch(() => undefined);
+      // US-156: a blocking question holds the run (slot kept, timers paused) until the user has answered it.
+      onQuestion: (ask) => askUser(ask, 'tool'),
     };
-    entry.registerPid();
+    // One agent turn; a question block resumes the session in a further turn (US-157).
+    // US-157: an agent without a question tool asks with the fallback block.
+    const systemAppend =
+      deps.questions && !adapter.capabilities().questionTool
+        ? [prompt.systemAppend, QUESTION_BLOCK_INSTRUCTION].filter(Boolean).join('\n\n')
+        : prompt.systemAppend;
+    const startTurn = (turnPrompt: string, session: string | undefined) => {
+      const handle = adapter.start(
+        {
+          runId: request.runId,
+          kind,
+          cwd: space.cwd,
+          prompt: turnPrompt,
+          ...(systemAppend ? { systemAppend } : {}),
+          config: agentConfig(config.agent, env),
+          ...(session ? { resumeSessionId: session } : {}),
+        },
+        hooks,
+      );
+      control.cancel = () => handle.cancel(timeoutReason);
+      entry.stop = (reason) => handle.cancel(reason);
+      if (timeoutReason) void control.cancel();
+      // Each turn has its own agent process.
+      entry.pid = undefined;
+      entry.registerPid = () => {
+        const pid = handle.pid?.();
+        if (pid === undefined || entry.pid !== undefined) return;
+        entry.pid = pid;
+        void this.deps.processes
+          ?.identify(pid)
+          .then((identity) => identity && deps.store.recordProcess(request.runId, identity))
+          .catch(() => undefined);
+      };
+      entry.registerPid();
 
-    const outcome = await handle.done;
+      return handle.done;
+    };
+
+    // US-159 AC-2: a resumed run first asks the questions left open by the interrupted run; the answers become the
+    // prompt of the resumed session (after the run prompt when no session can be resumed).
+    let interrupted = false;
+    let firstPrompt: string | undefined = prompt.prompt;
+    const stored = request.startKind === 'resume' && request.parentRunId ? deps.questions?.reask?.(request.parentRunId, questionRun) : null;
+    if (stored) {
+      try {
+        const answers = await awaitAnswers(redactor.value(stored.ask), () => stored.answers);
+        const answered = questionAnswersPrompt(stored.ask, answers);
+        firstPrompt = resumeSessionId ? answered : [prompt.prompt, answered].join('\n\n');
+      } catch {
+        interrupted = !entry.cancelRequested;
+        firstPrompt = undefined;
+      }
+      if (entry.cancelRequested) firstPrompt = undefined;
+    }
+    // A run still preparing when SpecForge began closing has no agent to stop: it never starts one (→ interrupted).
+    let outcome: Awaited<ReturnType<typeof startTurn>> =
+      firstPrompt === undefined || this.closing ? { status: 'cancelled' } : await startTurn(firstPrompt, resumeSessionId);
+    // US-157 AC-2 (ADR-034): a turn ending with a `specforge-question` block waits for the answers (run held in
+    // *awaiting answer*) and resumes the agent session with them; the last turn's result is the run's result.
+    while (outcome.status === 'completed' && deps.questions && !entry.cancelRequested && !timeoutReason) {
+      const block = parseQuestionBlock(outcome.resultText);
+      if (!block) break;
+      if ('invalid' in block) {
+        log(block.invalid);
+        break;
+      }
+      if (!adapter.capabilities().resume || !outcome.sessionId) {
+        log('The agent asked questions, but its session cannot be resumed; the run ends with this turn.');
+        break;
+      }
+      let answers: QuestionAnswer[];
+      try {
+        answers = await askUser(block.ask, 'block');
+      } catch {
+        // Cancelled by the user, or SpecForge closed (the questions stay open for the restarted run).
+        interrupted = !entry.cancelRequested;
+        outcome = { status: 'cancelled' };
+        break;
+      }
+      if (entry.cancelRequested) {
+        outcome = { status: 'cancelled' };
+        break;
+      }
+      outcome = await startTurn(questionAnswersPrompt(block.ask, answers), outcome.sessionId);
+    }
     timers.stop();
     events.flush();
     if (entry.forced) return 'cancelled';
@@ -370,12 +566,42 @@ export class ExecutionService implements RunLauncher {
     if (outcome.status === 'completed') {
       const parsed = parseRunResult(outcome.resultText);
       const computedFiles = await deps.spaces.changes(request).catch(() => []);
+      // US-166 AC-4 (ADR-033): a read-only stage must leave the diff empty; otherwise its changes are restored.
+      if (stage?.writeScope === 'none' && computedFiles.length > 0) {
+        const restored = await deps.spaces.restore?.(request).then(
+          () => 'the changes were restored',
+          (e: unknown) => `restoring them failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        return this.fail(
+          request,
+          `Write scope violation: the read-only stage ${stage.name} changed ${computedFiles.map((f) => f.path).join(', ')}; ${restored ?? 'the changes were kept'}.`,
+        );
+      }
+      // US-122 AC-3: one report per DoD item; reports for unknown items are ignored and logged.
+      const dod = prompt.dod?.length ? dodReports(prompt.dod, parsed.available ? parsed.result.dod : undefined) : undefined;
+      // US-151 AC-2: cited rule ids are checked against the run's rule snapshot; unknown ones are kept and logged.
+      const decisions = decisionRecords(parsed.available ? (parsed.result.decisions ?? []) : [], prompt.rules ?? []);
+      const notes = [
+        ...(dod?.unknown ?? []).map((id) => `Ignored the definition-of-done report for unknown item ${id}.`),
+        ...decisions.unknown,
+      ];
+      if (notes.length) {
+        seq += 1;
+        deps.store.appendEvents(request.runId, [
+          { seq, ts: deps.now(), type: 'output', payload: { type: 'output', text: redactor.text(notes.join('\n')) } },
+        ]);
+      }
       deps.store.saveResult(request.runId, {
         result: parsed.available ? parsed.result : null,
         unavailableReason: parsed.available ? null : parsed.reason,
         computedFiles,
         rawResult: redactor.text(outcome.resultText) || null,
+        ...(dod ? { dodItems: dod.reports } : {}),
       });
+      deps.store.saveDecisions?.(request.runId, redactor.value(decisions.records));
+      // US-161 AC-2/AC-4: reported assumptions are stored; they never hold the run or its transition.
+      const assumptions = parsed.available ? (parsed.result.assumptions ?? []) : [];
+      if (assumptions.length) deps.questions?.recordAssumptions?.(questionRun, redactor.value(assumptions));
       if (computedFiles.length > 0) {
         deps.store.recordTouches(
           request.projectId,
@@ -384,10 +610,65 @@ export class ExecutionService implements RunLauncher {
           computedFiles.map((f) => f.path),
         );
       }
-      // The story moves to Review before the run is reported as completed, so readers never see a completed run
-      // with the story still In Progress.
+      // US-123: SpecForge runs the declared check commands in the execution space before Review; the slot stays held.
+      let checkResults: CheckResultRecord[] = [];
+      if (deps.checks && prompt.checks?.length) {
+        deps.store.setSubState(request.projectId, request.storyId, 'checking');
+        checkResults = await deps.checks
+          .run({
+            runId: request.runId,
+            projectId: request.projectId,
+            checks: prompt.checks,
+            cwd: space.cwd,
+            env: withoutSecrets(env, secrets),
+            redact: (text) => redactor.text(text),
+            nextSeq: () => ++seq,
+            onProgress: (done, total) =>
+              deps.store.setStatusNotice(request.projectId, request.storyId, `Checking… (${Math.min(done + 1, total)}/${total})`),
+          })
+          .catch(() => []);
+        deps.store.setStatusNotice(request.projectId, request.storyId, null);
+      }
+      // US-166 AC-5: after its checks, a stage's changes are committed on the story branch.
+      if (stage && computedFiles.length > 0 && deps.spaces.commitStage) {
+        const summary = parsed.available ? parsed.result.summary : `${stage.name} stage`;
+        await deps.spaces
+          .commitStage(request, { stageName: stage.name, summary })
+          .then((sha) => {
+            if (!sha) return;
+            deps.store.setStageCommit?.(request.runId, sha);
+            log(`Committed the ${stage.name} stage on the story branch (${sha}).`);
+          })
+          .catch((e: unknown) => log(`Committing the ${stage.name} stage failed: ${e instanceof Error ? e.message : String(e)}`));
+        events.flush();
+      }
+      // US-200 (FR-173): a Classic run's changes are committed on the story branch too, so the branch the merge
+      // instructions name holds the work even when the agent did not commit (git mode only; non-git: no commit).
+      if (!stage && computedFiles.length > 0 && deps.spaces.commitStage) {
+        const stageName = request.startKind === 'correct' ? 'Corrections' : 'Implementation';
+        const summary = parsed.available ? parsed.result.summary : '';
+        await deps.spaces
+          .commitStage(request, { stageName, summary })
+          .then((sha) => {
+            if (sha) log(`Committed the run’s changes on the story branch (${sha}).`);
+          })
+          .catch((e: unknown) => log(`Committing the run’s changes failed: ${e instanceof Error ? e.message : String(e)}`));
+        events.flush();
+      }
+      // The story moves to Review (a stage run: completes its stage) before the run is reported as completed, so
+      // readers never see a completed run with the story still In Progress.
+      let followUp: void | (() => Promise<void>) = undefined;
       try {
-        await deps.transitions.completed(request.projectId, request.storyId);
+        if (stage && deps.transitions.stageCompleted) {
+          followUp = await deps.transitions.stageCompleted(request.projectId, request.storyId, request.stage!, {
+            runId: request.runId,
+            report: {
+              resultValid: parsed.available,
+              checks: checkResults.map((c) => ({ checkId: c.checkId, status: c.status })),
+              dod: (dod?.reports ?? []).map((d) => ({ id: d.itemId, status: d.status })),
+            },
+          });
+        } else await deps.transitions.completed(request.projectId, request.storyId);
       } catch (e) {
         deps.store.setStatusNotice(
           request.projectId,
@@ -400,10 +681,13 @@ export class ExecutionService implements RunLauncher {
         parsed.available ? 'completed' : 'completed_no_result',
         parsed.available ? undefined : parsed.reason,
       );
+      // US-167 AC-1: the next stage is queued once this run no longer holds its slot.
+      if (followUp)
+        await followUp().catch((e: unknown) => log(`The next stage could not be queued: ${e instanceof Error ? e.message : String(e)}`));
       return 'completed';
     }
     if (outcome.status === 'failed' && !entry.cancelRequested) return this.fail(request, outcome.reason);
-    if (this.closing && !entry.cancelRequested) {
+    if ((this.closing || interrupted) && !entry.cancelRequested) {
       deps.store.setRunStatus(request.runId, 'interrupted', 'SpecForge was closed while the run was active.');
       deps.store.setSubState(request.projectId, request.storyId, 'interrupted');
       deps.store.setStatusNotice(request.projectId, request.storyId, 'Interrupted: SpecForge was closed while the run was active.');

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Recommended next step (domain_model.md NextStep, ADR-017, FR-086): a pure function with a fixed priority list.
 import { featureNextStep, type FeatureProgress, type FeatureStepCode } from '../feature/feature-phases.js';
-import { SPEC_PHASES, phaseState, type PhaseInputs, type SpecPhase } from './phase.js';
+import { SPEC_PHASES, phaseState, skippedPhase, type PhaseInputs, type SpecPhase } from './phase.js';
 
 export interface NextStepInput {
   setupComplete: boolean;
@@ -75,6 +75,7 @@ function phaseAction(input: NextStepInput): NextStep | undefined {
     const state = phaseState(input.phases[phase], { generating: input.generating.includes(phase) });
     const name = PHASE_NAME[phase];
     const area = phase === 'intent' ? ('intent' as const) : ('specifications' as const);
+    if (skippedPhase(input.phases, phase, state)) continue;
     switch (state) {
       case 'approved':
         continue;

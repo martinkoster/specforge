@@ -84,8 +84,10 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       insertLink: prepare(`insert into trace_link (project_id, artifact_path, source_ref, target_ref, link_type, origin)
         values (?, ?, ?, ?, ?, 'ws')`),
       insertStory:
-        prepare(`insert or replace into story (project_id, story_id, epic_id, feature_id, title, board_status, approval_state, size, branch, reworks)
-        values (@projectId, @id, @epicId, @featureId, @title, @status, @approval, @size, @branch, @reworks)`),
+        prepare(`insert or replace into story (project_id, story_id, epic_id, feature_id, title, board_status, approval_state, size, branch, reworks, stage_id,
+          blocked_reason, epic_name, status_value, status_issue, superseded_by, split_from)
+        values (@projectId, @id, @epicId, @featureId, @title, @status, @approval, @size, @branch, @reworks, @stageId,
+          @blockedReason, @epicName, @statusValue, @statusIssue, @supersededBy, @splitFrom)`),
       insertDep: prepare(`insert or replace into story_dependency (project_id, from_story, to_story, type, rationale, origin, approved)
         values (?, ?, ?, ?, ?, 'user', ?)`),
       insertEpic: prepare(`insert or replace into epic (project_id, epic_id, feature_id, title, approval_state, review_outcome)
@@ -104,7 +106,8 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
             where e.project_id = a.project_id and e.artifact_path = a.path) as impacted
         from artifact a where a.project_id = ? and a.parse_state <> 'invalid'`),
       artifacts: prepare('select path, kind, approval_state, parse_state, parse_error from artifact where project_id = ? order by path'),
-      boardStories: prepare(`select s.story_id, s.title, s.size, s.approval_state, s.board_status, s.epic_id, s.reworks,
+      boardStories: prepare(`select s.story_id, s.title, s.size, s.approval_state, s.board_status, s.epic_id, s.reworks, s.stage_id,
+          s.blocked_reason, s.epic_name, s.status_value, s.superseded_by,
           coalesce(st.exec_substate, 'none') as exec_substate, st.board_order, st.status_notice, st.authorised_at,
           q.reason, coalesce(q.waiting_for, '[]') as waiting_for
         from story s
@@ -124,6 +127,22 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
 
   /** US-086: called with the elements whose content changed on re-indexing (not on the first index of a file). */
   onElementsChanged?: (projectId: string, changes: ElementChange[], path: string) => void;
+
+  /** US-146: size and modification time per indexed file (files indexed without a stamp are left out). */
+  stamps(projectId: string): Map<string, { size: number; mtimeMs: number }> {
+    const rows = this.sqlite
+      .prepare(
+        'select path, file_size, file_mtime_ms from artifact where project_id = ? and file_size is not null and file_mtime_ms is not null',
+      )
+      .all(projectId) as { path: string; file_size: number; file_mtime_ms: number }[];
+    return new Map(rows.map((r) => [r.path, { size: r.file_size, mtimeMs: r.file_mtime_ms }]));
+  }
+
+  setStamp(projectId: string, path: string, stamp: { size: number; mtimeMs: number }): void {
+    this.sqlite
+      .prepare('update artifact set file_size = ?, file_mtime_ms = ? where project_id = ? and path = ?')
+      .run(stamp.size, stamp.mtimeMs, projectId, path);
+  }
 
   save(projectId: string, path: string, hash: string, artifact: ParsedArtifact): void {
     const before = this.s.elementState!.all(projectId, path) as {
@@ -163,6 +182,13 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
         size: st.size,
         branch: st.branch,
         reworks: JSON.stringify(st.reworks),
+        stageId: st.stageId ?? null,
+        blockedReason: st.blocked ?? null,
+        epicName: st.epicName ?? null,
+        statusValue: st.statusValue ?? null,
+        statusIssue: st.statusIssue ?? null,
+        supersededBy: st.supersededBy?.length ? JSON.stringify(st.supersededBy) : null,
+        splitFrom: st.splitFrom ?? null,
       });
     }
     const approved = artifact.approval === 'approved' ? 1 : 0;
@@ -210,6 +236,17 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
   remove(projectId: string, path: string): void {
     this.clear(projectId, path);
     this.s.deleteArtifact!.run(projectId, path);
+  }
+
+  /** US-177: hash of the mapping file the index was built with (null = no mapping file). */
+  mappingHash(projectId: string): string | null {
+    const row = this.sqlite.prepare('select mapping_hash from project where id = ?').get(projectId) as
+      { mapping_hash: string | null } | undefined;
+    return row?.mapping_hash ?? null;
+  }
+
+  setMappingHash(projectId: string, hash: string | null): void {
+    this.sqlite.prepare('update project set mapping_hash = ? where id = ?').run(hash, projectId);
   }
 
   paths(projectId: string): string[] {
@@ -284,6 +321,11 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       waiting_for: string;
       epic_id: string | null;
       reworks: string;
+      stage_id: string | null;
+      blocked_reason: string | null;
+      epic_name: string | null;
+      status_value: string | null;
+      superseded_by: string | null;
     }[];
     return rows.map((r) => ({
       storyId: r.story_id,
@@ -299,6 +341,11 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       authorisedAt: r.authorised_at,
       epicId: r.epic_id,
       reworks: JSON.parse(r.reworks) as string[],
+      stageId: r.stage_id,
+      blocked: r.blocked_reason,
+      epicName: r.epic_name,
+      statusValue: r.status_value,
+      ...(r.superseded_by ? { supersededBy: JSON.parse(r.superseded_by) as string[] } : {}),
     }));
   }
 

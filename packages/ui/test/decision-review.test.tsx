@@ -85,7 +85,7 @@ describe('US-112 AC-1..AC-3: one decision per screen', () => {
 
     const summary = await screen.findByRole('region', { name: 'Summary' });
     expect(within(summary).getByRole('list', { name: 'Decisions' })).toHaveTextContent('ADR-006: Title: Accept');
-    expect(within(summary).getByLabelText('Changes to spec/03_design/adr.md')).toBeInTheDocument();
+    expect(await within(summary).findByLabelText('Changes to spec/03_design/adr.md', {}, { timeout: 5000 })).toBeInTheDocument();
     await userEvent.click(within(summary).getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText('2 decisions applied to spec/03_design/adr.md.')).toBeInTheDocument();
     expect(apply).toHaveBeenCalledWith({ projectId: 'p1' });

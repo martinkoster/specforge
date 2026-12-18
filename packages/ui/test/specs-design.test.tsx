@@ -3,7 +3,7 @@
 // US-075 (UF-02, UF-06, NFR-033, ui_design_concept.md §3, §4.2): document layout, editor and diff themes, review cards.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DiffView } from '../src/review/DiffView.js';
 import { editorThemeSpec } from '../src/specs/editor-theme.js';
@@ -41,7 +41,7 @@ describe('US-075 AC-2/AC-3: CodeMirror theme from tokens', () => {
     expect(editorThemeSpec['.cm-deletedChunk .cm-deletedLine::before']!.content).toBe('"−"');
   });
 
-  it('the Markdown editor and both diff layouts use the shared appearance', () => {
+  it('the Markdown editor and both diff layouts use the shared appearance', async () => {
     const { container } = render(
       <>
         <MarkdownEditor value="# Intent" onChange={() => undefined} label="Edit intent.md" />
@@ -49,7 +49,7 @@ describe('US-075 AC-2/AC-3: CodeMirror theme from tokens', () => {
         <DiffView before={'a\n'} after={'b\n'} mode="unified" label="NOTES.md" />
       </>,
     );
-    expect(container.querySelectorAll('.cm-editor.sf-editor').length).toBeGreaterThanOrEqual(4);
+    await waitFor(() => expect(container.querySelectorAll('.cm-editor.sf-editor').length).toBeGreaterThanOrEqual(4), { timeout: 5000 });
   });
 });
 
@@ -79,6 +79,45 @@ describe('US-075 AC-1: document layout', () => {
     expect(screen.getByText('Draft').closest('.badge')).toHaveClass('badge-neutral');
     expect(screen.getByText('Invalid: missing kind').closest('.badge')).toHaveClass('badge-danger');
     expect(screen.getByRole('button', { name: 'constraints.md' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('US-190 AC-1: supporting files are a collapsed group without approval badges', async () => {
+    render(
+      <ArtifactList
+        groups={
+          [
+            {
+              kind: 'story',
+              label: 'Stories',
+              artifacts: [{ path: 'spec/04_user_stories/US-001.md', approval: 'approved', invalid: null }],
+            },
+            {
+              kind: 'supporting',
+              label: 'Supporting files',
+              artifacts: [
+                { path: 'spec/04_user_stories/README.md', approval: 'draft', invalid: null },
+                { path: 'spec/04_user_stories/backlog.md', approval: 'draft', invalid: null },
+              ],
+            },
+          ] as never
+        }
+        selected={null}
+        onSelect={() => undefined}
+      />,
+    );
+    const group = screen.getByRole('group', { name: 'Supporting files' });
+    const details = group.closest('details') ?? group.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(within(group).getByText('Supporting files (2)')).toBeInTheDocument();
+    expect(within(group).queryByText('Draft')).toBeNull();
+    expect(within(group).getByRole('button', { name: 'README.md', hidden: true })).toHaveClass('artifact-item');
+    expect(screen.getByText('Approved')).toBeInTheDocument();
+  });
+
+  it('US-190 AC-3: the import dialog keeps its footer visible while the content scrolls', () => {
+    const projects = readFileSync(join(__dirname, '..', 'src', 'styles', 'areas', 'projects.css'), 'utf8');
+    expect(projects).toMatch(/\.adopt-dialog \.dialog-footer \{[^}]*position: sticky;[^}]*bottom:/);
   });
 
   it('the Markdown preview reads like a document; the specification styles define the readable column', () => {

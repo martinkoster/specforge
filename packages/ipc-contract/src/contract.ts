@@ -25,12 +25,15 @@ const SpecReview = z.object({
         'missing_rationale',
         'incomplete',
         'invalid_rework',
+        'skill_requirement',
       ]),
       message: z.string(),
     }),
   ),
   reason: z.string().nullable(),
   createdAt: z.string(),
+  /** Open blocking questions of the run (US-160 AC-4): *Keep* waits for answers or *Keep without answers*. */
+  openQuestions: z.number().int().nonnegative().default(0),
 });
 const Capabilities = z.object({
   agentAvailable: z.boolean(),
@@ -38,6 +41,8 @@ const Capabilities = z.object({
   gitAvailable: z.boolean(),
   aiAvailable: z.boolean(),
   missing: z.string().nullable(),
+  /** US-145: false while these are the stored capabilities of the last start (before this start's health check). */
+  verified: z.boolean().optional(),
 });
 const Clarification = z.object({
   id: z.string(),
@@ -56,6 +61,38 @@ const Clarification = z.object({
   reason: z.string().nullable(),
 });
 const Answers = z.record(z.string(), z.string().max(5000));
+/** US-204 (FR-176): the drawer's view of a story file (`stories.details`). */
+const StoryDetails = z.object({
+  path: z.string(),
+  hash: z.string(),
+  title: z.string(),
+  status: z.enum(['backlog', 'ready', 'in_progress', 'review', 'done']),
+  approval: z.enum(['draft', 'approved']),
+  sections: z.array(z.object({ id: z.string(), heading: z.string(), level: z.number().int(), body: z.string() })),
+  properties: z.object({
+    size: z.string().nullable(),
+    epic: z.string().nullable(),
+    requirements: z.array(z.string()),
+    design: z.array(z.string()),
+    dependsOn: z.array(z.string()),
+    related: z.array(z.string()),
+    blocked: z.string().nullable(),
+  }),
+  supersededBy: z.array(z.string()),
+  splitFrom: z.string().nullable(),
+  /** Null = the drawer may edit the story (Backlog/Ready), otherwise why not (US-206). */
+  editable: z.string().nullable(),
+  /** Per AI action: null = offered, otherwise why not (limited mode, not editable). */
+  aiActions: z.object({
+    refine: z.string().nullable(),
+    review: z.string().nullable(),
+    split: z.string().nullable(),
+    chat: z.string().nullable(),
+  }),
+  /** The story file could not be read (no sections); the drawer offers *Open in Specifications* (US-204 AC-5). */
+  readError: z.string().nullable(),
+});
+
 const TraceNode = z.object({
   kind: z.enum(['element', 'story', 'run', 'file']),
   id: z.string(),
@@ -83,6 +120,8 @@ const ImpactView = z.object({
   items: z.array(ImpactItem),
   columns: z.object({ specs: z.array(ImpactItem), work: z.array(ImpactItem), code: z.array(ImpactItem) }),
   analysing: z.boolean(),
+  /** The running impact run (US-160: its questions are answered from the feature page). */
+  runId: z.string().nullable().default(null),
 });
 /** US-089: a delta change set with its items. */
 const ChangeSetView = z.object({
@@ -253,6 +292,89 @@ const DecisionItem = z.object({
 const SpecStart = z.union([z.object({ ok: z.literal(true), runId: z.string() }), z.object({ ok: z.literal(false), reason: z.string() })]);
 const SpecDecision = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
 
+// Artifact skills (US-119, FR-126, UF-21).
+const SkillArtifact = z.enum([
+  'intent',
+  'requirements',
+  'design',
+  'epics',
+  'stories',
+  'test_concepts',
+  'implementation',
+  'quality_check',
+  'analyze',
+]);
+/** Artifact skills plus stage skills, addressed by `name` (US-155). */
+const SkillType = z.enum([...SkillArtifact.options, 'stage']);
+/** A stage skill is addressed by its name (US-155). */
+const SkillName = z.string().min(1).optional();
+const SkillMode = z.enum(['extend', 'replace']);
+const DodItem = z.object({ id: z.string().min(1), text: z.string().min(1) });
+const CheckCommand = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).optional(),
+  argv: z.array(z.string().min(1)).min(1),
+  timeoutSec: z.number().int().positive().optional(),
+  passCondition: z.object({ pattern: z.string().min(1), min: z.number().optional(), max: z.number().optional() }).optional(),
+});
+const SkillRule = z.object({ id: z.string().min(1), text: z.string().min(1) });
+const SkillForm = z.object({
+  mode: SkillMode,
+  requiredSections: z.array(z.string().min(1)),
+  requiredFields: z.array(z.string().min(1)),
+  dod: z.array(DodItem),
+  checks: z.array(CheckCommand),
+  /** US-150: the project skill's own rules in file order. */
+  rules: z.array(SkillRule),
+  body: z.string(),
+});
+const CheckResult = z.object({
+  runId: z.string(),
+  attempt: z.number().int(),
+  checkId: z.string(),
+  argv: z.array(z.string()),
+  status: z.enum(['passed', 'failed', 'timed_out', 'awaiting_confirmation', 'error']),
+  exitCode: z.number().int().nullable(),
+  measuredValue: z.number().nullable(),
+  durationMs: z.number().int(),
+  outputRef: z.string().nullable(),
+  createdAt: z.string(),
+});
+const WorkshopSession = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  intentPath: z.string(),
+  state: z.enum(['open', 'paused', 'finished', 'abandoned']),
+  agentSessionId: z.string().nullable(),
+  skillHash: z.string(),
+  keyPoints: z.array(z.object({ id: z.string(), label: z.string(), coverage: z.enum(['open', 'partial', 'covered']) })),
+  summary: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+const WorkshopTurn = z.object({
+  sessionId: z.string(),
+  seq: z.number().int(),
+  status: z.enum(['running', 'completed', 'failed']),
+  question: z
+    .object({ text: z.string(), keyPointId: z.string().nullable(), why: z.string().nullable(), suggestions: z.array(z.string()) })
+    .nullable(),
+  answer: z.string().nullable(),
+  skipped: z.boolean(),
+  runId: z.string().nullable(),
+  baselineRef: z.string().nullable(),
+  afterRef: z.string().nullable(),
+  changedSections: z.array(z.string()),
+  proposeFinish: z.boolean(),
+  coverageBefore: z.record(z.string(), z.enum(['open', 'partial', 'covered'])),
+  rawAnswer: z.string().nullable(),
+  error: z.string().nullable(),
+  revertedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+const WorkshopResult = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
+const SkillChange = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string() })]);
+
 export const CONTRACT_VERSION = '1.0.0';
 
 const Vcs = z.union([z.object({ mode: z.literal('git'), branch: z.string().nullable() }), z.object({ mode: z.literal('none') })]);
@@ -266,7 +388,19 @@ const OpenedProject = z.object({
   isolationWarning: z.string().nullable(),
 });
 const BoardStatus = z.enum(['backlog', 'ready', 'in_progress', 'review', 'done']);
-const ExecSubState = z.enum(['none', 'queued', 'blocked_conflict', 'preparing', 'running', 'awaiting_permission', 'failed', 'interrupted']);
+const ExecSubState = z.enum([
+  'none',
+  'queued',
+  'blocked_conflict',
+  'preparing',
+  'running',
+  'awaiting_permission',
+  'awaiting_answer',
+  'checking',
+  'stage_done',
+  'failed',
+  'interrupted',
+]);
 const MoveOutcome = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
 const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 const AgentSettingsView = z.object({
@@ -284,7 +418,22 @@ const ExecDefaults = z.object({
   mergeCheckIntervalS: z.number().int(),
 });
 const SaveSettingsResult = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), errors: z.array(z.string()) })]);
-const ConnectionResult = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), error: z.string() })]);
+const ConnectionResult = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({
+    ok: z.literal(false),
+    /** Always redacted. */
+    error: z.string(),
+    /** US-133 AC-4: known causes with explanation, next step and an optional Claude Console page. */
+    code: z
+      .enum(['invalid_key', 'no_credit', 'rate_limited', 'network', 'runtime_error', 'cloud_credentials', 'no_model_access'])
+      .optional(),
+    explanation: z.string().optional(),
+    nextStep: z.string().optional(),
+    link: z.enum(['keys', 'billing', 'limits']).nullable().optional(),
+  }),
+]);
+const DetectedCredential = z.object({ label: z.string(), found: z.boolean() });
 const SetupStepId = z.enum(['runtime', 'provider', 'git', 'rules', 'defaults', 'summary']);
 const ProjectSettings = z.object({
   baseBranch: z.string(),
@@ -310,9 +459,79 @@ const PendingItem = z.union([
   z.object({ kind: z.literal('permission'), permission: PendingPermission }),
   z.object({ kind: z.enum(['failed', 'interrupted', 'blocked', 'review', 'epic_review']), detail: z.string() }),
   z.object({ kind: z.literal('recommendation'), detail: z.string(), id: z.string(), runId: z.string() }),
+  /** US-158 AC-1: one item per question batch; `detail` is its first question. */
+  z.object({ kind: z.literal('questions'), batchId: z.string(), runId: z.string(), count: z.number().int(), detail: z.string() }),
 ]);
 const DependencyType = z.enum(['blocking', 'related']);
 const DependencyChange = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
+
+/** A stage of the project pipeline (US-163/US-165, ADR-032); gate and write scope stay texts so validation can name them. */
+const PipelineStage = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().optional(),
+  skill: z.string(),
+  gate: z.string(),
+  writeScope: z.string(),
+  maxDurationS: z.number().optional(),
+});
+const PipelineValue = z.object({ version: z.number(), stages: z.array(PipelineStage) });
+const PipelineIssue = z.object({ path: z.string(), message: z.string() });
+/** US-177 (ADR-037): the specification mapping (`.specforge/mapping.yaml`), validated again by the core. */
+const MappingKind = z.enum(['intent', 'feature_intent', 'requirements', 'design', 'epic', 'story', 'test_concept']);
+const StatusTargetValue = z.object({ status: BoardStatus, blocked: z.literal(true).optional() });
+const SpecMappingValue = z.object({
+  version: z.literal(1),
+  artifacts: z.array(z.object({ pattern: z.string(), kind: MappingKind })),
+  supporting: z.array(z.string()),
+  storyStatus: z.record(z.string(), StatusTargetValue),
+  write: z.record(z.string(), z.string()),
+  sections: z.object({ dependencies: z.string(), blockers: z.string() }),
+  approvalDefaults: z.record(z.string(), z.enum(['approved', 'draft'])),
+  epicFiles: z.record(z.string(), z.string()),
+});
+/** US-183: an epic file drafted from an epic name. */
+const EpicDraftValue = z.object({
+  name: z.string(),
+  id: z.string(),
+  path: z.string(),
+  stories: z.array(z.string()),
+  content: z.string(),
+});
+/** US-182: result of `mapping.save` / `mapping.reset`. */
+const MappingSaveResult = z.union([
+  z.object({ ok: z.literal(true), hash: z.string().nullable() }),
+  z.object({ ok: z.literal(false), kind: z.literal('invalid'), issues: z.array(PipelineIssue) }),
+  z.object({ ok: z.literal(false), kind: z.literal('conflict'), message: z.string() }),
+]);
+/** US-179 AC-2: what an import (or a changed mapping, US-182) reads. */
+const ImportPreviewValue = z.object({
+  kinds: z.record(z.string(), z.number().int()),
+  unmatched: z.array(z.string()),
+  supporting: z.array(z.string()),
+  statusValues: z.array(z.object({ value: z.string(), count: z.number().int(), target: StatusTargetValue.nullable() })),
+  columns: z.record(z.string(), z.number().int()),
+  blocked: z.array(z.object({ storyId: z.string(), reason: z.string() })),
+  /** US-185 (FR-160): status values the project declares (supporting files, Claude skills). */
+  declaredStatusValues: z.array(z.string()),
+  /** US-186 (FR-161): stories whose blocker lines only wait for other stories (no Blocked marker). */
+  dependencyWaits: z.array(z.string()),
+  epicNames: z.array(z.string()),
+  issues: z.array(PipelineIssue),
+});
+/** US-165 AC-4: result of `pipeline.save` / `pipeline.applyTemplate`. */
+const PipelineSaveResult = z.union([
+  z.object({ ok: z.literal(true), hash: z.string() }),
+  z.object({ ok: z.literal(false), kind: z.literal('invalid'), issues: z.array(PipelineIssue) }),
+  z.object({ ok: z.literal(false), kind: z.literal('conflict'), message: z.string() }),
+  /** US-172 (FR-145): stories in flight hold stages the change removes or reorders, or the template would switch. */
+  z.object({
+    ok: z.literal(false),
+    kind: z.literal('in_flight'),
+    message: z.string(),
+    stories: z.array(z.object({ storyId: z.string(), removed: z.array(z.string()), reordered: z.array(z.string()) })),
+  }),
+]);
 
 export const CONTRACT = {
   commands: {
@@ -347,6 +566,19 @@ export const CONTRACT = {
     'projects.adopt': {
       input: z.object({ name: z.string(), path: z.string().min(1), specRoot: z.string(), initGit: z.boolean() }),
       output: OpenedProject,
+    },
+    // US-179 (UC-060): adopt a folder with an existing specification as it is — writes only project.yaml + mapping.yaml.
+    'projects.import': {
+      input: z.object({
+        name: z.string(),
+        path: z.string().min(1),
+        specRoot: z.string(),
+        mapping: SpecMappingValue,
+        initGit: z.boolean(),
+        /** US-188 (FR-163): the board workflow; Classic (the default) is pinned in `.specforge/pipeline.yaml`. */
+        pipeline: z.enum(['classic', 'default']).optional(),
+      }),
+      output: OpenedProject.extend({ summary: ImportPreviewValue }),
     },
     'projects.open': {
       input: z.object({ path: z.string().min(1) }),
@@ -397,9 +629,9 @@ export const CONTRACT = {
       input: z.object({
         provider: z.union([
           z.object({ kind: z.literal('anthropic_api_key'), apiKey: z.string() }),
-          z.object({ kind: z.literal('bedrock'), region: z.string(), profile: z.string().optional() }),
-          z.object({ kind: z.literal('vertex'), region: z.string(), projectId: z.string() }),
-          z.object({ kind: z.literal('foundry'), resource: z.string(), apiKey: z.string() }),
+          z.object({ kind: z.literal('bedrock'), region: z.string(), profile: z.string().optional(), model: z.string().optional() }),
+          z.object({ kind: z.literal('vertex'), region: z.string(), projectId: z.string(), model: z.string().optional() }),
+          z.object({ kind: z.literal('foundry'), resource: z.string(), apiKey: z.string(), model: z.string().optional() }),
         ]),
       }),
       output: SaveSettingsResult,
@@ -427,6 +659,126 @@ export const CONTRACT = {
     'projectSettings.save': {
       input: z.object({ projectId: z.string().min(1), settings: ProjectSettings }),
       output: SaveSettingsResult,
+    },
+    /** US-119 AC-2: creates the project skill of an artifact type (or base stage skill `name`) from a template. */
+    'skills.customize': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillType, name: SkillName }),
+      output: z.union([z.object({ ok: z.literal(true), path: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
+    },
+    /** US-119 AC-2: saves the front-matter form and body of the project skill. */
+    'skills.save': {
+      input: z.object({
+        projectId: z.string().min(1),
+        artifact: SkillType,
+        name: SkillName,
+        form: SkillForm,
+        expectedHash: z.string().nullable(),
+      }),
+      output: z.union([z.object({ ok: z.literal(true), hash: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
+    },
+    /** US-119 AC-4: deletes the project skill; the base skill applies again. */
+    'skills.reset': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillType, name: SkillName }),
+      output: SkillChange,
+    },
+    /** US-165 AC-4: writes `.specforge/pipeline.yaml` if it still has `expectedHash` (null: no file yet); refuses invalid ones. */
+    'pipeline.save': {
+      input: z.object({ projectId: z.string().min(1), pipeline: PipelineValue, expectedHash: z.string().nullable() }),
+      output: PipelineSaveResult,
+    },
+    /** US-165 AC-4: writes the Default (Design / Build / Test) or Classic pipeline. */
+    'pipeline.applyTemplate': {
+      input: z.object({ projectId: z.string().min(1), template: z.enum(['default', 'classic']), expectedHash: z.string().nullable() }),
+      output: PipelineSaveResult,
+    },
+    /** US-155 AC-4: a new project stage skill `.specforge/skills/<name>/SKILL.md` from a template. */
+    'skills.createStage': {
+      input: z.object({ projectId: z.string().min(1), name: z.string() }),
+      output: z.union([z.object({ ok: z.literal(true), path: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
+    },
+    /**
+     * US-156 AC-3/AC-5 (ADR-034, NFR-037): the user's answer to an open agent question — an option or an own text. This
+     * renderer command is the only way a question is answered; the waiting run continues once all its questions are.
+     */
+    'questions.answer': {
+      input: z.union([
+        z.object({ questionId: z.string().min(1), optionId: z.string().min(1) }).strict(),
+        z.object({ questionId: z.string().min(1), text: z.string() }).strict(),
+      ]),
+      output: z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]),
+    },
+    /** US-158 AC-1: the user opened the batch's card — later questions of the run start a new batch. */
+    'questions.openBatch': {
+      input: z.object({ batchId: z.string().min(1) }),
+      output: z.object({ ok: z.literal(true) }),
+    },
+    /** US-120 AC-2/AC-3: copies Claude skills into `.specforge/skills/`; existing project skills only with `replace`. */
+    'skills.import': {
+      input: z.object({
+        projectId: z.string().min(1),
+        items: z.array(z.object({ path: z.string().min(1), artifact: SkillArtifact, mode: SkillMode })).min(1),
+        replace: z.boolean(),
+      }),
+      output: z.union([
+        z.object({ ok: z.literal(true), imported: z.array(z.string()) }),
+        z.object({ ok: z.literal(false), error: z.string(), conflicts: z.array(SkillArtifact) }),
+      ]),
+    },
+    /** US-127 AC-1: the single non-finished workshop session of the intent file, or a new one (its first turn starts). */
+    'workshop.start': {
+      input: z.object({ projectId: z.string().min(1), intentPath: z.string().min(1).optional() }),
+      output: z.union([
+        z.object({ ok: z.literal(true), session: WorkshopSession }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    /** US-127 AC-2: the answer to the current question (or skip / focus on a key point) starts the next turn. */
+    'workshop.answer': {
+      input: z.object({
+        sessionId: z.string().min(1),
+        answer: z.union([
+          z.object({ answer: z.string().min(1) }),
+          z.object({ skip: z.literal(true) }),
+          z.object({ focusKeyPointId: z.string().min(1) }),
+        ]),
+      }),
+      output: WorkshopResult,
+    },
+    /** US-127 AC-3: restores the intent file before the last update (three-way if edited since). */
+    'workshop.undo': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), seq: z.number().int() }),
+        z.object({ ok: z.literal(false), reason: z.string(), conflict: z.literal(true).optional() }),
+      ]),
+    },
+    /** US-132 AC-3: hides (or shows again) the setup checklist card on the dashboard; emits `project.changed`. */
+    'setupChecklist.dismiss': {
+      input: z.object({ projectId: z.string().min(1), dismissed: z.boolean() }),
+      output: z.object({ ok: z.literal(true) }),
+    },
+    /** US-129 AC-1: pauses the session (dialogue, coverage and agent session are kept). */
+    'workshop.pause': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: WorkshopResult,
+    },
+    /** US-127 AC-5: open key points under Open questions, intent Draft, session finished. */
+    'workshop.finish': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: WorkshopResult,
+    },
+    /** US-124 AC-2: confirms the check commands with the fingerprint the user saw (machine-local). */
+    'checks.confirm': {
+      input: z.object({ projectId: z.string().min(1), fingerprint: z.string().min(1) }),
+      output: SkillChange,
+    },
+    /** US-124 AC-3: runs the confirmed checks again for a run in Review (attempt + 1, same execution space). */
+    'checks.runNow': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), results: z.array(CheckResult) }),
+        z.object({ ok: z.literal(false), error: z.string() }),
+      ]),
     },
     'projectSettings.saveInstructions': {
       input: z.object({ projectId: z.string().min(1), content: z.string(), expectedHash: z.string().nullable() }),
@@ -664,8 +1016,44 @@ export const CONTRACT = {
       input: z.object({ wizardId: z.string().min(1), title: z.string(), approve: z.boolean() }),
       output: z.object({ featureId: z.string(), path: z.string() }),
     },
-    'specs.keep': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
+    /** US-162: confirm all (or the given) unconfirmed assumptions of a run. */
+    'assumptions.confirm': {
+      input: z.object({ runId: z.string().min(1), questionIds: z.array(z.string().min(1)).optional() }),
+      output: z.object({ ok: z.literal(true), confirmed: z.number().int().nonnegative() }),
+    },
+    /** US-162: override one assumption with another option of its question or an own text. */
+    'assumptions.override': {
+      input: z.union([
+        z.object({ questionId: z.string().min(1), optionId: z.string().min(1) }).strict(),
+        z.object({ questionId: z.string().min(1), text: z.string().max(5_000) }).strict(),
+      ]),
+      output: SpecDecision,
+    },
+    /** US-160 AC-4: refused while questions of the run are open, unless `withoutAnswers` (cancels them). */
+    /** US-207 AC-3: keeping a change to a Ready story asks first (`confirm`); `backToBacklog` also writes Draft + Backlog. */
+    'specs.keep': {
+      input: z.object({ runId: z.string().min(1), withoutAnswers: z.boolean().optional(), backToBacklog: z.boolean().optional() }),
+      output: z.union([
+        z.object({ ok: z.literal(true) }),
+        z.object({ ok: z.literal(false), reason: z.string(), confirm: z.literal('back_to_backlog'), stories: z.array(z.string()) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
     'specs.discard': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
+    /** US-209: split a Backlog/Ready story — a read-only run proposing 2–4 parts. */
+    'specs.split': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1), instruction: z.string().max(20_000).optional() }),
+      output: SpecStart,
+    },
+    /** US-209 AC-2: writes the parts, supersedes the original and rewires its dependents in one change. */
+    'specs.keepSplit': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), storyIds: z.array(z.string()) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    'specs.discardSplit': { input: z.object({ runId: z.string().min(1) }), output: SpecDecision },
     /** Ask agent to fix the validation issues (US-027 AC-4). */
     'specs.fix': { input: z.object({ runId: z.string().min(1) }), output: SpecStart },
     /** Health check on demand (US-013 AC-1). */
@@ -682,6 +1070,86 @@ export const CONTRACT = {
     /** Merge check on window focus and *Refresh* (US-024 AC-1). */
     'merge.check': { input: z.object({ projectId: z.string().min(1) }), output: z.object({ merged: z.array(z.string()) }) },
     /** Recovery of a failed or interrupted run (US-055): retry (fresh or reusing the branch), resume, discard. */
+    /** US-167 AC-2: the recorded human override of a stopped automatic gate — on to the next stage or Review. */
+    'stories.continueAnyway': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: MoveOutcome,
+    },
+    /**
+     * US-183 AC-2/AC-3: *Keep* — writes the drafted epic files for `names` and records name → id in the mapping's
+     * `epicFiles`; no story file changes. All or nothing.
+     */
+    'epics.createFromNames': {
+      input: z.object({ projectId: z.string().min(1), names: z.array(z.string().min(1)).min(1) }),
+      output: z.union([
+        z.object({ ok: z.literal(true), created: z.array(z.object({ name: z.string(), id: z.string(), path: z.string() })) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    /** US-182 AC-3: writes `.specforge/mapping.yaml` (optimistic concurrency) and re-indexes the project. */
+    'mapping.save': {
+      input: z.object({ projectId: z.string().min(1), mapping: z.unknown(), expectedHash: z.string().nullable() }),
+      output: MappingSaveResult,
+    },
+    /** US-182 AC-4: *Reset to standard layout* — removes the mapping file (front matter only again). */
+    'mapping.reset': {
+      input: z.object({ projectId: z.string().min(1), expectedHash: z.string().nullable() }),
+      output: MappingSaveResult,
+    },
+    /** US-181 AC-3 (FR-155): *Clear blocked* — a human command; writes the cleared marker back in the file's own format. */
+    'stories.clearBlocked': {
+      /** `removeSection` (US-187, FR-162): also remove the blocker section — only on the user's explicit choice. */
+      /** `then: 'ready'` (US-192, FR-165): move on to Ready in the same write (a project without its own Backlog value). */
+      input: z.object({
+        projectId: z.string().min(1),
+        storyId: z.string().min(1),
+        removeSection: z.boolean().optional(),
+        then: z.literal('ready').optional(),
+      }),
+      output: MoveOutcome,
+    },
+    /**
+     * US-205 (FR-177, ADR-038 (1)): replaces one section's body (or the title) of a Backlog/Ready story; every other byte
+     * stays. A changed file returns the FR-012 conflict; a story that is not editable returns the reason.
+     */
+    'stories.saveSection': {
+      input: z.object({
+        projectId: z.string().min(1),
+        storyId: z.string().min(1),
+        sectionId: z.string().min(1),
+        body: z.string(),
+        expectedHash: z.string(),
+      }),
+      output: z.union([
+        z.object({ ok: z.literal(true), hash: z.string() }),
+        z.object({ ok: z.literal(false), conflict: z.object({ theirs: z.string(), theirsHash: z.string(), diff: z.string() }) }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    /** US-181 AC-5: *Mark as blocked…* with a reason (Backlog only). */
+    'stories.markBlocked': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1), reason: z.string().max(500) }),
+      output: MoveOutcome,
+    },
+    /** US-167 AC-2: a story in a work stage back to Ready; ends its pipeline pass (an active run is cancelled). */
+    'stories.backToReady': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: MoveOutcome,
+    },
+    /**
+     * US-170 AC-4 (FR-144, UC-059): corrections to a stage — a story in Review returns to `stageId` of its pass; the
+     * correction run resumes that stage's session unless `fresh`, then the later stages run again by their gates.
+     */
+    'stories.returnToStage': {
+      input: z.object({
+        projectId: z.string().min(1),
+        storyId: z.string().min(1),
+        stageId: z.string().min(1),
+        feedback: z.string().trim().min(1).max(20_000),
+        fresh: z.boolean().optional(),
+      }),
+      output: MoveOutcome,
+    },
     'board.runAction': {
       input: z.object({
         projectId: z.string().min(1),
@@ -774,8 +1242,13 @@ export const CONTRACT = {
       output: z.object({}),
     },
     /** Read-only project chat (US-062). */
+    /** US-211: `contextPaths` — workspace files attached to the thread (named in every message's context). */
     'chat.createThread': {
-      input: z.object({ projectId: z.string().min(1), title: z.string().max(200) }),
+      input: z.object({
+        projectId: z.string().min(1),
+        title: z.string().max(200),
+        contextPaths: z.array(z.string().min(1)).max(20).optional(),
+      }),
       output: z.object({ id: z.string(), title: z.string() }),
     },
     'chat.send': { input: z.object({ threadId: z.string().min(1), text: z.string().trim().min(1).max(20_000) }), output: SpecStart },
@@ -788,8 +1261,17 @@ export const CONTRACT = {
       input: z.object({}),
       output: z.object({}),
     },
+    /** `stageId` (US-166, Release 4): move the story to that pipeline stage (`to` is then `in_progress`). */
     'board.move': {
-      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1), to: BoardStatus, beforeStoryId: z.string().nullable() }),
+      input: z.object({
+        projectId: z.string().min(1),
+        storyId: z.string().min(1),
+        to: BoardStatus,
+        beforeStoryId: z.string().nullable(),
+        stageId: z.string().min(1).optional(),
+        /** US-201 (FR-174): Backlog → Ready also removes the story's settled blocker section. */
+        removeBlockerSection: z.boolean().optional(),
+      }),
       output: MoveOutcome,
     },
     'projects.rename': {
@@ -840,12 +1322,47 @@ export const CONTRACT = {
         kind: z.enum(['project', 'empty', 'notEmpty']),
         git: z.enum(['none', 'root', 'subfolder']).optional(),
         suggestedSpecRoot: z.string().optional(),
+        /** US-179: an existing specification folder (holding `01_intent/` or `04_user_stories/`). */
+        detectedSpecRoot: z.string().nullable().optional(),
       }),
     },
     // US-079 AC-3: why a specification folder cannot be used for adopting `path` (null: valid).
     'projects.checkSpecRoot': {
       input: z.object({ path: z.string().min(1), specRoot: z.string() }),
-      output: z.object({ problem: z.string().nullable() }),
+      output: z.object({ problem: z.string().nullable(), importable: z.boolean().optional() }),
+    },
+    /**
+     * US-179 AC-2: the import preview of `specRoot` in the folder `path` (no project yet); without `mapping` the
+     * pre-filled one (standard layout + column suggestions + approval defaults, FR-156) is returned with it.
+     */
+    'mapping.preview': {
+      input: z.object({ path: z.string().min(1), specRoot: z.string(), mapping: SpecMappingValue.optional() }),
+      output: z.object({ mapping: SpecMappingValue, preview: ImportPreviewValue }),
+    },
+    /** US-183 AC-2 (FR-159): one Draft epic per epic name without an epic file — nothing is written. */
+    'epics.draftFromNames': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({ drafts: z.array(EpicDraftValue) }),
+    },
+    /** US-182: the project's mapping file (null mapping: no file — front matter only — or an invalid file). */
+    'mapping.get': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        mapping: SpecMappingValue.nullable(),
+        source: z.enum(['file', 'none']),
+        hash: z.string().nullable(),
+        valid: z.boolean(),
+        issues: z.array(PipelineIssue),
+        standard: SpecMappingValue,
+      }),
+    },
+    /** US-182 AC-2: the live preview of an unsaved mapping draft against the open project's files (nothing is written). */
+    'mapping.previewProject': {
+      input: z.object({ projectId: z.string().min(1), mapping: z.unknown() }),
+      output: z.union([
+        z.object({ ok: z.literal(true), preview: ImportPreviewValue }),
+        z.object({ ok: z.literal(false), issues: z.array(PipelineIssue) }),
+      ]),
     },
     'artifacts.list': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -903,6 +1420,22 @@ export const CONTRACT = {
       }),
     },
     'specs.review': { input: z.object({ runId: z.string().min(1) }), output: SpecReview.nullable() },
+    /** US-210: the split proposal of a split run (parts, dependents that will depend on all parts). */
+    'specs.splitProposal': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z
+        .object({
+          runId: z.string(),
+          state: z.enum(['running', 'open', 'failed', 'cancelled', 'kept', 'discarded', 'superseded']),
+          reason: z.string().nullable(),
+          storyId: z.string().nullable(),
+          parts: z.array(
+            z.object({ title: z.string(), size: z.enum(['XS', 'S', 'M', 'L']), body: z.string(), dependsOn: z.array(z.number()) }),
+          ),
+          dependents: z.array(z.string()),
+        })
+        .nullable(),
+    },
     /** The running or undecided codebase analysis (US-080). */
     'specs.openAnalysis': { input: z.object({ projectId: z.string().min(1) }), output: SpecReview.nullable() },
     /** US-080 AC-1: the workspace holds code besides the specifications (offers *Analyse codebase*). */
@@ -924,7 +1457,14 @@ export const CONTRACT = {
     /** What the recovery actions of a stopped story offer (US-055 AC-1). */
     'runs.recovery': {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
-      output: z.object({ lastRunId: z.string().nullable(), resumable: z.boolean(), gitMode: z.boolean(), hasWorktree: z.boolean() }),
+      output: z.object({
+        lastRunId: z.string().nullable(),
+        resumable: z.boolean(),
+        gitMode: z.boolean(),
+        hasWorktree: z.boolean(),
+        /** US-170 AC-3: the stage of the stopped run; Retry and Resume stay in it, Discard is Back to Ready. */
+        stage: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+      }),
     },
     /** Review of a story (US-057 AC-1/AC-2): latest run with its result, computed changes and overlap warnings. */
     'review.get': {
@@ -935,9 +1475,80 @@ export const CONTRACT = {
         gitMode: z.boolean(),
       }),
     },
-    /** Before/after contents of one changed file (vs. the run's base commit or snapshot). */
+    /**
+     * US-171 (FR-151, UF-28): the stage timeline of the story's pass (open, or the one that brought it to Review) — per
+     * pinned stage the skill and version of its latest run, outcome, duration, commit and counters — and the overall
+     * diff of the story branch (the default view). Empty entries without a pass (Classic pipeline).
+     */
+    'stories.timeline': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({
+        passId: z.string().nullable(),
+        entries: z.array(
+          z.object({
+            stageId: z.string(),
+            name: z.string(),
+            seq: z.number().int(),
+            writeScope: z.enum(['none', 'code']),
+            skill: z
+              .object({
+                name: z.string(),
+                source: z.enum(['base', 'project']),
+                version: z.string(),
+                baseVersion: z.string(),
+                changed: z.boolean(),
+              })
+              .nullable(),
+            status: z.enum(['done', 'failed', 'running', 'waiting', 'not_started']),
+            current: z.boolean(),
+            runId: z.string().nullable(),
+            attempts: z.number().int(),
+            outcome: z.string().nullable(),
+            reason: z.string().nullable(),
+            startedAt: z.string().nullable(),
+            endedAt: z.string().nullable(),
+            durationMs: z.number().nullable(),
+            commit: z.string().nullable(),
+            counts: z.object({
+              decisions: z.number().int(),
+              deviations: z.number().int(),
+              questions: z.number().int(),
+              openQuestions: z.number().int(),
+              assumptions: z.number().int(),
+              unconfirmedAssumptions: z.number().int(),
+              dodMet: z.number().int(),
+              dodTotal: z.number().int(),
+            }),
+            needsCorrection: z.boolean(),
+            hasPlan: z.boolean(),
+            files: z.number().int(),
+          }),
+        ),
+        /** Base … story branch: the run whose `review.fileVersions` shows it, and its changed files. */
+        overall: z.object({
+          runId: z.string().nullable(),
+          files: z.array(
+            z.object({
+              path: z.string(),
+              change: z.enum(['A', 'M', 'D']),
+              additions: z.number().int(),
+              deletions: z.number().int(),
+            }),
+          ),
+        }),
+      }),
+    },
+    /**
+     * Before/after contents of one changed file (vs. the run's base commit or snapshot). US-171 AC-3: `scope: 'stage'`
+     * compares a stage run's commit with the commit the stage started from.
+     */
     'review.fileVersions': {
-      input: z.object({ projectId: z.string().min(1), runId: z.string().min(1), path: z.string().min(1) }),
+      input: z.object({
+        projectId: z.string().min(1),
+        runId: z.string().min(1),
+        path: z.string().min(1),
+        scope: z.enum(['run', 'stage']).optional(),
+      }),
       output: z.object({ before: z.string().nullable(), after: z.string().nullable(), binary: z.boolean() }),
     },
     /** Permission log of a run (US-057 AC-3, US-052 AC-3). */
@@ -995,7 +1606,26 @@ export const CONTRACT = {
     /** Whether corrections can resume the agent session of the story's last run (US-059). */
     'review.correctionOptions': {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
-      output: z.object({ resumable: z.boolean(), reason: z.string().nullable() }),
+      output: z.object({
+        resumable: z.boolean(),
+        reason: z.string().nullable(),
+        /**
+         * US-170 AC-1: the stages of the pass that brought the story to Review (absent outside a pipeline pass), each
+         * with whether its latest session can be resumed; the default is the last stage that changed code.
+         */
+        stages: z
+          .array(
+            z.object({
+              id: z.string(),
+              name: z.string(),
+              writeScope: z.enum(['none', 'code']),
+              resumable: z.boolean(),
+              reason: z.string().nullable(),
+            }),
+          )
+          .optional(),
+        defaultStageId: z.string().optional(),
+      }),
     },
     'review.rejectedBranches': {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
@@ -1267,7 +1897,15 @@ export const CONTRACT = {
     },
     'chat.threads': {
       input: z.object({ projectId: z.string().min(1) }),
-      output: z.array(z.object({ id: z.string(), title: z.string(), updatedAt: z.string(), active: z.boolean() })),
+      output: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          updatedAt: z.string(),
+          active: z.boolean(),
+          contextPaths: z.array(z.string()).optional(),
+        }),
+      ),
     },
     'chat.messages': { input: z.object({ threadId: z.string().min(1) }), output: z.array(ChatMessageView) },
     /** US-098 AC-3: baseline and new content of one changed file. */
@@ -1277,7 +1915,114 @@ export const CONTRACT = {
     },
     'runs.active': {
       input: z.object({}),
-      output: z.array(z.object({ runId: z.string(), projectId: z.string(), storyId: z.string(), title: z.string() })),
+      // US-159 AC-4: `awaitingAnswer` — the run waits for an answer; its questions stay open when SpecForge closes.
+      output: z.array(
+        z.object({ runId: z.string(), projectId: z.string(), storyId: z.string(), title: z.string(), awaitingAnswer: z.boolean() }),
+      ),
+    },
+    /** US-121: skills a run used (`run_skill`); `changed` when the current effective skill differs. Empty before R3. */
+    'runs.skills': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.array(
+        z.object({
+          artifact: SkillType,
+          source: z.enum(['base', 'project']),
+          mode: SkillMode.nullable(),
+          contentHash: z.string(),
+          baseVersion: z.string(),
+          /** US-149: rules of the skill version the run used (empty for runs before R4). */
+          rules: z.array(z.object({ id: z.string(), text: z.string() })).default([]),
+          changed: z.boolean(),
+        }),
+      ),
+    },
+    /**
+     * US-151 (FR-150, ADR-035): the decisions a run reported, in report order, and the rule snapshot of the skills it used
+     * (texts of the version used, NFR-040). An empty list means *no decisions reported*.
+     */
+    'runs.decisions': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.object({
+        decisions: z.array(
+          z.object({
+            seq: z.number(),
+            text: z.string(),
+            ruleIds: z.array(z.string()),
+            unknownRuleIds: z.array(z.string()),
+            rationale: z.string(),
+            deviation: z.boolean(),
+            deviationReason: z.string().nullable(),
+          }),
+        ),
+        rules: z.array(z.object({ artifact: SkillType, id: z.string(), text: z.string() })),
+      }),
+    },
+    /** US-156: open agent questions of the project, oldest first (pending queue and question card, US-158). */
+    /** US-158 AC-5: the questions of a run with their answers (run panel *Questions* tab). */
+    'questions.history': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.object({
+        questions: z.array(
+          z.object({
+            id: z.string(),
+            batchId: z.string(),
+            seq: z.number().int(),
+            text: z.string(),
+            status: z.enum(['open', 'answered', 'assumed', 'confirmed', 'overridden', 'cancelled']),
+            /** The chosen option's label or the own answer (redacted); null while open or cancelled. */
+            answer: z.string().nullable(),
+            ownAnswer: z.boolean(),
+            /** US-161: a non-blocking question the agent answered itself, with its rationale. */
+            assumption: z.boolean().default(false),
+            rationale: z.string().nullable().default(null),
+            askedAt: z.string(),
+            answeredAt: z.string().nullable(),
+          }),
+        ),
+      }),
+    },
+    /** US-162 (FR-148): the run's assumptions, whether an override marked it *needs correction*, and the feedback. */
+    'assumptions.list': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.object({
+        assumptions: z.array(
+          z.object({
+            id: z.string(),
+            text: z.string(),
+            chosen: z.string(),
+            rationale: z.string().nullable(),
+            ruleIds: z.array(z.string()),
+            options: z.array(z.object({ id: z.string(), label: z.string(), tradeoffs: z.string().optional() })),
+            status: z.enum(['assumed', 'confirmed', 'overridden']),
+            override: z.string().nullable(),
+            decidedAt: z.string().nullable(),
+          }),
+        ),
+        needsCorrection: z.boolean(),
+        /** *Request corrections* text for the overridden assumptions; empty without overrides. */
+        feedback: z.string(),
+      }),
+    },
+    'questions.pending': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        questions: z.array(
+          z.object({
+            id: z.string(),
+            runId: z.string(),
+            storyId: z.string().nullable(),
+            batchId: z.string(),
+            seq: z.number(),
+            text: z.string(),
+            why: z.string().nullable(),
+            ruleIds: z.array(z.string()),
+            options: z.array(z.object({ id: z.string(), label: z.string(), tradeoffs: z.string().optional() })),
+            recommendedOptionId: z.string().nullable(),
+            allowOwn: z.boolean(),
+            askedAt: z.string(),
+          }),
+        ),
+      }),
     },
     'runs.context': {
       input: z.object({ runId: z.string().min(1) }),
@@ -1296,12 +2041,26 @@ export const CONTRACT = {
               changedFiles: z.array(z.string()),
               openIssues: z.array(z.string()),
               recommendations: z.array(z.object({ type: z.string(), text: z.string() })),
+              /** Plan of a planning stage (US-166). */
+              plan: z.string().optional(),
             })
             .nullable(),
           unavailableReason: z.string().nullable(),
           computedFiles: z.array(
             z.object({ path: z.string(), change: z.enum(['A', 'M', 'D']), additions: z.number(), deletions: z.number() }),
           ),
+          /** Definition-of-done item reports (US-122); empty for runs without a DoD. */
+          dodItems: z
+            .array(
+              z.object({
+                itemId: z.string(),
+                /** Item text from the skill at run start; older rows have none (US-125). */
+                text: z.string().default(''),
+                status: z.enum(['met', 'not_met', 'not_applicable', 'not_reported']),
+                note: z.string().nullable(),
+              }),
+            )
+            .default([]),
         })
         .nullable(),
     },
@@ -1382,6 +2141,11 @@ export const CONTRACT = {
           configSnapshot: z.unknown(),
           createdAt: z.string(),
           endedAt: z.string().nullable(),
+          /** Pipeline stage runs (US-166). */
+          stageId: z.string().nullable().optional(),
+          passId: z.string().nullable().optional(),
+          stageSeq: z.number().nullable().optional(),
+          stageTransition: z.enum(['start', 'advance', 'return']).nullable().optional(),
           provider: z.string().nullable().optional(),
           model: z.string().nullable().optional(),
           usage: z
@@ -1418,14 +2182,149 @@ export const CONTRACT = {
           connection: z.enum(['ok', 'failed', 'untested']).nullable(),
           settings: z.array(z.object({ name: z.string(), value: z.string().nullable() })),
           fields: z.record(z.string(), z.string()),
+          /** US-133 AC-2: suggested name of a new Anthropic API key. */
+          suggestedKeyName: z.string(),
         }),
         git: z.object({ status: z.enum(['ok', 'warning', 'missing', 'skipped']), version: z.string().nullable(), detail: z.string() }),
         rules: z.object({ count: z.number().int() }),
       }),
     },
+    /** US-134 AC-2: existing cloud credentials, by presence only (no secret values). */
+    'setup.cloudCredentials': {
+      input: z.object({}),
+      output: z.object({
+        bedrock: z.object({ items: z.array(DetectedCredential), profiles: z.array(z.string()) }),
+        vertex: z.object({ items: z.array(DetectedCredential) }),
+        foundry: z.object({ items: z.array(DetectedCredential) }),
+      }),
+    },
     'setup.ruleSuggestions': {
       input: z.object({}),
       output: z.array(z.object({ key: z.string(), label: z.string(), enabled: z.boolean() })),
+    },
+    /**
+     * US-165 AC-4: the project pipeline as read, its issues and the last valid pipeline in force; `hash` is the file's
+     * (null: no file, the Default or Classic pipeline applies), `startBlock` why new stage starts are blocked.
+     */
+    'pipeline.get': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        pipeline: PipelineValue.nullable(),
+        source: z.enum(['file', 'default', 'classic']),
+        hash: z.string().nullable(),
+        valid: z.boolean(),
+        issues: z.array(PipelineIssue),
+        lastValid: PipelineValue,
+        template: z.enum(['default', 'classic', 'custom']),
+        startBlock: z.string().nullable(),
+      }),
+    },
+    /** US-174 AC-1/AC-2: the file diff of saving a pipeline or a template (`before` null: no file yet); nothing is written. */
+    'pipeline.preview': {
+      input: z.union([
+        z.object({ projectId: z.string().min(1), pipeline: PipelineValue }),
+        z.object({ projectId: z.string().min(1), template: z.enum(['default', 'classic']) }),
+      ]),
+      output: z.object({ path: z.string(), before: z.string().nullable(), after: z.string() }),
+    },
+    /** US-165 AC-4: live validation of an edited pipeline; nothing is written. */
+    'pipeline.validate': {
+      input: z.object({ projectId: z.string().min(1), pipeline: PipelineValue }),
+      output: z.array(PipelineIssue),
+    },
+    /** US-119 AC-1: every artifact type with effective source, status and last change; skill file issues. */
+    'skills.list': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        skills: z.array(
+          z.object({
+            artifact: SkillType,
+            name: z.string(),
+            source: z.enum(['base', 'project']),
+            mode: SkillMode.nullable(),
+            path: z.string().nullable(),
+            contentHash: z.string(),
+            status: z.enum(['ok', 'invalid']),
+            error: z.string().nullable(),
+            modifiedAt: z.string().nullable(),
+            /** US-173: description and write-scope hint for the pipeline editor. */
+            description: z.string().nullable().default(null),
+            writeScope: z.enum(['none', 'code']).nullable().default(null),
+          }),
+        ),
+        issues: z.array(z.object({ path: z.string(), message: z.string() })),
+      }),
+    },
+    /** US-119 AC-2/AC-3: base and effective text and the project skill of an artifact type. */
+    'skills.get': {
+      input: z.object({ projectId: z.string().min(1), artifact: SkillType, name: SkillName }),
+      output: z.object({
+        artifact: SkillType,
+        name: z.string(),
+        source: z.enum(['base', 'project']),
+        mode: SkillMode.nullable(),
+        base: z.string(),
+        effective: z.string(),
+        /** US-150: the effective text without the rules; the rules with their source. */
+        effectiveText: z.string(),
+        rules: z.array(SkillRule.extend({ source: z.enum(['base', 'project']), overridesBase: z.boolean() })),
+        requiredSections: z.array(z.string()),
+        requiredFields: z.array(z.string()),
+        dod: z.array(DodItem),
+        checks: z.array(CheckCommand),
+        project: z.object({ path: z.string(), hash: z.string(), content: z.string(), form: SkillForm.nullable() }).nullable(),
+        error: z.string().nullable(),
+      }),
+    },
+    /** US-120 AC-1: Claude skills in `.claude/skills/` with a preview (read only for this import, NFR-034). */
+    'skills.importCandidates': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.array(z.object({ path: z.string(), name: z.string(), description: z.string().nullable(), preview: z.string() })),
+    },
+    /** US-132 AC-1: the project setup checklist (rule-based, like the next step) and whether its card was dismissed. */
+    'setupChecklist.get': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        items: z.array(
+          z.object({
+            id: z.enum(['spec_root', 'intent', 'skills', 'dod', 'checks', 'pipeline', 'approval_rules', 'provider']),
+            label: z.string(),
+            status: z.enum(['done', 'recommended', 'missing']),
+            detail: z.string(),
+            action: z.string(),
+            target: z.union([
+              z.object({ area: z.enum(['intent', 'setup']) }),
+              z.object({ area: z.literal('settings'), section: z.enum(['project', 'skills', 'pipeline', 'rules']) }),
+            ]),
+          }),
+        ),
+        dismissed: z.boolean(),
+      }),
+    },
+    /** US-127: a workshop session with its turns; `running` while an agent turn is in progress. */
+    'workshop.get': {
+      input: z.object({ sessionId: z.string().min(1) }),
+      output: z.object({ session: WorkshopSession, turns: z.array(WorkshopTurn), running: z.boolean() }).nullable(),
+    },
+    /** US-128: the non-finished workshop session of the project's intent file (*Resume workshop*). */
+    'workshop.current': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({ session: WorkshopSession, turns: z.array(WorkshopTurn), running: z.boolean() }).nullable(),
+    },
+    /** US-124 AC-1: declared check commands of the implementation skill and their confirmation state. */
+    'checks.pending': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        checks: z.array(CheckCommand),
+        fingerprint: z.string(),
+        state: z.enum(['none', 'unconfirmed', 'changed', 'confirmed']),
+        confirmedAt: z.string().nullable(),
+      }),
+    },
+    /** US-123/US-124: check results of a run, by attempt. */
+    'runs.checks': {
+      input: z.object({ runId: z.string().min(1) }),
+      output: z.array(CheckResult),
     },
     'projectSettings.get': {
       input: z.object({ projectId: z.string().min(1) }),
@@ -1450,6 +2349,40 @@ export const CONTRACT = {
         }),
       ),
     },
+    /** US-204 (FR-176, ADR-038): a story's content for the drawer — sections, properties, editability, AI actions. */
+    'stories.details': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: StoryDetails,
+    },
+    /** US-187 (FR-162): the blocker section *Clear blocked* offers to remove; null in SpecForge's own format. */
+    'stories.blockerSection': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({
+        section: z.object({ heading: z.string(), text: z.string() }).nullable(),
+        /** US-192 (FR-165): set when the project has no own Backlog status value — the dialog asks *Then*. */
+        askThen: z.object({ backlog: z.string(), ready: z.string() }).nullable().optional(),
+      }),
+    },
+    /** US-201 (FR-174, D47): Move to Ready offers to remove a blocker section whose story waits are over. */
+    'stories.moveOptions': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({
+        staleBlockers: z.object({ heading: z.string(), text: z.string(), waitsFor: z.array(z.string()) }).nullable(),
+      }),
+    },
+    /** US-199 (FR-172, D47): what runs started now would not see (git mode; null otherwise). */
+    'specCommit.runBase': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z
+        .object({
+          branch: z.string(),
+          untrackedSpec: z.number().int(),
+          skills: z.number().int(),
+          codeChanges: z.number().int(),
+          commitPaths: z.array(z.string()),
+        })
+        .nullable(),
+    },
     'board.get': {
       input: z.object({ projectId: z.string().min(1) }),
       output: z.object({
@@ -1471,6 +2404,10 @@ export const CONTRACT = {
                 related: z.array(z.string()),
                 /** Epic of the story (US-039); null = No epic. */
                 epicId: z.string().nullable().optional(),
+                /** US-183 (FR-158): epic name of an imported story without an epic file (swimlane by name). */
+                epicName: z.string().nullable().optional(),
+                /** US-181 (FR-155): the Blocked marker's reason (`''` = none given); null = not blocked. */
+                blocked: z.string().nullable().optional(),
                 /** Potentially impacted flag (US-086). */
                 impact: z.object({ sourceRef: z.string(), reason: z.string() }).nullable().optional(),
                 /** Other active or unmerged stories changing the same files (US-107). */
@@ -1484,10 +2421,32 @@ export const CONTRACT = {
                 reworks: z.array(z.string()).optional(),
                 /** Stories reworking this Done story: "Reworked by US-xxx" (US-092 AC-2). */
                 reworkedBy: z.array(z.string()).optional(),
+                /** Unconfirmed assumptions of the story's runs (US-161 AC-3). */
+                assumptions: z.number().int().nonnegative().optional(),
+                /** US-167: the story's work stage (Stage n of m) and what the card offers; null outside the stages. */
+                stage: z
+                  .object({
+                    id: z.string(),
+                    name: z.string(),
+                    seq: z.number().int().positive(),
+                    total: z.number().int().positive(),
+                    moveTo: z.object({ id: z.string(), name: z.string() }).nullable(),
+                    continueAnyway: z.boolean(),
+                    backToReady: z.boolean(),
+                  })
+                  .nullable()
+                  .optional(),
+                /**
+                 * US-168: per board column (backlog, ready, each stage id, review, done) null when a person may drop the
+                 * card there, otherwise the reason (FR-143).
+                 */
+                targets: z.record(z.string(), z.string().nullable()).optional(),
               }),
             ),
           }),
         ),
+        /** US-168: the work stages of the project pipeline in order (Classic: one stage `in_progress`). */
+        stages: z.array(z.object({ id: z.string(), name: z.string(), gate: z.enum(['human', 'auto']) })).optional(),
         /** Swimlanes by epic (US-039): lane order, derived status, progress, colour; empty without epics. */
         lanes: z
           .array(
@@ -1499,6 +2458,8 @@ export const CONTRACT = {
               colour: z.number().int().nullable(),
               /** Derived epic dependencies (US-101): "depends on EP-001". */
               dependsOn: z.array(z.string()).optional(),
+              /** US-183: a lane named after an epic name without an epic file (`epicId` is the name). */
+              named: z.boolean().optional(),
             }),
           )
           .optional(),
@@ -1574,6 +2535,12 @@ export const CONTRACT = {
         runs: z.object({ running: z.number().int().nonnegative(), queued: z.number().int().nonnegative() }),
         pendingDecisions: z.number().int().nonnegative(),
         storyCount: z.number().int().nonnegative(),
+        /** US-145: the last project while it is being reopened in the background (the splash stays meanwhile). */
+        reopening: z.object({ projectId: z.string(), name: z.string() }).nullable().optional(),
+        /** US-146: the setup state (cheap; whether the setup wizard opens), without the runtime and Git checks. */
+        setupState: z.enum(['not_started', 'incomplete', 'complete']).optional(),
+        /** US-145: the last project could not be reopened at start (shown on the start screen). */
+        reopenFailed: z.object({ name: z.string(), reason: z.string() }).nullable().optional(),
         /** Recommended next action (US-060, ADR-017); null without an open project. */
         nextStep: z
           .object({
@@ -1610,6 +2577,17 @@ export const CONTRACT = {
       notify: z.boolean(),
     }),
     'pending.changed': z.object({ projectId: z.string() }),
+    /** US-156: a question of the run was asked, answered or cancelled. */
+    'questions.updated': z.object({ projectId: z.string(), runId: z.string() }),
+    /** US-158 AC-4: a run opened a new question batch (one OS notification per batch). */
+    'questions.asked': z.object({
+      projectId: z.string(),
+      runId: z.string(),
+      storyId: z.string().nullable(),
+      batchId: z.string(),
+      count: z.number().int(),
+      notify: z.boolean(),
+    }),
     /** Project state relevant to the dashboard changed (board, index, runs, reviews; US-060 AC-3). */
     'project.changed': z.object({ projectId: z.string() }),
     /** A chat thread got a new message (US-062). */
@@ -1630,6 +2608,14 @@ export const CONTRACT = {
     'features.deltaUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
     /** The impact list of a feature changed (agent items, US-088). */
     'features.impactUpdated': z.object({ projectId: z.string(), featureId: z.string() }),
+    /** The project pipeline changed: saved in SpecForge, edited outside, or its validity changed (US-165). */
+    'pipeline.changed': z.object({ projectId: z.string() }),
+    /** US-182 AC-3/AC-4: the mapping file was saved, reset or edited outside SpecForge (the project was re-indexed). */
+    'mapping.changed': z.object({ projectId: z.string() }),
+    /** Project skill files changed (settings or external edits, US-119 AC-5). */
+    'skills.changed': z.object({ projectId: z.string() }),
+    /** A workshop session changed: turn started or finished, undo, finish (US-127). */
+    'workshop.updated': z.object({ projectId: z.string(), sessionId: z.string() }),
     /** A feature wizard draft changed (AI review finished, US-083). */
     'features.wizardUpdated': z.object({ projectId: z.string(), wizardId: z.string() }),
   },

@@ -59,7 +59,7 @@ describe('US-020 AC-2 (performance): full index of 1,000 stories', () => {
     const result = await indexer.indexAll('p1');
     const ms = performance.now() - t0;
 
-    expect(result).toEqual({ indexed: 1001, invalid: 0, removed: 0 });
+    expect(result).toMatchObject({ indexed: 1001, invalid: 0, removed: 0 });
     expect(count(db, 'story')).toBe(1000);
     expect(count(db, 'story_dependency')).toBe(999);
     expect(count(db, 'element')).toBe(1002);

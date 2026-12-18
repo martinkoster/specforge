@@ -43,4 +43,4 @@ export * from './intent/ClarificationPanel.js';
 export * from './specs/TracePanel.js';
 export * from './specs/EpicsPanel.js';
 export * from './dashboard/DashboardArea.js';
-export * from './dashboard/ChatPanel.js';
+export * from './chat/ChatArea.js';

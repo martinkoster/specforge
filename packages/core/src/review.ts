@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Files of a story's run for the review (US-057, UC-022): before/after contents of the story's own changes (vs. the
-// run's base commit or its pre-run snapshot) and validated paths for "Open in editor".
+// run's base commit or its pre-run snapshot), a stage's own commit (US-171) and validated paths for "Open in editor".
 import { readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { GitClient } from '@specforge/git';
@@ -38,14 +38,20 @@ export class ReviewFiles {
     return full;
   }
 
-  async versions(projectId: string, runId: string, path: string): Promise<FileVersions> {
+  /**
+   * `scope: 'stage'` (US-171 AC-3): a stage run's own changes — its commit against the commit the stage started from
+   * (uncommitted: the worktree); non-git mode has no stage commits and shows the run's changes since its snapshot.
+   */
+  async versions(projectId: string, runId: string, path: string, scope: 'run' | 'stage' = 'run'): Promise<FileVersions> {
     const space = this.deps.store.executionSpace(runId);
     if (!space) throw new Error(`Run ${runId} has no execution space.`);
     const full = this.resolve(projectId, runId, path);
-    const after = await readFile(full).catch(() => undefined);
+    const commit = scope === 'stage' && space.mode === 'worktree' && space.worktreePath ? this.deps.store.stageCommit(runId) : null;
+    const after = commit ? await this.deps.git.blob(space.worktreePath!, commit, path) : await readFile(full).catch(() => undefined);
+    const baseRef = scope === 'stage' ? (space.stageBaseRef ?? space.baseRef) : space.baseRef;
     let before: Buffer | undefined;
-    if (space.mode === 'worktree' && space.worktreePath && space.baseRef) {
-      before = await this.deps.git.blob(space.worktreePath, space.baseRef, path);
+    if (space.mode === 'worktree' && space.worktreePath && baseRef) {
+      before = await this.deps.git.blob(space.worktreePath, baseRef, path);
     } else if (space.snapshotId) {
       const snapshots = this.deps.snapshots(projectId);
       const entry = snapshots.load(space.snapshotId).manifest.files[path];

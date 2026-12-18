@@ -10,6 +10,8 @@ export interface WatchOptions {
   artifactRoots?: string[];
   /** Absolute directories never to watch (e.g. a worktree root inside the workspace). */
   ignore?: string[];
+  /** Workspace-relative non-Markdown files to report as well (e.g. `.specforge/pipeline.yaml`, US-165). */
+  files?: string[];
 }
 
 export interface WorkspaceWatcher {
@@ -24,6 +26,8 @@ export async function watchWorkspace(root: string, options: WatchOptions, onChan
   const base = realpathSync.native(resolve(root));
   const roots = options.artifactRoots ?? [DEFAULT_SPEC_ROOT, '.specforge'];
   const ignoreDirs = (options.ignore ?? []).map((p) => (existsSync(p) ? realpathSync.native(resolve(p)) : resolve(p)));
+  const files = new Set(options.files ?? []);
+  const reported = (rel: string) => rel.endsWith('.md') || files.has(rel);
   const pending = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -37,13 +41,14 @@ export async function watchWorkspace(root: string, options: WatchOptions, onChan
     if (!roots.some((r) => rel === r || rel.startsWith(`${r}/`) || (r.startsWith(`${rel}/`) && stats?.isFile() !== true))) return true;
     if (parts.some((p) => SKIPPED.has(p))) return true;
     if (stats?.isDirectory() && parts.length > 1 && existsSync(join(full, '.git'))) return true; // nested repository / worktree
-    if (stats?.isFile() && !full.endsWith('.md')) return true;
+    if (stats?.isFile() && !reported(rel)) return true;
     return false;
   };
 
   const record = (path: string) => {
-    if (!path.endsWith('.md')) return;
-    pending.add(relative(base, resolve(path)).split(sep).join('/'));
+    const rel = relative(base, resolve(path)).split(sep).join('/');
+    if (!reported(rel)) return;
+    pending.add(rel);
     clearTimeout(timer);
     timer = setTimeout(() => {
       const batch = [...pending].sort();

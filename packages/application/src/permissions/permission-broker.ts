@@ -39,6 +39,8 @@ export interface PermissionRunContext {
   writeScope?: string;
   /** Read-only runs (quality check, clarification questions). */
   readOnly?: boolean;
+  /** Write scope of a pipeline stage run (US-166, ADR-033). */
+  stageWriteScope?: 'none' | 'code';
 }
 
 export interface PendingPermission {
@@ -53,6 +55,8 @@ export interface PendingPermission {
   requestedAt: string;
   /** Stories (active or unmerged) that touched the written files: *Overlap with US-x* (US-097 AC-4). */
   overlaps?: string[];
+  /** The only folder or file the run may write (spec and workshop runs). */
+  writeScope?: string;
 }
 
 export interface PermissionBrokerDeps {
@@ -136,6 +140,7 @@ export class PermissionBroker {
       implementationActive: run.nonGit && run.implementationActive(),
       ...(run.writeScope !== undefined ? { writeScope: run.writeScope } : {}),
       ...(run.readOnly ? { readOnly: true } : {}),
+      ...(run.stageWriteScope ? { stageWriteScope: run.stageWriteScope } : {}),
       ...(this.deps.specRoot ? { specRoot: this.deps.specRoot(run.projectId) } : {}),
       newFiles: paths
         .map((p, i) => ({ absolute: isAbsolute(p) ? p : `${ask.cwd}/${p}`, relative: relative[i] }))
@@ -205,6 +210,7 @@ export class PermissionBroker {
       outsideWorkspace: record.outsideWorkspace,
       requestedAt: record.requestedAt,
       ...(overlaps.length ? { overlaps } : {}),
+      ...(run.writeScope !== undefined ? { writeScope: run.writeScope } : {}),
     };
     return new Promise((resolve) => {
       this.waiting.set(record.id, { pending, resolve });

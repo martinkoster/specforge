@@ -26,11 +26,20 @@ export function phaseState(input: PhaseInput, { generating = false }: { generati
   return input.approvals.every((a) => a === 'approved') ? 'approved' : 'awaiting_approval';
 }
 
+/**
+ * US-195 (FR-168, D45): an earlier phase without artifacts is skipped once a later phase has artifacts — an imported
+ * project with stories but no requirements is not sent back to generate requirements.
+ */
+export function skippedPhase(inputs: PhaseInputs, phase: SpecPhase, state: PhaseState): boolean {
+  if (state !== 'not_started') return false;
+  return SPEC_PHASES.slice(SPEC_PHASES.indexOf(phase) + 1).some((later) => inputs[later].approvals.length > 0);
+}
+
 /** Current phase = first phase not approved (soft gate); Kanban once all specification phases are approved. */
 export function currentPhase(inputs: PhaseInputs, generating: readonly SpecPhase[] = []): PhaseStatus {
   for (const phase of SPEC_PHASES) {
     const state = phaseState(inputs[phase], { generating: generating.includes(phase) });
-    if (state !== 'approved') return { phase, state };
+    if (state !== 'approved' && !skippedPhase(inputs, phase, state)) return { phase, state };
   }
   return { phase: 'kanban', state: 'in_progress' };
 }

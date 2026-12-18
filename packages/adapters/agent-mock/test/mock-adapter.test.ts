@@ -181,3 +181,31 @@ describe('US-044 AC-3: MockAdapter passes the shared contract suite', () => {
     request: (scenario, overrides) => request(workspace(), scenario, overrides),
   });
 });
+
+describe('US-156: scripted blocking questions', () => {
+  const ask: MockStep = {
+    type: 'ask',
+    questions: [{ text: 'Which?', ruleIds: [], options: [{ id: 'a', label: 'A' }], recommendedOptionId: 'a', allowOwn: true }],
+  };
+
+  it('asks through onQuestion and echoes the answers', async () => {
+    const rec = recorder();
+    const outcome = await scripted([ask, { type: 'result', text: 'Done.' }]).start(request(workspace()), {
+      ...rec,
+      onQuestion: async (q) => q.questions.map(() => ({ optionId: 'a', text: 'A' })),
+    }).done;
+    expect(rec.events).toContainEqual({ type: 'output', text: 'Answers: A' });
+    expect(outcome).toMatchObject({ status: 'completed' });
+  });
+
+  it('continues without asking when the run has no answer channel; a cancel while waiting cancels the run', async () => {
+    const rec = recorder();
+    await scripted([ask]).start(request(workspace()), rec).done;
+    expect(rec.events).toContainEqual({ type: 'output', text: 'No answer channel: continuing without asking.' });
+
+    const handle = scripted([ask]).start(request(workspace()), { ...recorder(), onQuestion: () => new Promise(() => undefined) });
+    await new Promise((r) => setTimeout(r, 10));
+    await handle.cancel();
+    await expect(handle.done).resolves.toEqual({ status: 'cancelled' });
+  });
+});

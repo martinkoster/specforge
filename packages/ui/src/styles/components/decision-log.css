@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Decision log (US-152, FR-150, ui_design_concept.md §8.5): groups per cited rule; attention rows marked with icon and
+   text plus a left border — never colour alone. Tokens only. */
+@layer components {
+  .decision-log {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: var(--space-3) 0;
+  }
+
+  .decision-log-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .decision-log-toggle:hover {
+    background: var(--surface-hover);
+  }
+
+  .decision-log-toggle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .decision-log-title {
+    font-weight: var(--weight-medium);
+  }
+
+  .decision-groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .decision-group {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .decision-group-heading {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
+  }
+
+  .decision-rule-id {
+    font-family: var(--font-mono);
+  }
+
+  .decision-rows {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .decision-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-left: 3px solid var(--border);
+  }
+
+  .decision-attention {
+    border-left-color: var(--warning);
+  }
+
+  .decision-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .decision-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-weight: var(--weight-medium);
+  }
+
+  .decision-flag-warning .icon {
+    color: var(--warning);
+  }
+
+  .decision-flag-danger .icon {
+    color: var(--danger);
+  }
+
+  .decision-rationale {
+    color: var(--text-muted);
+  }
+
+  .decision-deviation {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--warning-subtle);
+    color: var(--text);
+  }
+}

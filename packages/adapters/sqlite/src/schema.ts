@@ -154,8 +154,61 @@ const ELEMENT_TABLE: IndexTable = {
     create index element_by_artifact on element (project_id, artifact_path)`,
 };
 
+/** US-146 (migration 41): the artifact row records the file's size and modification time for the reopen fast path. */
+const ARTIFACT_TABLE: IndexTable = {
+  name: 'artifact',
+  ddl: `create table artifact (
+      project_id text not null references project(id) on delete cascade,
+      path text not null,
+      kind text not null,
+      approval_state text not null,
+      content_hash text not null,
+      parse_state text not null,
+      parse_error text,
+      generated_by_run text,
+      indexed_at text not null,
+      file_size integer,
+      file_mtime_ms real,
+      primary key (project_id, path)
+    )`,
+};
+
+/**
+ * US-164: `stage_id` caches the `stage` front-matter of In Progress stories (migration 46). US-177 (migration 50, D43):
+ * the Blocked marker (`blocked_reason`, NULL = not blocked), a free epic name, and the status as written in the file
+ * when it differs from the board status (with the issue when the value is unknown). US-209 (migration 52): a split
+ * story's parts (`superseded_by`, JSON array) and a part's original (`split_from`).
+ */
+const STORY_TABLE: IndexTable = {
+  name: 'story',
+  ddl: `create table story (
+      project_id text not null references project(id) on delete cascade,
+      story_id text not null,
+      epic_id text,
+      feature_id text,
+      title text not null,
+      board_status text not null,
+      approval_state text not null,
+      size text,
+      branch text,
+      reworks text not null default '[]',
+      stage_id text,
+      blocked_reason text,
+      epic_name text,
+      status_value text,
+      status_issue text,
+      superseded_by text,
+      split_from text,
+      primary key (project_id, story_id)
+    );
+    create index story_by_status on story (project_id, board_status);
+    create index story_by_epic on story (project_id, epic_id, board_status)`,
+};
+
+const LATEST_INDEX_TABLE: Readonly<Record<string, IndexTable>> = { element: ELEMENT_TABLE, artifact: ARTIFACT_TABLE, story: STORY_TABLE };
+
 export const INDEX_TABLES: readonly IndexTable[] = [
-  ...R1_INDEX_TABLES.map((t) => (t.name === 'element' ? ELEMENT_TABLE : t)),
+  ...R1_INDEX_TABLES.map((t) => LATEST_INDEX_TABLE[t.name] ?? t),
   FEATURE_INTENT_TABLE,
   IDEA_TABLE,
 ];
@@ -737,6 +790,251 @@ export const MIGRATIONS: readonly Migration[] = [
       unique (project_id, source_ref)
     );
     create index decision_item_state on decision_item (project_id, state);`,
+  },
+  {
+    version: 35,
+    name: 'run_skill',
+    // Skills a run used (US-117, FR-128, ADR-027): source, mode and content hash per artifact type.
+    sql: `create table run_skill (
+      run_id text not null references run(id) on delete cascade,
+      artifact text not null,
+      source text not null check (source in ('base', 'project')),
+      mode text check (mode in ('extend', 'replace')),
+      content_hash text not null,
+      base_version text not null,
+      primary key (run_id, artifact)
+    );`,
+  },
+  {
+    version: 36,
+    name: 'run_result_dod_items',
+    // Definition-of-done item reports of a run (US-122, FR-129, ADR-028): [{itemId, status, note}].
+    sql: `alter table run_result add column dod_items text not null default '[]' check (json_valid(dod_items));`,
+  },
+  {
+    version: 37,
+    name: 'check_commands',
+    // Check commands (US-123, FR-130, FR-131, ADR-028): the confirmed command list per project (machine-local, so a
+    // clone never arrives confirmed) and the results per run and attempt.
+    sql: `create table check_confirmation (
+      project_id text primary key references project(id) on delete cascade,
+      fingerprint text not null,
+      commands text not null check (json_valid(commands)),
+      confirmed_at text not null
+    );
+    create table check_result (
+      run_id text not null references run(id) on delete cascade,
+      attempt integer not null,
+      check_id text not null,
+      argv text not null check (json_valid(argv)),
+      status text not null check (status in ('passed', 'failed', 'timed_out', 'awaiting_confirmation', 'error')),
+      exit_code integer,
+      measured_value real,
+      duration_ms integer not null,
+      output_ref text,
+      created_at text not null,
+      primary key (run_id, attempt, check_id)
+    );`,
+  },
+  {
+    version: 38,
+    name: 'workshop',
+    // Intent workshop (US-127, FR-118–FR-120, ADR-029): sessions with key-point coverage and one row per agent turn with
+    // the intent file's baseline blob before and after the turn. Workflow state outside the rebuildable index.
+    sql: `create table workshop_session (
+      id text primary key,
+      project_id text not null references project(id) on delete cascade,
+      intent_path text not null,
+      state text not null check (state in ('open', 'paused', 'finished', 'abandoned')),
+      agent_session_id text,
+      skill_hash text not null,
+      key_points text not null check (json_valid(key_points)),
+      summary text not null default '',
+      created_at text not null,
+      updated_at text not null
+    );
+    create unique index workshop_session_open on workshop_session (project_id, intent_path)
+      where state not in ('finished', 'abandoned');
+    create table workshop_turn (
+      session_id text not null references workshop_session(id) on delete cascade,
+      seq integer not null,
+      status text not null check (status in ('running', 'completed', 'failed')),
+      question text check (question is null or json_valid(question)),
+      answer text,
+      skipped integer not null default 0,
+      run_id text references run(id) on delete set null,
+      baseline_ref text,
+      after_ref text,
+      changed_sections text not null default '[]' check (json_valid(changed_sections)),
+      propose_finish integer not null default 0,
+      coverage_before text not null default '{}' check (json_valid(coverage_before)),
+      raw_answer text,
+      error text,
+      reverted_at text,
+      created_at text not null,
+      primary key (session_id, seq)
+    );`,
+  },
+  {
+    version: 39,
+    name: 'setup_checklist_dismissed',
+    // Project setup checklist (US-132, FR-122): the dashboard card was dismissed; the project overview keeps the entry.
+    sql: `alter table project_settings add column setup_checklist_dismissed integer not null default 0;`,
+  },
+  {
+    version: 40,
+    name: 'last_capabilities',
+    // Staged startup (US-145, ADR-031): the capabilities of the last health check, shown at once on the next start.
+    sql: `alter table app_setup add column last_capabilities text check (last_capabilities is null or json_valid(last_capabilities));`,
+  },
+  {
+    version: 41,
+    name: 'artifact_file_stamp',
+    // Faster reopen (US-146): unchanged files (same size and modification time) are not read again.
+    sql: `alter table artifact add column file_size integer;
+    alter table artifact add column file_mtime_ms real;`,
+  },
+  {
+    version: 42,
+    name: 'run_skill_rules',
+    // Skill rules (US-149, FR-149, NFR-040): snapshot of the rule ids and texts of the skill version a run used.
+    sql: `alter table run_skill add column rules_json text not null default '[]' check (json_valid(rules_json));`,
+  },
+  {
+    version: 43,
+    name: 'run_decision',
+    // Decision log (US-151, FR-150, ADR-035): the decisions a run reported, with cited and unknown rule ids.
+    sql: `create table run_decision (
+      run_id text not null references run(id) on delete cascade,
+      seq integer not null,
+      text text not null,
+      rule_ids text not null default '[]' check (json_valid(rule_ids)),
+      unknown_rule_ids text not null default '[]' check (json_valid(unknown_rule_ids)),
+      rationale text not null default '',
+      deviation integer not null default 0 check (deviation in (0, 1)),
+      deviation_reason text,
+      primary key (run_id, seq)
+    );`,
+  },
+  {
+    version: 44,
+    name: 'agent_question',
+    // Agent questions and assumptions (US-156, FR-146–FR-148, ADR-034); only the UI command answers them (NFR-037).
+    sql: `create table agent_question (
+      id text primary key,
+      run_id text not null references run(id) on delete cascade,
+      batch_id text not null,
+      seq integer not null,
+      text text not null,
+      why text,
+      rule_ids text not null default '[]' check (json_valid(rule_ids)),
+      options_json text not null default '[]' check (json_valid(options_json)),
+      recommended_option_id text,
+      allow_own integer not null default 1 check (allow_own in (0, 1)),
+      blocking integer not null default 1 check (blocking in (0, 1)),
+      status text not null
+        check (status in ('open', 'answered', 'assumed', 'confirmed', 'overridden', 'cancelled')),
+      answer_json text check (answer_json is null or json_valid(answer_json)),
+      rationale text,
+      transport text not null check (transport in ('tool', 'block', 'result')),
+      asked_at text not null,
+      answered_at text,
+      answered_by text check (answered_by is null or answered_by = 'user')
+    );
+    create index agent_question_run on agent_question (run_id, seq);
+    create index agent_question_pending on agent_question (status) where status in ('open', 'assumed');`,
+  },
+  {
+    version: 45,
+    name: 'assumption_review',
+    // US-162 (FR-148): an override keeps the agent's choice (`answer_json`) and stores the user's (`override_json`);
+    // a run whose assumption was overridden needs correction.
+    sql: `alter table agent_question add column override_json text check (override_json is null or json_valid(override_json));
+    alter table run_result add column needs_correction integer not null default 0 check (needs_correction in (0, 1));`,
+  },
+  {
+    version: 46,
+    name: 'story_stage',
+    // US-164 (ADR-032): the work stage of an In Progress story, from its `stage` front-matter.
+    sql: 'alter table story add column stage_id text;',
+  },
+  {
+    version: 47,
+    name: 'project_pipeline',
+    // US-165 (FR-137, ADR-032): the validated `.specforge/pipeline.yaml` of a project with the last valid pipeline, which
+    // stays in force while the file is invalid. Workflow state: *Rebuild index* never touches it.
+    sql: `create table project_pipeline (
+      project_id text primary key references project(id) on delete cascade,
+      source text not null check (source in ('file', 'default', 'classic')),
+      hash text not null,
+      pipeline_json text check (pipeline_json is null or json_valid(pipeline_json)),
+      valid integer not null check (valid in (0, 1)),
+      issues_json text not null default '[]' check (json_valid(issues_json)),
+      last_valid_json text not null check (json_valid(last_valid_json)),
+      last_valid_hash text not null,
+      updated_at text not null
+    );`,
+  },
+  {
+    version: 48,
+    name: 'pipeline',
+    // US-166 (ADR-032, ADR-033): a story's pass through the pipeline pins its stage list; stage runs record pass,
+    // stage, position and transition and share the pass's execution space (each with its own stage base commit);
+    // queue entries name the stage to launch; a planning stage's result keeps its plan.
+    sql: `create table pipeline_pass (
+      id text primary key,
+      project_id text not null references project(id) on delete cascade,
+      story_id text not null,
+      pipeline_hash text not null,
+      stages_json text not null check (json_valid(stages_json)),
+      started_at text not null,
+      ended_at text,
+      outcome text check (outcome is null or outcome in ('review', 'ready', 'cancelled'))
+    );
+    create unique index pipeline_pass_open on pipeline_pass (project_id, story_id) where ended_at is null;
+    alter table run add column stage_id text;
+    alter table run add column pass_id text references pipeline_pass(id);
+    alter table run add column stage_seq integer;
+    alter table run add column stage_transition text check (stage_transition is null or stage_transition in ('start', 'advance', 'return'));
+    create index run_pass on run (pass_id, created_at) where pass_id is not null;
+    alter table queue_entry add column stage_id text;
+    alter table queue_entry add column stage_transition text;
+    alter table run_result add column plan text;
+    alter table execution_space add column stage_base_ref text;`,
+  },
+  {
+    version: 49,
+    name: 'stage_commit',
+    // US-171 (FR-151): the commit a stage run made on the story branch — the stage timeline shows it and its diff.
+    sql: `alter table run add column stage_commit text;`,
+  },
+  {
+    version: 50,
+    name: 'specification_mapping',
+    // US-177 (D43, ADR-037): the mapping hash the index was built with (a change re-indexes every file) and the story
+    // columns read through the mapping. Index columns: *Rebuild index* recreates them from the files.
+    sql: `alter table project add column mapping_hash text;
+    alter table story add column blocked_reason text;
+    alter table story add column epic_name text;
+    alter table story add column status_value text;
+    alter table story add column status_issue text;`,
+  },
+  {
+    version: 51,
+    name: 'story_hash_without_blockers',
+    // US-193 (FR-166, D45): story content hashes no longer include the blocker section. Forgetting the stored ones lets
+    // the next index store the new hash without reporting a change (no impact flags caused by the upgrade).
+    sql: `update element set content_hash = null where type = 'story';`,
+  },
+  {
+    version: 52,
+    name: 'story_details',
+    // US-209 / US-211 (D48, ADR-038): split stories (`superseded_by` / `split_from` front matter, index columns), the
+    // split proposal of a split run, and the context files of a chat thread.
+    sql: `alter table story add column superseded_by text;
+    alter table story add column split_from text;
+    alter table run_result add column split_proposal text check (split_proposal is null or json_valid(split_proposal));
+    alter table chat_thread add column context_paths text not null default '[]' check (json_valid(context_paths));`,
   },
 ];
 

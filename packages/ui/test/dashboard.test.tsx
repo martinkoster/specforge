@@ -45,15 +45,17 @@ const phases = {
   maintenance: false,
 };
 
+const handlers = () => ({
+  onNextStep: vi.fn(),
+  onOpenArtifact: vi.fn(),
+  onOpenEpic: vi.fn(),
+  onOpenKanban: vi.fn(),
+  onOpenPending: vi.fn(),
+  onOpenPhase: vi.fn(),
+});
+
 async function renderDashboard(data = dashboard) {
-  const props = {
-    onNextStep: vi.fn(),
-    onOpenArtifact: vi.fn(),
-    onOpenEpic: vi.fn(),
-    onOpenKanban: vi.fn(),
-    onOpenPending: vi.fn(),
-    onOpenPhase: vi.fn(),
-  };
+  const props = handlers();
   const session = await fakeCore({ 'dashboard.get': async () => data });
   render(<DashboardArea session={session} projectId="p1" nextStep={nextStep} phases={phases} {...props} />);
   await screen.findByRole('heading', { name: 'Dashboard' });
@@ -78,6 +80,25 @@ describe('US-061 AC-1: overview', () => {
     await userEvent.click(screen.getByRole('button', { name: '4 pending decisions' }));
     expect(props.onOpenPending).toHaveBeenCalled();
     expect(screen.getByRole('region', { name: 'Recent activity' })).toHaveTextContent('US-003: implementation completed');
+  });
+});
+
+describe('US-139 AC-3: the chat is no longer on the dashboard', () => {
+  it('has no chat panel, thread list or message input', async () => {
+    await renderDashboard();
+    expect(screen.queryByRole('navigation', { name: 'Chat threads' })).not.toBeInTheDocument();
+    expect(document.querySelector('.chat-panel')).toBeNull();
+  });
+});
+
+describe('US-140: chat card on the dashboard', () => {
+  it('shows the card when the chat can be opened and passes the target on', async () => {
+    const onOpenChat = vi.fn();
+    const session = await fakeCore({ 'dashboard.get': async () => dashboard, 'chat.threads': async () => [] });
+    render(<DashboardArea session={session} projectId="p1" nextStep={nextStep} phases={phases} {...handlers()} onOpenChat={onOpenChat} />);
+    const card = await screen.findByRole('region', { name: 'Project chat' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Open chat' }));
+    expect(onOpenChat).toHaveBeenCalledWith({ threadId: null });
   });
 });
 
@@ -172,9 +193,11 @@ describe('US-082 AC-1/AC-4: Add feature on the dashboard', () => {
 
   it('lists unsaved feature drafts with resume', async () => {
     const props = await renderWith({ intentApproved: true, drafts: [{ id: 'w1', title: 'Task comments' }] });
-    const drafts = await screen.findByRole('list', { name: 'Draft features' });
-    expect(drafts).toHaveTextContent('Draft feature: Task comments');
-    await userEvent.click(within(drafts).getByRole('button', { name: 'Resume Task comments' }));
+    // US-141: drafts are chips in the focus zone.
+    const zone = await screen.findByRole('region', { name: 'Waiting for you' });
+    const draft = await within(zone).findByRole('button', { name: 'Resume Task comments' });
+    expect(draft).toHaveTextContent('Draft: Task comments');
+    await userEvent.click(draft);
     expect(props.onAddFeature).toHaveBeenCalledWith('w1');
   });
 });
@@ -266,5 +289,56 @@ describe('US-085: Active features widget', () => {
     expect(widget).not.toHaveTextContent('FI-004');
     await userEvent.click(within(widget).getByRole('button', { name: 'Open FI-001 Task comments' }));
     expect(onOpenFeature).toHaveBeenCalledWith('FI-001');
+  });
+});
+
+describe('US-129 AC-1: a paused workshop on the dashboard', () => {
+  it('shows "Workshop paused · n/m" and resumes it', async () => {
+    const onResumeWorkshop = vi.fn();
+    const keyPoints = [
+      { id: 'problem', label: 'Problem', coverage: 'covered' as const },
+      { id: 'goals', label: 'Goals', coverage: 'partial' as const },
+      { id: 'risks', label: 'Risks', coverage: 'open' as const },
+    ];
+    const session = await fakeCore({
+      'dashboard.get': async () => dashboard,
+      'workshop.current': async () => ({
+        session: {
+          id: 'w1',
+          projectId: 'p1',
+          intentPath: 'spec/01_intent/intent.md',
+          state: 'paused' as const,
+          agentSessionId: 's1',
+          skillHash: 'h',
+          keyPoints,
+          summary: '',
+          createdAt: 'now',
+          updatedAt: 'now',
+        },
+        turns: [],
+        running: false,
+      }),
+    });
+    render(
+      <DashboardArea
+        session={session}
+        projectId="p1"
+        nextStep={nextStep}
+        phases={phases}
+        onNextStep={vi.fn()}
+        onOpenArtifact={vi.fn()}
+        onOpenEpic={vi.fn()}
+        onOpenKanban={vi.fn()}
+        onOpenPending={vi.fn()}
+        onOpenPhase={vi.fn()}
+        onResumeWorkshop={onResumeWorkshop}
+      />,
+    );
+    // US-141: the workshop is a chip in the focus zone.
+    const zone = await screen.findByRole('region', { name: 'Waiting for you' });
+    const chip = await within(zone).findByRole('button', { name: 'Resume the paused workshop (1 of 3 key points)' });
+    expect(chip).toHaveTextContent('Workshop paused · 1/3');
+    await userEvent.click(chip);
+    expect(onResumeWorkshop).toHaveBeenCalled();
   });
 });

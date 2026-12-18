@@ -41,7 +41,7 @@ export interface Dashboard {
   kanbanEnabled: boolean;
 }
 
-const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval']);
+const ACTIVE = new Set(['preparing', 'running', 'awaiting_approval', 'awaiting_answer']);
 const PHASES: SpecPhase[] = ['intent', 'requirements', 'design', 'stories'];
 const KIND_LABEL: Record<string, string> = { implement: 'implementation', correct: 'correction' };
 const FEATURE_STATUS_LABEL: Record<FeatureStatus, string> = {
@@ -86,7 +86,8 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     artifacts: PHASES.map((phase) => ({
       phase,
       items: input.artifacts
-        .filter((a) => a.path.startsWith(`${layout.folders[phase]}/`))
+        // US-190 AC-2: supporting files are no specification artifacts.
+        .filter((a) => a.kind !== 'supporting' && a.path.startsWith(`${layout.folders[phase]}/`))
         .map((a) => ({ path: a.path, approval: a.approval, impacted: a.impacted })),
     })),
     epics: input.lanes

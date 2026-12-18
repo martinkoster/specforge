@@ -1,6 +1,6 @@
 # SpecForge — Business Processes
 
-**Last updated:** 2026-10-14
+**Last updated:** 2026-12-08
 
 Roles: **[User]** human operator · **[SpecForge]** the application (incl. Scheduler) · **[Agent]** coding-agent run · **[Git/FS]** workspace and Git.
 
@@ -70,6 +70,8 @@ At every phase: running the AI quality check after generation is recommended; st
    - If gaps then adds follow-up stories to the epic (Backlog) → epic back to In progress → BP-01 step 13 (approve) and BP-02 step 1.
    - Or skips the review → epic Done.
 15. [SpecForge] When all story branches of a Done epic are merged, marks the epic *Merged*.
+
+From Release 4, steps 2 and 7–10 run once per work stage of the project pipeline (BP-10); with the Classic pipeline BP-02 applies unchanged.
 
 Stories can be started individually or per epic (*Start epic*, Release 2, moves all Ready stories of the epic to In Progress, each as a human authorisation, entering step 3).
 
@@ -171,3 +173,87 @@ Stories can be started individually or per epic (*Start epic*, Release 2, moves 
 10. [SpecForge] When all stories linked to the feature (`feature: FI-xxx`) are Done: feature intent → Done; offers *Create spec baseline*; [User] confirms or skips.
 
 **End state**: Feature delivered and traceable from FI-xxx to code; optional baseline tag. (If [User] withdraws the feature at any step: open change sets discarded, applied delta changes kept, linked not-started stories flagged for keep/delete; Withdrawn is terminal.)
+
+---
+
+## BP-08: Intent workshop (Release 3)
+
+**Purpose**: Develop a usable intent together with the AI when the user does not want to write it alone.  
+**Trigger**: User chooses *Develop with AI* (start wizard or intent phase).
+
+1. [SpecForge] Resolves the intent skill (key points, sections) and opens or resumes the workshop session.
+2. [Agent] Asks the next question for an open key point, with suggested answers.
+3. [User] Answers, picks a suggestion, skips, edits the draft directly, or pauses (→ end; resumable).
+4. [SpecForge] Records a baseline of the intent file; [Agent] updates the intent file (relay) and reports coverage.
+5. [User] Reviews the highlighted change; if unwanted then *Undo last update* → step 2.
+6. If key points are still open and the user continues then goto step 2.
+7. [User] Finishes. [SpecForge] Writes open points under open questions, sets Draft → BP-01 step 2 (quality check, clarification, approval).
+
+**End state**: Draft intent covering the skill's key points; dialogue kept for reference.
+
+---
+
+## BP-09: Definition of done for a story run (Release 3)
+
+**Purpose**: Give the human verifiable evidence that a run meets the project's definition of done before approval (extends BP-02 between "run completes" and "Review").  
+**Trigger**: Implementation or correction run completes.
+
+1. [Agent] Reports every DoD item in the structured result.
+2. [SpecForge] If check commands are declared and confirmed then runs them in the run's execution space (story: *Checking…*); else marks them *awaiting confirmation*.
+3. [SpecForge] Stores the results; moves the story to Review.
+4. [User] Reviews the DoD checklist; may confirm pending commands and *Run checks now*.
+5. [User] Approves (BP-02) or requests corrections with the failed items pre-filled (BP-02 correction loop).
+
+**End state**: Story in Review/Done or a correction run queued; DoD evidence stored with the run.
+
+---
+
+## BP-10: Story pipeline pass (Release 4)
+
+**Purpose**: Take a story through the project's configured work stages, each driven by the skill of its transition, under human control (refines BP-02 steps 2 and 7–11).  
+**Trigger**: User moves a Ready story to the first work stage.
+
+1. [User] Moves the story to the first stage (= authorisation, recorded). [SpecForge] Opens a pipeline pass that pins the current stage list; dependencies, queue and slots as BP-02 steps 3–6 (the first stage run creates the worktree/branch or snapshot).
+2. [SpecForge] Resolves the transition's stage skill (rules, DoD, check commands, default question mode) and builds the prompt: skill, story context, handover of the completed stages of the pass (summaries, plan, decisions, answered questions, confirmed assumptions, diff statistics). Starts the agent with a fresh session; write scope *none* → all writes denied by built-in rules.
+3. [Agent] Works on the stage. Permission requests as BP-02 step 8; questions → BP-11.
+4. [SpecForge] If the run fails, times out or is interrupted then the story stays in the stage → BP-03 (retry / resume per stage, or *Back to Ready* → end of pass).
+5. [Agent] Emits the structured result (summary, decisions with rule ids, assumptions, plan, DoD reports). [SpecForge] Validates rule ids, runs the confirmed check commands (BP-09), commits the stage's changes on the story branch.
+6. [SpecForge] If this was the last stage then moves the story to Review → step 9.
+7. [SpecForge] Evaluates the next transition's gate:
+   - **auto** and result valid, checks passed, no DoD item *not met*, no blocking question open → queues the next stage run (keeps the slot when it starts at once); goto 2.
+   - **auto** but a condition failed → story waits in its stage with the reason; [User] chooses *Retry* (goto 2, same stage), *Continue anyway* (override recorded; goto 2, next stage) or *Back to Ready* (end of pass).
+   - **human** → story waits with *Move to <next stage>*; [User] moves it (goto 2, next stage).
+8. [User] May inspect a running or waiting story's stage timeline at any time (story drawer).
+9. [User] Reviews the stage timeline, decision logs, DoD and assumptions (confirms or overrides, BP-11 step 6).
+   - If **approve** then Done as BP-02 step 11; the pass ends (outcome *review* → Done).
+   - If **request corrections** then [User] picks the stage to return to (default: last stage that changed code) and gives feedback (pre-filled with failed items and overridden assumptions); [SpecForge] queues the correction run of that stage with priority, resuming its session where possible; goto 3, then the later stages run again per their gates (step 7).
+   - If **reject** then as BP-02 (Ready, branch rejected); the pass ends.
+
+**End state**: Story in Review/Done or back in Ready; one run per stage with stage, skill version, decisions and questions stored; one commit per stage that changed files.
+
+```mermaid
+flowchart LR
+  R[Ready] -- human --> S1[Stage 1]
+  S1 -- gate --> S2[Stage 2]
+  S2 -- gate --> S3[Stage n]
+  S3 -- auto --> RV[Review]
+  RV -- human approve --> D[Done]
+  RV -- corrections: chosen stage --> S2
+  S1 & S2 & S3 -- failed / Back to Ready --> R
+```
+
+---
+
+## BP-11: Handling AI questions and assumptions (Release 4)
+
+**Purpose**: Get the user's answer where the AI cannot decide by itself, with as little attention as possible, and make every guess the AI made visible for confirmation.  
+**Trigger**: An agent run (any kind except chat) raises a question.
+
+1. [Agent] Raises a question (runtime question tool or SpecForge question block) with why, cited rule, options with trade-offs, recommended option, blocking or not (default from the skill).
+2. [SpecForge] If **non-blocking** then records an assumption (recommended option chosen, rationale) and the agent continues; shown live in the run panel → step 6 later.
+3. [SpecForge] If **blocking** then sets *awaiting answer*, holds the slot, pauses the timeouts; adds the question to the run's open batch (questions within 3 s or before the card is opened join it); updates the pending queue, board card, run panel and dashboard chip; one OS notification per batch when the window is unfocused.
+4. [User] Opens the card and answers each question (option or own text), or *Answer all recommended*, or *Later* (run keeps waiting; no timeout) or cancels the run (→ Ready, end).
+5. [SpecForge] Returns the answers into the same agent session; run continues (BP-10 step 3). If SpecForge closed before the answer then the run is *Interrupted*; *Resume* asks the stored questions again.
+6. [User] In the review (or the stage timeline) confirms all assumptions or overrides single ones. An override marks the result *needs correction* and pre-fills the correction feedback (BP-10 step 9). Approval confirms the remaining assumptions.
+
+**End state**: Every question answered or recorded as a confirmed/overridden assumption, stored with the run; the run continued or a correction queued.

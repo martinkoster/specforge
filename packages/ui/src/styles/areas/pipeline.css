@@ -1,0 +1,215 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Pipeline editor (US-173, FR-139, ui_design_concept.md §8.1): a horizontal flow on --bg-subtle — fixed states as muted
+   pills, stage cards (200 px min), arrows with gate chips and an "Add stage here" button revealed on hover or focus —
+   and a docked side panel. Invalid cards carry a danger border plus icon and text. Tokens only. */
+@layer areas {
+  .pipeline-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .pipeline-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .pipeline-header-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-left: auto;
+  }
+
+  /* US-174: refusals with the stories in flight, and the file diff before writing. */
+  .pipeline-refusal {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .pipeline-refusal-stories {
+    margin: 0;
+    padding-left: var(--space-4);
+  }
+
+  .pipeline-preview-path {
+    margin: 0 0 var(--space-2);
+    color: var(--text-muted);
+  }
+
+  .pipeline-body {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+  }
+
+  .pipeline-flow {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-3);
+    overflow-x: auto;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    list-style: none;
+  }
+
+  .pipeline-fixed {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .pipeline-stage {
+    flex: 0 0 auto;
+  }
+
+  .pipeline-stage-dragging {
+    position: relative;
+    z-index: var(--z-sticky);
+  }
+
+  .pipeline-stage-dragging .pipeline-card {
+    box-shadow: var(--shadow-md);
+  }
+
+  .pipeline-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 12.5rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: grab;
+  }
+
+  .pipeline-card:hover {
+    background: var(--surface-hover);
+  }
+
+  .pipeline-card[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--surface-selected);
+  }
+
+  .pipeline-card[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+
+  .pipeline-card:focus-visible,
+  .pipeline-arrow-label:focus-visible,
+  .pipeline-add:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .pipeline-card-seq {
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+  }
+
+  .pipeline-card-name {
+    font-weight: var(--weight-medium);
+  }
+
+  .pipeline-card-scope,
+  .pipeline-card-problems {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .pipeline-card-problems {
+    color: var(--danger);
+  }
+
+  .pipeline-arrow {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .pipeline-arrow-label {
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .pipeline-arrow-label::after {
+    content: ' →';
+  }
+
+  .pipeline-arrow-fixed {
+    border-style: dashed;
+    cursor: default;
+  }
+
+  .pipeline-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-sm);
+    height: var(--control-sm);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .pipeline-arrow:hover .pipeline-add,
+  .pipeline-arrow:focus-within .pipeline-add {
+    opacity: 1;
+  }
+
+  .pipeline-panel {
+    display: flex;
+    flex: 0 0 22.5rem;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .pipeline-skill-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .pipeline-general-issues {
+    margin: 0;
+    padding-left: var(--space-4);
+  }
+}

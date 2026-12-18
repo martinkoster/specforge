@@ -65,14 +65,6 @@
     align-items: center;
   }
 
-  .feature-drafts {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
   .wizard-review {
     display: grid;
     gap: var(--space-3);

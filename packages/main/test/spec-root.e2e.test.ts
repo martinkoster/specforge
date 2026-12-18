@@ -42,7 +42,7 @@ describe('US-078 AC-4: specification root docs/spec end to end', () => {
     await primary.getByRole('button', { name: 'Intent' }).click();
 
     // Intent from the template, below the specification root.
-    await page.getByRole('button', { name: 'Start from the template' }).click();
+    await page.getByRole('button', { name: 'Write intent myself' }).click();
     const approve = page.getByRole('button', { name: 'Approve', exact: true });
     await approve.click();
     await approve.waitFor({ state: 'detached' });

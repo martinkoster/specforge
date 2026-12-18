@@ -43,11 +43,18 @@ jobs:
       - name: Electron end-to-end tests (Windows/macOS)
         if: runner.os != 'Linux'
         run: pnpm test:e2e
+      # The runner has no secret service: without one Electron's safeStorage is unavailable and the vault refuses to store
+      # keys (the guided API key journey, US-136 AC-4). An unlocked gnome-keyring in a D-Bus session provides libsecret;
+      # Chromium picks the libsecret backend only for a known desktop (no desktop → basic_text, which the vault refuses).
+      - name: Secret service for Electron safeStorage (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus-x11 >/dev/null
       - name: Electron end-to-end tests (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm test:e2e
-      - name: Performance tests (sequential, NFR timing targets)
-        run: pnpm test:perf
+        run: |
+          dbus-run-session -- bash -c '
+            echo -n "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            XDG_CURRENT_DESKTOP=GNOME xvfb-run -a pnpm test:e2e'
       # US-009: unsigned installers (NSIS / dmg / AppImage + deb) and a launch of the packaged app.
       - name: Package installers
         run: pnpm package
@@ -57,6 +64,21 @@ jobs:
       - name: Packaged app smoke test (Linux, virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm test:packaged
+      # After packaging: the startup budget test (US-148) starts the packaged app.
+      - name: Performance tests (sequential, NFR timing targets; Windows/macOS)
+        if: runner.os != 'Linux'
+        run: pnpm test:perf
+      - name: Performance tests (sequential, NFR timing targets; Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm test:perf
+      - name: Keep the startup time breakdown (US-148)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-budget-${{ matrix.os }}
+          path: test-results/startup-budget-*.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Keep the installers
         uses: actions/upload-artifact@v4
         with:

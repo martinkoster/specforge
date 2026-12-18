@@ -5,7 +5,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listPackage } from '@electron/asar';
-import { build as bundle, type Metafile } from 'esbuild';
+import { bundleEntry, moduleOwners } from '../packaging/bundle.js';
 import { build as buildInstallers } from 'electron-builder';
 import { parsePnpmLicenses } from '../licenses.js';
 import { builderConfig, packagedExecutable, unpackedExecutable } from '../packaging/builder-config.js';
@@ -30,32 +30,10 @@ const { applyFuses } = (await import(pathToFileURL(join(root, 'packages', 'main'
 const resourcesDir = join(root, 'build', 'resources');
 const outDir = join(root, 'release');
 const dirOnly = process.argv.includes('--dir');
-// The packages that depend on the external modules (pnpm installs them only there).
-const MODULE_OWNER: Record<ExternalModule, string> = {
-  'better-sqlite3': join(root, 'packages', 'adapters', 'sqlite'),
-  '@anthropic-ai/claude-agent-sdk': join(root, 'packages', 'adapters', 'agent-claude-code'),
-};
+const MODULE_OWNER = moduleOwners(root);
 
 function step(message: string) {
   console.log(`▸ ${message}`);
-}
-
-async function bundleEntry(entry: string, outfile: string, external: string[]): Promise<Metafile> {
-  const result = await bundle({
-    entryPoints: [entry],
-    outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node24',
-    external,
-    metafile: true,
-    legalComments: 'none',
-    // CommonJS dependencies inside an ESM bundle need a real `require`.
-    banner: { js: "import { createRequire as __sfCreateRequire } from 'node:module'; const require = __sfCreateRequire(import.meta.url);" },
-    logLevel: 'warning',
-  });
-  return result.metafile;
 }
 
 /** Copies the staged files of an external module and returns its version. */
@@ -82,11 +60,10 @@ step('Staging the application');
 rmSync(join(root, 'build'), { recursive: true, force: true });
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(stageDir, { recursive: true });
-const main = await bundleEntry(join(root, 'packages', 'main', 'dist', 'main.js'), join(stageDir, 'main.js'), ['electron']);
-const core = await bundleEntry(join(root, 'packages', 'core', 'dist', 'main.js'), join(stageDir, 'core.js'), [
-  'electron',
-  ...EXTERNAL_MODULES,
-]);
+const main = await bundleEntry(join(root, 'packages', 'main', 'dist', 'main.js'), join(stageDir, 'main.js'), { external: ['electron'] });
+const core = await bundleEntry(join(root, 'packages', 'core', 'dist', 'main.js'), join(stageDir, 'core.js'), {
+  external: ['electron', ...EXTERNAL_MODULES],
+});
 copyFileSync(join(root, 'packages', 'main', 'dist', 'preload.cjs'), join(stageDir, 'preload.cjs'));
 cpSync(join(root, 'packages', 'ui', 'dist', 'app'), join(stageDir, 'ui'), { recursive: true });
 const versions = Object.fromEntries(EXTERNAL_MODULES.map((module) => [module, copyModule(module)]));

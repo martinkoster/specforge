@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpecCommits } from '../src/index.js';
-import { commitFile, makeRepo, sh } from './helpers.js';
+import { commitFile, makeRepo, sh, tempRoot } from './helpers.js';
 
 // Many Git invocations per test (~0.4 s each on Windows), slower under the parallel suite.
 vi.setConfig({ testTimeout: 120_000 });
@@ -116,5 +116,90 @@ describe('US-078 AC-2: spec commits below a configured specification root', () =
     await expect(commits.commit(repo, ['spec/user_spec.rb'], 'x')).rejects.toThrow(/docs\/spec\/\*\*/);
     expect(await commits.commit(repo, ['docs/spec/02_requirements/fr.md'], 'Spec')).toMatchObject({ ok: true });
     expect(sh(repo, 'status', '--porcelain')).toBe('?? spec/');
+  });
+});
+
+describe('US-199 (FR-172, D47): what runs do not see — the run base', () => {
+  it('AC-1: counts spec files never committed, changed Claude skills and changed code; lists what Commit specification takes', async () => {
+    const repo = repoWithSpecs();
+    write(repo, 'spec/02_requirements/fr.md', '# FR\nstatus write\n');
+    write(repo, 'spec/04_user_stories/US-001.md', '# US\n');
+    write(repo, 'spec/04_user_stories/US-002.md', '# US\n');
+    write(repo, '.specforge/project.yaml', 'id: p\n');
+    write(repo, '.claude/skills/stories/SKILL.md', 'skill\n');
+    write(repo, '.claude/settings.local.json', '{}\n');
+    write(repo, 'src/app.ts', 'export {};\n');
+    write(repo, 'README.md', 'changed\n');
+
+    expect(await new SpecCommits().runBase(repo)).toEqual({
+      branch: 'main',
+      untrackedSpec: 2,
+      skills: 1,
+      codeChanges: 2,
+      commitPaths: [
+        '.claude/skills/stories/SKILL.md',
+        '.specforge/project.yaml',
+        'spec/02_requirements/fr.md',
+        'spec/04_user_stories/US-001.md',
+        'spec/04_user_stories/US-002.md',
+      ],
+    });
+  });
+
+  it('AC-3: Commit specification may include the Claude skills, nothing else under .claude/', async () => {
+    const repo = repoWithSpecs();
+    write(repo, '.claude/skills/stories/SKILL.md', 'skill\n');
+    write(repo, 'spec/04_user_stories/US-001.md', '# US\n');
+    const commits = new SpecCommits();
+    const result = await commits.commit(repo, ['.claude/skills/stories/SKILL.md', 'spec/04_user_stories/US-001.md'], 'Specification');
+    expect(result.ok).toBe(true);
+    expect((await commits.runBase(repo)).commitPaths).toEqual([]);
+    await expect(commits.commit(repo, ['.claude/settings.local.json'], 'x')).rejects.toThrow(/only specification files/);
+  });
+});
+
+describe('US-199 AC-3 (FR-172): Commit specification without a Git identity', () => {
+  const saved = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+  afterEach(() => {
+    for (const [key, value] of [
+      ['GIT_CONFIG_GLOBAL', saved.global],
+      ['GIT_CONFIG_NOSYSTEM', saved.nosystem],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('commits as SpecForge when no user.email is configured', async () => {
+    const repo = repoWithSpecs();
+    sh(repo, 'config', '--unset', 'user.name');
+    sh(repo, 'config', '--unset', 'user.email');
+    sh(repo, 'config', 'user.useConfigOnly', 'true');
+    const emptyConfig = join(tempRoot(), 'gitconfig');
+    writeFileSync(emptyConfig, '');
+    process.env.GIT_CONFIG_GLOBAL = emptyConfig;
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    write(repo, 'spec/04_user_stories/US-001.md', '# US-001\n');
+
+    const result = await new SpecCommits().commit(repo, ['spec/04_user_stories/US-001.md'], 'Specification');
+
+    expect(result.ok).toBe(true);
+    expect(sh(repo, 'log', '-1', '--format=%an <%ae>')).toBe('SpecForge <specforge@localhost>');
+  });
+});
+
+describe('US-199 (FR-172): reading the run base takes no Git lock', () => {
+  it("status and runBase leave the index untouched, so the user's own Git commands never meet SpecForge's index.lock", async () => {
+    const repo = repoWithSpecs();
+    // A tracked file with a new modification time makes a plain `git status` refresh and rewrite the index.
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(repo, 'spec/02_requirements/fr.md'), later, later);
+    const index = readFileSync(join(repo, '.git', 'index'));
+    const commits = new SpecCommits();
+
+    await commits.status(repo);
+    await commits.runBase(repo);
+
+    expect(readFileSync(join(repo, '.git', 'index')).equals(index)).toBe(true);
   });
 });

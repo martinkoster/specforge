@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Start wizard: open, create or adopt a project, reopen recent projects, rename/remove/locate (US-017, US-079, UC-029, UF-01b).
-import { FolderCode, FolderOpen, FolderPlus, History, type LucideIcon } from 'lucide-react';
-import { Dialog, EmptyState, Menu, StatusBadge } from '../components/index.js';
+import { FolderCode, FolderOpen, FolderPlus, History } from 'lucide-react';
+import { Dialog, EmptyState, Menu, StartCard, StatusBadge } from '../components/index.js';
 import { Icon } from '../components/icons.js';
 import { useState, type FormEvent } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
@@ -94,41 +94,6 @@ function RecentItem({ project, props, onAskRemove }: { project: RecentProject; p
         />
       </span>
     </li>
-  );
-}
-
-/** Large interactive card: the title is the accessible name, the explanation its description. */
-function StartCard({
-  id,
-  icon,
-  title,
-  text,
-  onClick,
-}: {
-  id: string;
-  icon: LucideIcon;
-  title: string;
-  text: string;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="start-card"
-      aria-labelledby={`start-${id}-title`}
-      aria-describedby={`start-${id}-text`}
-      disabled={!onClick}
-      title={onClick ? undefined : UNAVAILABLE}
-      onClick={() => onClick?.()}
-    >
-      <Icon icon={icon} size={24} className="start-card-icon" />
-      <span id={`start-${id}-title`} className="start-card-title">
-        {title}
-      </span>
-      <span id={`start-${id}-text`} className="start-card-text">
-        {text}
-      </span>
-    </button>
   );
 }
 

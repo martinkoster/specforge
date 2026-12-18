@@ -202,3 +202,14 @@ describe('US-078: epics are created below the specification root', () => {
     expect(files.has(created.path)).toBe(true);
   });
 });
+
+describe('US-183 AC-1: moving a story between epic-name lanes', () => {
+  it('writes `epic: <name>` as one line (CRLF kept, nothing else changes); an unknown EP id is still refused', async () => {
+    const { service, files } = setup();
+    const imported = '---\r\nid: US-009\r\ntitle: Audit # imported\r\nstatus: to do\r\nepic: Plattform\r\n---\r\nBody\r\n';
+    files.set('spec/04_user_stories/US-009.md', imported);
+    await service.assign('p1', 'US-009', 'Audit');
+    expect(files.get('spec/04_user_stories/US-009.md')).toBe(imported.replace('epic: Plattform', 'epic: Audit'));
+    await expect(service.assign('p1', 'US-009', 'EP-404')).rejects.toThrow(/Unknown epic/);
+  });
+});

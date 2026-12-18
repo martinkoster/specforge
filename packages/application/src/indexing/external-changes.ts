@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reconciles external edits of workspace artifacts (FR-018, FR-023, US-021).
-import { moveStory, type Approval, type BoardStatus, type ExecSubState } from '@specforge/domain';
+import { STANDARD_MAPPING, moveStory, reverseStatus, type Approval, type BoardStatus, type ExecSubState } from '@specforge/domain';
 import type { ArtifactFiles } from '../stories/dependency-service.js';
-import { editFrontMatter } from '../stories/front-matter.js';
+import { setFrontMatterKeys } from '../stories/front-matter.js';
 import type { WorkspaceIndexer } from './workspace-indexer.js';
 
 /** Remembers content hashes SpecForge wrote itself so the watcher can ignore them. */
@@ -97,7 +97,9 @@ export class ExternalChangeReconciler {
   /** Restores the previous status in the index and in the file (so a later full index stays consistent). */
   private async revert(projectId: string, path: string, file: { content: string; hash: string }, before: IndexedStory): Promise<void> {
     this.index.setStoryStatus(projectId, before.storyId, before.status);
-    const restored = editFrontMatter(file.content, (doc) => doc.set('status', before.status));
+    // US-180: one line, in the file's own status vocabulary.
+    const value = reverseStatus(this.indexer.currentMapping() ?? STANDARD_MAPPING, before.status);
+    const restored = setFrontMatterKeys(file.content, { status: value });
     await this.files.writeAtomic(path, restored, { expectedHash: file.hash });
   }
 }

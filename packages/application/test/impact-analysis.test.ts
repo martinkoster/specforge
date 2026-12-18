@@ -188,3 +188,22 @@ describe('US-088 AC-3: cancel, re-run and limited mode', () => {
     await expect(none.service.cancel('p1', 'FI-001')).resolves.toBeUndefined();
   });
 });
+
+describe('US-160 AC-1: impact runs can ask questions', () => {
+  it('relays questions of the impact run to the question broker', async () => {
+    const asked: unknown[] = [];
+    const s = setup();
+    const service = new ImpactService({
+      ...s.deps,
+      agent: { ...s.deps.agent!, questions: { ask: async (ctx) => (asked.push(ctx), []), cancelRun: () => undefined } },
+    });
+    service.propose('p1', 'FI-001');
+    await service.analyse('p1', 'FI-001');
+    await vi.waitFor(() => expect(s.adapter.requests).toHaveLength(1));
+    await s.adapter.hooks.onQuestion!({ questions: [] });
+    expect(asked).toEqual([expect.objectContaining({ projectId: 'p1', storyId: null })]);
+    const runId = (asked[0] as { runId: string }).runId;
+    expect(service.view('p1', 'FI-001')).toMatchObject({ analysing: true, runId });
+    expect(s.service.view('p1', 'FI-001').runId).toBeNull();
+  });
+});

@@ -115,6 +115,7 @@ describe('US-043: queue on the board', () => {
 
     await userEvent.click(within(article('US-006')).getByRole('button', { name: 'Open US-006' }));
     const drawer = screen.getByRole('dialog', { name: 'US-006 Story US-006' });
+    await userEvent.click(within(drawer).getByRole('tab', { name: 'Activity' }));
     expect(drawer).toHaveTextContent('Position 2 of 3 in the queue');
     await userEvent.click(within(drawer).getByRole('button', { name: 'Remove from queue' }));
 

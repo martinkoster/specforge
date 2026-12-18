@@ -109,3 +109,21 @@ describe('US-053 AC-2: pending decisions grouped by story/run', () => {
     });
   });
 });
+
+describe('US-158 AC-1: one pending item per question batch', () => {
+  it('lists each batch once under its story (or run), ahead of everything else', () => {
+    const groups = pendingDecisions({
+      stories: [row('US-001', 'review'), row('US-002', 'in_progress', { subState: 'awaiting_answer' })],
+      permissions: [],
+      storyOfRun: (runId) => (runId === 'run-2' ? 'US-002' : null),
+      recommendations: [],
+      questions: [
+        { batchId: 'b1', runId: 'run-2', count: 3, text: 'Which store?' },
+        { batchId: 'b9', runId: 'spec-run', count: 1, text: 'Which format?' },
+      ],
+    });
+    expect(groups.map((g) => g.title)).toEqual(['Run spec-run', 'Story US-002', 'Story US-001']);
+    expect(groups[1]!.items).toEqual([{ kind: 'questions', batchId: 'b1', runId: 'run-2', count: 3, detail: 'Which store?' }]);
+    expect(groups[0]!.items).toEqual([{ kind: 'questions', batchId: 'b9', runId: 'spec-run', count: 1, detail: 'Which format?' }]);
+  });
+});

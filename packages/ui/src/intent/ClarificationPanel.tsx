@@ -5,7 +5,7 @@ import { Skeleton } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
-import { ReviewChangesDialog, type SpecReview } from '../specs/ReviewChangesDialog.js';
+import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from '../specs/ReviewChangesDialog.js';
 
 type Clarification = NonNullable<QueryOutput<'clarify.current'>>;
 type Item = Clarification['items'][number];
@@ -114,12 +114,19 @@ export function ClarificationPanel({ session, projectId, path, onChanged, aiDisa
       .then((r) => (r.ok ? load() : setError(r.reason)))
       .catch(fail);
 
-  const decide = (command: 'specs.keep' | 'specs.discard') => async () => {
-    const result = await session.client().command(command, { runId: review!.runId });
-    if (!result.ok) throw new Error(result.reason);
-    setReview(null);
-    onChanged();
-  };
+  // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
+  const decide =
+    (command: 'specs.keep' | 'specs.discard') =>
+    async (options: KeepOptions = {}) => {
+      const runId = review!.runId;
+      const result =
+        command === 'specs.keep'
+          ? await session.client().command('specs.keep', { runId, ...options })
+          : await session.client().command('specs.discard', { runId });
+      if (!result.ok) throw keepError(result);
+      setReview(null);
+      onChanged();
+    };
 
   if (record === undefined) return <Skeleton label="Loading the clarification" />;
   const id = record?.id;

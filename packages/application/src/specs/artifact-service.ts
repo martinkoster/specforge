@@ -59,6 +59,8 @@ const KINDS: readonly [string, string][] = [
   ['story', 'Stories'],
   ['test_concept', 'Test concepts'],
   ['other', 'Other'],
+  // US-190 (FR-164): files the mapping marks as supporting (README, backlog …) — no artifacts, listed last.
+  ['supporting', 'Supporting files'],
 ];
 
 export class ArtifactService {

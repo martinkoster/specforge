@@ -92,3 +92,18 @@ describe('US-033: phase stepper (FR-080, FR-081)', () => {
     expect(unapprovedInputs('kanban', inputs)).toEqual(['requirements', 'design', 'stories']);
   });
 });
+
+describe('US-195 AC-2 (FR-168): the stepper skips empty earlier phases', () => {
+  it('recommends Design when requirements are missing but design and stories exist', () => {
+    const approvedPhase = { approvals: ['approved' as const], impacted: false };
+    const inputs: PhaseInputs = {
+      intent: approvedPhase,
+      requirements: { approvals: [], impacted: false },
+      design: { approvals: ['draft'], impacted: false },
+      stories: approvedPhase,
+    };
+    expect(currentPhase(inputs)).toEqual({ phase: 'design', state: 'awaiting_approval' });
+    expect(phaseStepper(inputs, { storyCount: 16 }).recommended).toBe('design');
+    expect(currentPhase({ ...inputs, design: approvedPhase }).phase).toBe('kanban');
+  });
+});

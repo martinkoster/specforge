@@ -14,6 +14,7 @@ import {
   FeatureEventRepository,
   InFlightDecisionRepository,
   IndexRepository,
+  MIGRATIONS,
   ProjectRepository,
   openDatabase,
   rebuildIndex,
@@ -241,5 +242,25 @@ describe('US-096 AC-2: baselines (baseline)', () => {
       { ...base, tag: 'spec-v1.0', createdAt: '2026-11-20T10:00:00.000Z', featureIds: [] },
     ]);
     expect(repo.list('p2')).toEqual([]);
+  });
+});
+
+describe('US-193 (FR-166): migration 51 resets story hashes once', () => {
+  it('the first index after the upgrade stores the new story hash without reporting a change', async () => {
+    const { db, index, changes } = await setup();
+    const story = (hash: string): ParsedArtifact => ({
+      kind: 'story',
+      approval: 'approved',
+      elements: [{ id: 'US-003', type: 'story', title: 'US-003', anchor: 'us-003' }],
+      links: [],
+      dependencies: [],
+      elementHashes: { 'US-003': hash },
+    });
+    index.save('p1', 'spec/04_user_stories/US-003.md', 'h1', story('with-blockers'));
+    db.sqlite.exec(MIGRATIONS.find((m) => m.version === 51)!.sql);
+    index.save('p1', 'spec/04_user_stories/US-003.md', 'h2', story('without-blockers'));
+    expect(changes).toEqual([]);
+    index.save('p1', 'spec/04_user_stories/US-003.md', 'h3', story('edited'));
+    expect(changes).toEqual([[{ elementId: 'US-003', type: 'story', wasApproved: true }]]);
   });
 });

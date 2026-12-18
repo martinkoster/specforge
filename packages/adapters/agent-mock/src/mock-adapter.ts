@@ -8,6 +8,7 @@ import type {
   AgentCapabilities,
   AgentOutcome,
   AgentUsage,
+  QuestionAskItem,
   RunHandle,
   RunHooks,
   RunRequest,
@@ -26,6 +27,8 @@ export type MockStep =
   | { type: 'delay'; ms: number }
   | { type: 'remember'; value: string }
   | { type: 'recall' }
+  /** A blocking question through `onQuestion` (US-156); the answers are echoed as an output line. */
+  | { type: 'ask'; questions: QuestionAskItem[] }
   /** Writes a file without a permission request: simulates a policy bypass (US-080 AC-5 tests). */
   | { type: 'sneakWrite'; file_path: string; content: string };
 
@@ -120,7 +123,7 @@ export class MockAdapter implements AgentAdapter {
   }
 
   capabilities(): AgentCapabilities {
-    return { resume: true, permissionRelay: true, structuredResult: true, models: ['mock'], requiresProvider: false };
+    return { resume: true, permissionRelay: true, structuredResult: true, models: ['mock'], requiresProvider: false, questionTool: true };
   }
 
   async detect(): Promise<RuntimeInfo> {
@@ -168,6 +171,15 @@ export class MockAdapter implements AgentAdapter {
           case 'tool':
             await this.runTool(request, hooks, step, controller.signal);
             break;
+          case 'ask': {
+            if (!hooks.onQuestion) {
+              hooks.onEvent({ type: 'output', text: 'No answer channel: continuing without asking.' });
+              break;
+            }
+            const answers = await abortable(hooks.onQuestion({ questions: step.questions }), controller.signal);
+            hooks.onEvent({ type: 'output', text: `Answers: ${answers.map((a) => a.text).join(' | ')}` });
+            break;
+          }
           case 'sneakWrite':
             writeInside(request.cwd, step.file_path, step.content);
             break;

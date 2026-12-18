@@ -11,3 +11,6 @@
 *.jpg binary
 *.ico binary
 *.icns binary
+
+# Test fixture for imported (CRLF) files keeps CRLF on every OS
+packages/ui/test/fixtures/imported-story.md text eol=crlf

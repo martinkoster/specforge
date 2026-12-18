@@ -349,3 +349,15 @@ describe('US-083 AC-5: answers and open conflicts are recorded in the feature in
     expect(content).toContain('## Open questions\n- Notify by e-mail?\n- ADR-005: ADR-005 keeps the task view read-only for viewers.');
   });
 });
+
+describe('US-160 AC-1: feature reviews can ask questions', () => {
+  it('relays questions of the feature review to the question broker', async () => {
+    const asked: unknown[] = [];
+    const { service, wizards, adapter } = setup({ questions: { ask: async (ctx) => (asked.push(ctx), []), cancelRun: () => undefined } });
+    const wizard = wizards.create('p1', { text: 'Users can comment on tasks', motivation: 'E-mail threads get lost.' });
+    await service.review(wizard.id);
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(1));
+    await adapter.hooks.onQuestion!({ questions: [] });
+    expect(asked).toEqual([expect.objectContaining({ projectId: 'p1', storyId: null })]);
+  });
+});

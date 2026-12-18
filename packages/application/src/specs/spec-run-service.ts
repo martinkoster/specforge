@@ -8,8 +8,11 @@ import type { AgentAdapter, AgentEvent, PermissionAnswer, PermissionAsk, RunKind
 import type { NewRun, RunStatus } from '../scheduling/ports.js';
 import type { GenerationTarget } from './approval-service.js';
 import { specLayout, type SpecLayout } from '@specforge/domain';
-import { runAgent } from './agent-run.js';
-import { validateSpecFiles, type SpecIndexView, type SpecValidationIssue } from './spec-validation.js';
+import { DECISIONS_INSTRUCTION, DECISIONS_RESULT_FIELD } from '../execution/result-parser.js';
+import { runAgent, type AgentRunQuestions } from './agent-run.js';
+import { BASE_SKILL_SOURCE, baseSkill, type SkillSource } from '../skills/skill-service.js';
+import { skillArtifactOf, skillPrompt, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
+import { CHECKED_SKILL_ARTIFACTS, validateSpecFiles, type SpecIndexView, type SpecValidationIssue } from './spec-validation.js';
 
 const TARGETS: readonly GenerationTarget[] = ['requirements', 'design', 'epics', 'stories', 'test_concepts'];
 
@@ -63,6 +66,10 @@ export interface SpecRunStore {
   openSpecReview(projectId: string, target: string): SpecReviewRecord | undefined;
   /** All runs of the project that are running or not yet kept/discarded. */
   openSpecReviews(projectId: string): SpecReviewRecord[];
+  /** The assembled prompt of the run (FR-037). */
+  setContextDigest?(runId: string, context: string): void;
+  /** The skills the run used (`run_skill`, FR-128). */
+  saveRunSkills?(runId: string, uses: readonly RunSkillUse[]): void;
 }
 
 /** Target-folder snapshots (SnapshotStore, ADR-014). */
@@ -85,7 +92,17 @@ export interface SpecRunDeps {
   env(projectId: string): Promise<{ env: Record<string, string>; secrets: string[] }>;
   config(projectId: string): RunConfig;
   permissions: { ask(run: PermissionRunContext, ask: PermissionAsk): Promise<PermissionAnswer> };
-  approvals: { markDraftAfterAiChange(projectId: string, paths: readonly string[], runId: string): Promise<void> };
+  approvals: {
+    /** `backToBacklog`: Ready stories that also go back to Backlog in the same write (US-207 AC-3). */
+    markDraftAfterAiChange(
+      projectId: string,
+      paths: readonly string[],
+      runId: string,
+      options?: { backToBacklog?: readonly string[] },
+    ): Promise<void>;
+  };
+  /** Stories in Ready among the paths (US-207 AC-3): a kept change sends them back to Backlog. */
+  readyStories?(projectId: string, paths: readonly string[]): ReadonlyArray<{ storyId: string; path: string }>;
   reindex(projectId: string, paths: readonly string[]): Promise<void>;
   /** A workspace writer started or ended (→ Scheduler `WorkspaceWriterChanged`, FR-116b). */
   onWritersChanged(projectId: string): void;
@@ -99,6 +116,12 @@ export interface SpecRunDeps {
   aiDisabledReason?(): string | null;
   /** Whole-workspace snapshot of analyze runs (US-080 AC-5): detects and restores changes outside the specification folder. */
   workspaceGuard?: WorkspaceGuard;
+  /** Effective skills (US-117); the base skills when absent. */
+  skills?: SkillSource;
+  /** Project instructions (FR-050, `.specforge/instructions.md`). */
+  instructions?(projectId: string): Promise<string | null>;
+  /** QuestionBroker (US-160): the runs ask blocking questions; `openCount` gates *Keep* of an ended run. */
+  questions?: AgentRunQuestions & { openCount(runId: string): number };
 }
 
 export interface WorkspaceGuard {
@@ -140,13 +163,18 @@ export type StartResult = { ok: true; runId: string } | { ok: false; reason: str
 /** Folder snapshotted for a run: the target folder, or the folder of a refined artifact. */
 const snapshotFolder = (target: string): string => (target.endsWith('.md') ? target.slice(0, target.lastIndexOf('/')) : target);
 const overlapping = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-export type ReviewResult = { ok: true } | { ok: false; reason: string };
+export type ReviewResult =
+  | { ok: true }
+  | { ok: false; reason: string }
+  /** US-207 AC-3: keeping would put a Draft story in Ready; confirm with `backToBacklog`. */
+  | { ok: false; reason: string; confirm: 'back_to_backlog'; stories: string[] };
 
 const REVIEWABLE: ReadonlySet<SpecReviewState> = new Set(['open', 'failed', 'cancelled']);
 const NO_ADAPTER = 'No agent adapter is available to run specification generation yet.';
 
 export class SpecRunService {
   private readonly active = new Map<string, Promise<void>>();
+  private readonly cancels = new Map<string, () => Promise<void>>();
   /** Workspace snapshots of running analyze runs (US-080 AC-5). */
   private readonly guards = new Map<string, string>();
 
@@ -227,16 +255,44 @@ export class SpecRunService {
     return this.deps.store.specReview(runId);
   }
 
-  /** Keep: the changed artifacts are re-indexed and need a new human approval (Draft, `generated_by`). */
-  async keep(runId: string): Promise<ReviewResult> {
+  /** Open questions of the run (US-160 AC-4). */
+  openQuestions(runId: string): number {
+    return this.deps.questions?.openCount(runId) ?? 0;
+  }
+
+  /**
+   * Keep: the changed artifacts are re-indexed and need a new human approval (Draft, `generated_by`). Refused while
+   * questions of the run are open (US-160 AC-4) unless `withoutAnswers`, which cancels them.
+   */
+  async keep(runId: string, options: { withoutAnswers?: boolean; backToBacklog?: boolean } = {}): Promise<ReviewResult> {
     const review = this.reviewable(runId);
     if (!review.ok) return review;
     const paths = review.record.files.filter((f) => f.change !== 'D').map((f) => f.path);
+    // US-207 AC-3: no Draft story is ever in Ready — a kept change sends Ready stories back to Backlog, after asking.
+    const ready = this.deps.readyStories?.(review.record.projectId, paths) ?? [];
+    if (ready.length > 0 && !options.backToBacklog) {
+      const ids = ready.map((r) => r.storyId);
+      const verb = ids.length === 1 ? 'goes' : 'go';
+      return {
+        ok: false,
+        confirm: 'back_to_backlog',
+        stories: ids,
+        reason: `${ids.join(', ')} ${verb} back to Backlog until you approve ${ids.length === 1 ? 'it' : 'them'} again.`,
+      };
+    }
+    const open = this.openQuestions(runId);
+    if (open > 0 && !options.withoutAnswers) {
+      const count = open === 1 ? '1 question of this run is' : `${open} questions of this run are`;
+      return { ok: false, reason: `${count} still open. Answer them or keep without answers.` };
+    }
+    if (open > 0) this.deps.questions?.cancelRun(runId);
     await this.deps.reindex(
       review.record.projectId,
       review.record.files.map((f) => f.path),
     );
-    await this.deps.approvals.markDraftAfterAiChange(review.record.projectId, paths, runId);
+    await this.deps.approvals.markDraftAfterAiChange(review.record.projectId, paths, runId, {
+      backToBacklog: ready.map((r) => r.path),
+    });
     this.save({ ...review.record, state: 'kept' });
     this.deps.onKept?.(review.record);
     return { ok: true };
@@ -247,6 +303,7 @@ export class SpecRunService {
     const review = this.reviewable(runId);
     if (!review.ok) return review;
     const { projectId, target, snapshotId, files } = review.record;
+    if (this.openQuestions(runId) > 0) this.deps.questions?.cancelRun(runId);
     await this.deps.snapshots.restore(projectId, snapshotFolder(target), snapshotId);
     await this.deps.reindex(
       projectId,
@@ -273,6 +330,14 @@ export class SpecRunService {
     });
     if (!started.ok) this.save({ ...record });
     return started;
+  }
+
+  /** Cancels an active run (US-207 AC-2); its review ends *cancelled* and can still be discarded. */
+  async cancel(runId: string): Promise<ReviewResult> {
+    const cancel = this.cancels.get(runId);
+    if (!cancel) return { ok: false, reason: `Run ${runId} is not active.` };
+    await cancel();
+    return { ok: true };
   }
 
   /** Waits for the active runs (tests, shutdown). */
@@ -318,6 +383,12 @@ export class SpecRunService {
       return { ok: false, reason: `A specification run for ${open.target} is still running or awaiting review.` };
     }
 
+    // US-117: the effective skill of the run's artifact type replaces the built-in conventions.
+    const layout = this.layout(r.projectId);
+    const artifact = r.kind === 'analyze' ? 'analyze' : skillArtifactOf(r.target, layout);
+    const skill = artifact ? await (deps.skills ?? BASE_SKILL_SOURCE).resolve(r.projectId, artifact) : undefined;
+    const instructions = (await deps.instructions?.(r.projectId)) ?? null;
+
     const runId = deps.store.createRun(r.projectId, {
       storyId: null,
       kind: r.kind,
@@ -345,26 +416,36 @@ export class SpecRunService {
     deps.store.setRunStatus(runId, 'running');
     deps.onWritersChanged(r.projectId);
 
-    const done = this.execute(adapter, record, space)
+    const done = this.execute(adapter, record, space, { prompt: specPrompt(record, layout, skill, instructions), skill })
       .catch((e: unknown) => this.finish(record, 'failed', e instanceof Error ? e.message : String(e)))
       .finally(() => {
         this.active.delete(runId);
+        this.cancels.delete(runId);
         deps.onWritersChanged(r.projectId);
       });
     this.active.set(runId, done);
     return { ok: true, runId };
   }
 
-  private async execute(adapter: AgentAdapter, record: SpecReviewRecord, space: { root: string; nonGit: boolean }): Promise<void> {
-    const outcome = await runAgent(adapter, this.deps, {
+  private async execute(
+    adapter: AgentAdapter,
+    record: SpecReviewRecord,
+    space: { root: string; nonGit: boolean },
+    { prompt, skill }: { prompt: string; skill: EffectiveSkill | undefined },
+  ): Promise<void> {
+    const run = runAgent(adapter, this.deps, {
       runId: record.runId,
       projectId: record.projectId,
       kind: record.kind,
       cwd: space.root,
       nonGit: space.nonGit,
-      prompt: specPrompt(record, this.layout(record.projectId)),
+      prompt,
       writeScope: record.target,
-    }).done;
+      skills: skill ? [skill.uses] : [],
+      questions: true,
+    });
+    this.cancels.set(record.runId, () => run.cancel());
+    const outcome = await run.done;
     if (outcome.status === 'completed') return this.finish(record, 'open', null);
     if (outcome.status === 'failed') return this.finish(record, 'failed', outcome.reason);
     return this.finish(record, 'cancelled', 'The run was cancelled.');
@@ -387,7 +468,14 @@ export class SpecRunService {
     const contents = await Promise.all(
       files.map(async (f) => ({ path: f.path, content: f.change === 'D' ? null : await deps.files.read(record.projectId, f.path) })),
     );
-    const issues = validateSpecFiles(contents, deps.index(record.projectId));
+    // US-118: required sections and fields of the project's effective skills; the base skills if they cannot be read.
+    const source = deps.skills ?? BASE_SKILL_SOURCE;
+    const skills = new Map(
+      await Promise.all(
+        CHECKED_SKILL_ARTIFACTS.map(async (a) => [a, await source.resolve(record.projectId, a).catch(() => baseSkill(a))] as const),
+      ),
+    );
+    const issues = validateSpecFiles(contents, deps.index(record.projectId), (a) => skills.get(a) ?? baseSkill(a));
     const review: SpecReviewRecord = { ...record, state, files, issues, reason };
     this.save(review);
     deps.store.setRunStatus(record.runId, state === 'open' ? 'completed' : state, reason ?? undefined);
@@ -395,63 +483,32 @@ export class SpecRunService {
   }
 }
 
-/** Phase-specific conventions of the generated artifacts (US-031, US-032; spec conventions of data_model.md §1). */
-const targetGuidance = (layout: SpecLayout): Readonly<Partial<Record<GenerationTarget, readonly string[]>>> => ({
-  requirements: [
-    'Write functional_requirements.md, non_functional_requirements.md and constraints.md (front-matter `kind: requirements`).',
-    'Functional requirements: "### FR-001: Title", non-functional: "### NFR-001: Title", constraints: "### CON-001: Title" — numbered without gaps, continuing after existing IDs.',
-    "Every FR/NFR has **Description**, **Source** (the intent passage), **Priority** (MoSCoW: Must/Should/Could/Won't Have), **Release** and **Acceptance**.",
-  ],
-  stories: [
-    `Write one file per story: ${layout.folders.stories}/US-001-<slug>.md (IDs continue after existing stories); do not change existing stories.`,
-    'Front-matter: kind: story, id, title, status: backlog, approval: draft, size (XS/S/M/L), epic: EP-…, requirements: [FR-…].',
-    'Dependencies: depends_on: [{ id: US-…, rationale: why it must come first }] and related_to: [{ id: US-…, rationale: how they relate }]; only existing or newly written story IDs; keep them acyclic.',
-    'Sections: ## Description ("As a … I want … so that …") and ## Acceptance criteria (checklist, each verifiable).',
-  ],
-  epics: [
-    `Write one file per epic: ${layout.folders.epics}/EP-001-<slug>.md (IDs continue after existing epics).`,
-    'Front-matter: kind: epic, id, title, approval: draft, requirements: [FR-001, …] (the requirements the epic covers).',
-    'Sections: ## Goal, ## Value and ## Acceptance criteria (checklist). Every Must-have requirement belongs to at least one epic.',
-  ],
-  test_concepts: [
-    `Write test concept files in ${layout.folders.test_concepts}/ (front-matter \`kind: test_concepts\`, \`approval: draft\`), grouped by epic or feature area.`,
-    'One scenario per heading "### TC-001: Title" (IDs continue after existing scenarios) with **Covers** (the FR-/NFR-/US- IDs it validates — at least one), **Steps** and **Expected** outcome.',
-    'Cover every Must-have requirement and every approved story with at least one scenario.',
-  ],
-  design: [
-    'Write functional_design/ (use cases "### UC-001: …", business processes, domain model, user flows) and technical_design/ (architecture, data model, technical decisions); front-matter `kind: design`.',
-    'Reference the requirement IDs (FR-/NFR-/CON-) every design element addresses.',
-    'Record each architectural decision that is needed as "### ADR-001: Title" with **Context**, **Decision**, **Alternatives** and **Consequences**.',
-  ],
-});
-
 const TRIGGERS: Readonly<Record<SpecRunKind, string>> = {
   generate: 'SpecGeneration',
   refine: 'SpecRefinement',
   analyze: 'CodebaseAnalysis',
 };
 
-/** Conventions of the current-state drafts of a codebase analysis (US-080 AC-3, UC-030). */
-const analyzeGuidance = (layout: SpecLayout): readonly string[] => [
-  'You may read any file in the workspace; for a large codebase summarise the top-level structure first.',
-  `Write ${layout.intentPath} (front-matter kind: intent, approval: draft): an as-is description of what the software does today, followed by a section "## Desired change" with a placeholder for the user to complete.`,
-  `Write the current-state design below ${layout.folders.design}/ (front-matter kind: design, approval: draft): the detected languages, frameworks (with versions) and the main components with their responsibilities.`,
-  `Write the current-state requirements below ${layout.folders.requirements}/ (front-matter kind: requirements, approval: draft): functional requirements "### FR-001: Title" and non-functional requirements "### NFR-001: Title" describing the existing behaviour.`,
-  'Every draft has approval: draft; never change source files.',
-];
-
-function specPrompt(record: SpecReviewRecord, layout: SpecLayout): string {
-  const target = TARGETS.find((t) => layout.folders[t] === record.target);
+/** Prompt of a specification run: instruction, write scope, effective skill, project instructions and common rules. */
+function specPrompt(record: SpecReviewRecord, layout: SpecLayout, skill: EffectiveSkill | undefined, instructions: string | null): string {
   return [
     record.instruction,
     '',
-    ...(record.kind === 'analyze' ? analyzeGuidance(layout) : []),
     record.target.endsWith('.md')
       ? `Edit only ${record.target} (other writes and shell commands are denied).`
       : `Write only files inside ${record.target}/ (other writes and shell commands are denied).`,
-    ...((target && targetGuidance(layout)[target]) ?? []),
+    ...(skill ? ['', skillPrompt(skill, layout)] : []),
+    ...(instructions?.trim() ? ['', '## Project instructions & conventions', instructions.trim()] : []),
+    '',
     'Every artifact starts with YAML front-matter; element headings use stable IDs ("### FR-001: Title"); never reuse an existing ID;',
     'references must point to existing IDs; story dependencies (depends_on) must stay acyclic.',
     'SpecForge validates the files after the run and the user keeps or discards the changes.',
+    '',
+    // US-151 AC-4: specification and analysis runs report their decisions like implementation runs.
+    'End your final message with a fenced block reporting your decisions:',
+    '```specforge-result',
+    `{${DECISIONS_RESULT_FIELD}}`,
+    '```',
+    DECISIONS_INSTRUCTION,
   ].join('\n');
 }

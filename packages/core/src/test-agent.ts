@@ -2,10 +2,18 @@
 // Scripted agent for end-to-end tests (US-063, NFR-016): only used in test mode with SPECFORGE_MOCK_AGENT=1. It
 // produces plausible specification artifacts and code through the normal tool/permission path, so the e2e suite
 // exercises SpecForge exactly like a real agent would (runs, permission prompts, reviews).
-import { MockAdapter, type MockStep } from '@specforge/agent-mock';
-import type { RunRequest } from '@specforge/application';
+import {
+  MockAdapter,
+  decisionReport,
+  dodItemIds,
+  dodReport,
+  splitReport,
+  splitTitle,
+  structuredResult,
+  type MockStep,
+} from '@specforge/agent-mock';
+import type { QuestionAskItem, RunRequest } from '@specforge/application';
 
-const RESULT = (summary: string) => `Done.\n\`\`\`specforge-result\n${JSON.stringify({ outcome: 'success', summary })}\n\`\`\`\n`;
 const write = (file_path: string, content: string): MockStep => ({ type: 'tool', toolName: 'Write', input: { file_path, content } });
 
 const REQUIREMENTS = [
@@ -93,8 +101,76 @@ const TEST_CONCEPTS = [
   '',
 ].join('\n');
 
+const WORKSHOP_MARKER = '<!-- workshop -->';
+
+/**
+ * US-127: an intent workshop turn. The opening turn writes the intent skeleton; an answer becomes the section of the
+ * first open key point (Edit before the marker) and covers it; a skipped question leaves it partly covered. Every turn
+ * asks about the next open key point and ends with a `specforge-workshop` block (no question once all are covered).
+ */
+function workshopTurn(prompt: string): MockStep[] {
+  const path = /(?:in|Update) (\S+\.md)/.exec(prompt)?.[1] ?? 'spec/01_intent/intent.md';
+  const points = [...prompt.matchAll(/^- (\w+) \(([^)]+)\): (open|partial|covered)$/gm)].map(([, id, label, state]) => ({
+    id: id!,
+    label: label!,
+    state: state!,
+  }));
+  const steps: MockStep[] = [];
+  const answer = /The user answered:\n([\s\S]*?)\n\n/.exec(prompt)?.[1];
+  const current = points.find((p) => p.state === 'open');
+  const coverage: { keyPointId: string; state: string }[] = [];
+  const changedSections: string[] = [];
+  // US-130: an adopted codebase's intent (as-is + Desired change) is kept; the desired change replaces the placeholder.
+  const adopted = points[0]?.id === 'desired_change';
+  if (/Start the workshop/.test(prompt) && adopted) {
+    // The analysed intent is the starting point; nothing to write yet.
+  } else if (answer && current?.id === 'desired_change') {
+    steps.push({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path: path, old_string: '_Describe the change you want to make._', new_string: `${answer}\n\n${WORKSHOP_MARKER}` },
+    });
+    coverage.push({ keyPointId: current.id, state: 'covered' });
+    changedSections.push(current.label);
+  } else if (/Start the workshop/.test(prompt)) {
+    steps.push({
+      type: 'tool',
+      toolName: 'Write',
+      input: { file_path: path, content: `---\nkind: intent\napproval: draft\n---\n# Intent\n\n${WORKSHOP_MARKER}\n` },
+    });
+  } else if (answer && current) {
+    steps.push({
+      type: 'tool',
+      toolName: 'Edit',
+      input: { file_path: path, old_string: WORKSHOP_MARKER, new_string: `## ${current.label}\n${answer}\n\n${WORKSHOP_MARKER}` },
+    });
+    coverage.push({ keyPointId: current.id, state: 'covered' });
+    changedSections.push(current.label);
+  } else if (/skipped this question/.test(prompt) && current) {
+    coverage.push({ keyPointId: current.id, state: 'partial' });
+  }
+  const handled = new Set(coverage.map((c) => c.keyPointId));
+  const next = points.find((p) => p.state === 'open' && !handled.has(p.id));
+  const block = {
+    question: next
+      ? {
+          text: `What should the intent say about ${next.label.toLowerCase()}?`,
+          keyPointId: next.id,
+          why: `${next.label} is still open.`,
+          suggestions: [`${next.label}: option A`, `${next.label}: option B`],
+        }
+      : null,
+    coverage,
+    changedSections,
+    proposeFinish: !next,
+  };
+  steps.push({ type: 'result', text: `Noted.\n\`\`\`specforge-workshop\n${JSON.stringify(block)}\n\`\`\`\n` });
+  return steps;
+}
+
 export function testAgentScript(request: RunRequest): MockStep[] {
   const { prompt } = request;
+  if (request.kind === 'workshop') return workshopTurn(prompt);
   // US-089: delta generation — a new element with the next free ID, a modified and a deprecated element (Edit), and in
   // the design phase a new ADR (written as Accepted; SpecForge makes it Proposed).
   const delta = /^Generate the delta (requirements|design) for the feature intent \S+ \((FI-\d+)\)/.exec(prompt);
@@ -183,6 +259,18 @@ export function testAgentScript(request: RunRequest): MockStep[] {
       });
     return [...steps, { type: 'result', text: 'Epic and stories written.' }];
   }
+  // US-207: refining one story file adds a line below its description (Edit — a full rewrite of a story is denied).
+  const refinedStory = request.kind === 'refine' ? /Edit only (\S+\/US-\d+[^\s/]*\.md) /.exec(prompt)?.[1] : undefined;
+  if (refinedStory) {
+    return [
+      {
+        type: 'tool',
+        toolName: 'Edit',
+        input: { file_path: refinedStory, old_string: '## Description\n', new_string: '## Description\nRefined with AI.\n' },
+      },
+      { type: 'result', text: 'Story refined.' },
+    ];
+  }
   if (request.kind === 'generate' || request.kind === 'refine') {
     // The target folder below the project's specification root (US-078), or the folder of a refined artifact.
     const target = /Write only files inside (\S+)\//.exec(prompt)?.[1] ?? /Edit only (\S+)\/[^/\s]+\.md /.exec(prompt)?.[1] ?? '';
@@ -195,6 +283,18 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     if (target.endsWith('/04_user_stories/epics'))
       return [write(`${target}/EP-001-accounts.md`, EPIC), { type: 'result', text: 'Epics written.' }];
     if (target.endsWith('/04_user_stories')) {
+      // US-136 AC-1: a fix run ("Ask agent to fix") appends the sections the validation reported missing with Edit — a
+      // full rewrite of an existing story file (with its status line) is denied by the built-in rules.
+      const missing = [...new Set([...prompt.matchAll(/has no "## (.+?)" section/g)].map((m) => m[1]!))];
+      if (missing.length > 0) {
+        const sections = missing.map((section) => `## ${section}\n${section} of this story.\n`).join('');
+        const edits = [...new Set([...prompt.matchAll(/^- (\S+\.md): \S+ has no "## /gm)].map((m) => m[1]!))].map((file): MockStep => {
+          const title = /US-001/.test(file) ? 'Log in' : /US-002/.test(file) ? 'Log out slow' : 'Remember me';
+          const last = `- [ ] ${title} works.\n`;
+          return { type: 'tool', toolName: 'Edit', input: { file_path: file, old_string: last, new_string: `${last}${sections}` } };
+        });
+        return [...edits, { type: 'result', text: 'Missing sections added.' }];
+      }
       return [
         write(`${target}/US-001-log-in.md`, story('US-001', 'Log in')),
         write(
@@ -300,7 +400,20 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     );
     return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ criteria })}\n\`\`\`\n` }];
   }
+  // US-208: the AI review of a story file named `…review…` reports one finding on AC-1.
+  if (request.kind === 'quality_check' && /^Review \S+\/US-\d+[^\s/]*review[^\s/]*\.md for quality/m.test(prompt)) {
+    const finding = {
+      severity: 'minor',
+      element: 'AC-1',
+      category: 'testability',
+      explanation: 'AC-1 is not measurable.',
+      suggestedFix: 'Name the limit.',
+    };
+    return [{ type: 'result', text: `\`\`\`specforge-result\n${JSON.stringify({ findings: [finding] })}\n\`\`\`\n` }];
+  }
   if (request.kind === 'quality_check') return [{ type: 'result', text: '```specforge-result\n{"findings":[]}\n```\n' }];
+  // US-209 AC-5: a two-part split for stories titled with `split`.
+  if (request.kind === 'split') return [{ type: 'result', text: splitReport(splitTitle(prompt)) }];
   // US-111 AC-3: two options for an open question, the second recommended.
   if (request.kind === 'decision_options') {
     const options = [
@@ -345,6 +458,11 @@ export function testAgentScript(request: RunRequest): MockStep[] {
     if (cost) steps.push({ type: 'usage', usage: { costUsd: Number(cost), inputTokens: 1000, outputTokens: 100 } });
     // US-107 (FR-070): stories about the session all edit the same file, so parallel runs overlap.
     if (/\bsession\b/i.test(title)) steps.push(write('src/auth/session.ts', `export const session = '${id}';\n`));
+    // US-176: in a pipeline pass only the first stage asks and assumes; later stages (Stage 2 of n …) just work.
+    const laterStage = Number(/^Stage (\d+) of \d+ /.exec(prompt)?.[1] ?? 1) > 1;
+    // US-157 AC-4: "ask" raises one blocking question, "ask3" three in one batch.
+    if (!laterStage && /\bask\b/i.test(title)) steps.push({ type: 'ask', questions: [scriptedQuestion(1)] });
+    if (!laterStage && /\bask3\b/i.test(title)) steps.push({ type: 'ask', questions: [1, 2, 3].map(scriptedQuestion) });
     if (/\bhang\b/i.test(title)) return [...steps, { type: 'hang' }];
     // US-078: a probe story also tries to write below `docs/spec` (denied where that is the specification root) and
     // into a top-level `spec/` folder (allowed there, e.g. RSpec tests).
@@ -357,10 +475,44 @@ export function testAgentScript(request: RunRequest): MockStep[] {
         steps.push({ type: 'delay', ms: 80 });
       }
     }
-    return [...steps, { type: 'result', text: RESULT(`${id} implemented.`) }];
+    // US-122 AC-4: every definition-of-done item is reported; a title with "unmet" reports the first one as not met.
+    const first = dodItemIds(request)[0];
+    const dod = dodReport(request, /\bunmet\b/i.test(title) && first ? { [first]: 'not_met' } : {});
+    // US-151 AC-5: one decision citing the skill's first rule; "deviate" declares a deviation, "unknownrule" adds a
+    // decision citing a rule the skill does not declare.
+    const decisions = decisionReport(request, { deviate: /\bdeviate\b/i.test(title), unknownRule: /\bunknownrule\b/i.test(title) });
+    // "assume" decides two non-blocking questions itself and reports them as assumptions (US-161 shape).
+    const assumptions = !laterStage && /\bassume\b/i.test(title) ? SCRIPTED_ASSUMPTIONS : undefined;
+    const result = { outcome: 'success', summary: `${id} implemented.`, dod, decisions, ...(assumptions ? { assumptions } : {}) };
+    // US-161 AC-1: the first assumption is also printed live, as a real agent may do.
+    const live: MockStep[] = assumptions ? [{ type: 'output', text: `specforge-assumption: ${JSON.stringify(assumptions[0])}` }] : [];
+    return [...steps, ...live, { type: 'result', text: structuredResult(result) }];
   }
+  // US-136 AC-4: a key containing "no-credit" fails the connection test like an account without credit.
+  if (request.kind === 'connection_test' && /no-credit/.test(request.config.env?.ANTHROPIC_API_KEY ?? ''))
+    return [{ type: 'fail', reason: 'Your credit balance is too low to access the Anthropic API.' }];
   return [{ type: 'result', text: 'PONG' }];
 }
+
+/** A blocking question of the scripted agent (US-157): two options, the first recommended, own answers allowed. */
+function scriptedQuestion(n: number): QuestionAskItem {
+  return {
+    text: `Scripted question ${n}: which storage should the story use?`,
+    why: 'The acceptance criteria name no storage.',
+    ruleIds: [],
+    options: [
+      { id: 'a', label: 'SQLite', tradeoffs: 'One local file.' },
+      { id: 'b', label: 'Files', tradeoffs: 'No database.' },
+    ],
+    recommendedOptionId: 'a',
+    allowOwn: true,
+  };
+}
+
+const SCRIPTED_ASSUMPTIONS = [
+  { question: 'Which date format should the list use?', chosen: 'ISO 8601', rationale: 'Matches the existing API.', rules: [] },
+  { question: 'Should empty lists show a hint?', chosen: 'Yes', rationale: 'Other areas do the same.', rules: [] },
+];
 
 /** The scripted agent reports its provider and model like a real runtime (US-108). */
 const MODEL_STEP: MockStep = { type: 'model', provider: 'Scripted test agent', model: 'test-model' };

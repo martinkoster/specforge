@@ -9,7 +9,8 @@ describe('US-009 AC-4 (support): main finds preload, core and page in both layou
 
     expect(appPaths(here, false)).toEqual({
       preload: join(here, 'preload.cjs'),
-      core: join('/repo', 'packages', 'core', 'dist', 'main.js'),
+      // US-147: the core runs from its esbuild bundle in development too (module loading as in the installers).
+      core: join('/repo', 'packages', 'core', 'dist', 'core.bundle.js'),
       page: join('/repo', 'packages', 'ui', 'dist', 'app', 'index.html'),
     });
   });

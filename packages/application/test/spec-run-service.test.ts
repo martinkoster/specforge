@@ -592,3 +592,151 @@ describe('US-080: analyse an adopted codebase into draft specifications', () => 
     });
   });
 });
+
+describe('US-160: questions of specification and analysis runs', () => {
+  function questionSetup(open = 0) {
+    const asked: unknown[] = [];
+    const cancelled: string[] = [];
+    let openCount = open;
+    const s = setup({
+      questions: {
+        ask: async (ctx) => (asked.push(ctx), []),
+        cancelRun: (runId) => {
+          cancelled.push(runId);
+          openCount = 0;
+        },
+        openCount: () => openCount,
+      },
+    });
+    return { ...s, asked, cancelled, setOpen: (n: number) => (openCount = n) };
+  }
+
+  it('AC-1: generate and analyze runs relay questions without a story', async () => {
+    const s = questionSetup();
+    await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'Generate.' });
+    await s.adapter.hooks.onQuestion!({ questions: [] });
+    expect(s.asked).toEqual([expect.objectContaining({ runId: 'run-1', projectId: 'p1', storyId: null })]);
+  });
+
+  it('AC-4: Keep is refused while questions of the ended run are open', async () => {
+    const s = questionSetup(2);
+    const started = await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'Generate.' });
+    const runId = started.ok ? started.runId : '';
+    s.adapter.fail('SpecForge was closed.');
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId)).resolves.toEqual({
+      ok: false,
+      reason: '2 questions of this run are still open. Answer them or keep without answers.',
+    });
+    expect(s.service.review(runId)!.state).toBe('failed');
+    expect(s.cancelled).toEqual([]);
+  });
+
+  it('AC-4: Keep works once the questions are answered', async () => {
+    const s = questionSetup(1);
+    const started = await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'Generate.' });
+    const runId = started.ok ? started.runId : '';
+    s.adapter.complete();
+    await finished(s.service, runId);
+    s.setOpen(0);
+    await expect(s.service.keep(runId)).resolves.toEqual({ ok: true });
+  });
+
+  it('AC-4: Keep without answers cancels the open questions and keeps the changes', async () => {
+    const s = questionSetup(1);
+    const started = await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'Generate.' });
+    const runId = started.ok ? started.runId : '';
+    s.adapter.complete();
+    await finished(s.service, runId);
+    await expect(s.service.keep(runId, { withoutAnswers: true })).resolves.toEqual({ ok: true });
+    expect(s.cancelled).toEqual([runId]);
+    expect(s.service.review(runId)!.state).toBe('kept');
+  });
+
+  it('AC-4: Discard cancels the open questions of the run', async () => {
+    const s = questionSetup(1);
+    const started = await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'Generate.' });
+    const runId = started.ok ? started.runId : '';
+    s.adapter.complete();
+    await finished(s.service, runId);
+    await expect(s.service.discard(runId)).resolves.toEqual({ ok: true });
+    expect(s.cancelled).toEqual([runId]);
+  });
+
+  it('AC-4: the review reports the number of open questions', async () => {
+    const s = questionSetup(3);
+    const started = await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'Generate.' });
+    const runId = started.ok ? started.runId : '';
+    expect(s.service.openQuestions(runId)).toBe(3);
+    expect(setup().service.openQuestions(runId)).toBe(0);
+  });
+});
+
+describe('US-207 AC-3/AC-4: Keep of a refined story guards Ready stories', () => {
+  const STORY = 'spec/04_user_stories/US-001-login.md';
+  function storySetup(status: 'ready' | 'backlog') {
+    const marked: Array<{ paths: readonly string[]; backToBacklog: readonly string[] }> = [];
+    const s = setup({
+      snapshots: {
+        capture: async () => 'snap-1',
+        changes: async () => [{ path: STORY, change: 'M' }],
+        restore: async () => undefined,
+      },
+      readyStories: (_p, paths) => (status === 'ready' && paths.includes(STORY) ? [{ storyId: 'US-001', path: STORY }] : []),
+      approvals: {
+        markDraftAfterAiChange: async (_p, paths, _runId, options) =>
+          void marked.push({ paths, backToBacklog: options?.backToBacklog ?? [] }),
+      },
+    });
+    return { ...s, marked };
+  }
+
+  it('AC-3: Keep of a change to a Ready story asks to send it back to Backlog first', async () => {
+    const s = storySetup('ready');
+    const { runId } = (await s.service.refine({ projectId: 'p1', path: STORY, instruction: 'Sharpen AC-2.' })) as { runId: string };
+    s.adapter.complete();
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId)).resolves.toEqual({
+      ok: false,
+      confirm: 'back_to_backlog',
+      stories: ['US-001'],
+      reason: 'US-001 goes back to Backlog until you approve it again.',
+    });
+    expect(s.marked).toEqual([]);
+    expect(s.service.review(runId)?.state).toBe('open');
+  });
+
+  it('AC-3: keeping with backToBacklog writes Draft and the Backlog status together', async () => {
+    const s = storySetup('ready');
+    const { runId } = (await s.service.refine({ projectId: 'p1', path: STORY, instruction: 'Sharpen AC-2.' })) as { runId: string };
+    s.adapter.complete();
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId, { backToBacklog: true })).resolves.toEqual({ ok: true });
+    expect(s.marked).toEqual([{ paths: [STORY], backToBacklog: [STORY] }]);
+  });
+
+  it('AC-4: Keep of a Backlog story only sets Draft', async () => {
+    const s = storySetup('backlog');
+    const { runId } = (await s.service.refine({ projectId: 'p1', path: STORY, instruction: 'Sharpen AC-2.' })) as { runId: string };
+    s.adapter.complete();
+    await finished(s.service, runId);
+
+    await expect(s.service.keep(runId)).resolves.toEqual({ ok: true });
+    expect(s.marked).toEqual([{ paths: [STORY], backToBacklog: [] }]);
+  });
+});
+
+describe('US-207 AC-2: an active spec run can be cancelled from the drawer', () => {
+  it('cancels the agent; the review ends cancelled', async () => {
+    const s = setup();
+    const { runId } = (await s.service.start({ projectId: 'p1', target: 'requirements', instruction: 'x' })) as { runId: string };
+    await vi.waitFor(() => expect(s.adapter.requests).toHaveLength(1));
+
+    await expect(s.service.cancel(runId)).resolves.toEqual({ ok: true });
+    expect((await finished(s.service, runId)).state).toBe('cancelled');
+    await expect(s.service.cancel(runId)).resolves.toEqual({ ok: false, reason: `Run ${runId} is not active.` });
+  });
+});

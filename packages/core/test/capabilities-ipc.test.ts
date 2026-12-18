@@ -93,8 +93,10 @@ describe('US-013 over IPC', () => {
 
     available = false;
     expect(await client.command('capabilities.refresh', {})).toMatchObject({ aiAvailable: false });
-    await waitFor(async () => (changes.length > 0 ? true : undefined));
-    expect(changes).toEqual([false]);
+    // The startup health check's event (AI available) may still arrive first; the loss is published last and stays.
+    await waitFor(async () => (changes.at(-1) === false ? true : undefined));
+    expect(changes.slice(changes.indexOf(false))).toEqual([false]);
+    expect(await client.query('capabilities.get', {})).toMatchObject({ aiAvailable: false });
 
     expect((await client.query('runs.list', { projectId })).find((r) => r.id === run.id)).toMatchObject({ status: 'running' });
     await expect(
@@ -141,6 +143,10 @@ describe('US-045: the Claude Code adapter in the core', () => {
     db.close();
 
     const second = await start();
+    // US-145: the stored capabilities of the last start come first (unverified); this start's check follows.
+    await vi.waitFor(async () => expect(await second.client.query('capabilities.get', {})).toMatchObject({ verified: true }), {
+      timeout: 30_000,
+    });
     expect(await second.client.query('capabilities.get', {})).toMatchObject({ agentAvailable: true, aiAvailable: true, missing: null });
   });
 });

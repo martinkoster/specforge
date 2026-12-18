@@ -90,6 +90,17 @@ describe('US-061: dashboard read model', () => {
   });
 });
 
+describe('US-190 AC-2 (FR-164): supporting files stay off the dashboard', () => {
+  it('leaves supporting files out of the artifact list', () => {
+    const d = buildDashboard({
+      ...input,
+      artifacts: [...input.artifacts, { path: 'spec/04_user_stories/README.md', kind: 'supporting', approval: 'draft', impacted: false }],
+    });
+    expect(d.artifacts.flatMap((g) => g.items.map((i) => i.path))).not.toContain('spec/04_user_stories/README.md');
+    expect(d.artifacts.flatMap((g) => g.items.map((i) => i.path))).toContain('spec/04_user_stories/US-001.md');
+  });
+});
+
 describe('US-078 AC-1: dashboard artifacts below the specification root', () => {
   it('groups artifacts by the phase folders of docs/spec', () => {
     const d = buildDashboard({

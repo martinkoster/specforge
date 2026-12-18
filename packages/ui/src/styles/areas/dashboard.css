@@ -1,10 +1,23 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Project dashboard (UF-12, US-074, ui_design_concept.md §4.2): next-step callout and widget cards in a responsive grid. */
 @layer areas {
+  /* Focus zone (US-141): the next step and chips for everything waiting for the user. */
+  .focus-zone {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-bottom: var(--space-5);
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
   .next-step {
     align-items: center;
-    margin-bottom: var(--space-5);
-    padding: var(--space-4) var(--space-5);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
   }
 
   .next-step .callout-text {
@@ -12,15 +25,68 @@
     color: var(--text-muted);
   }
 
-  .dashboard-grid {
+  .focus-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .focus-chips:not(:has(button)) {
+    display: none;
+  }
+
+  .focus-chip-slot:not(:has(button)) {
+    display: none;
+  }
+
+  .focus-chip {
+    border-radius: var(--radius-full);
+  }
+
+  .focus-chip[aria-expanded='true'] {
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .focus-zone .setup-checklist {
+    margin: 0;
+  }
+
+  .focus-nothing {
+    margin: 0;
+  }
+
+  /* US-142 (FR-135): progress and context columns, artifacts and activity below; one column below 1280 px. */
+  .dashboard-columns {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
 
-  .dashboard-grid > .skeleton {
-    grid-column: 1 / -1;
+  .dashboard-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .dashboard-bottom {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+    margin-top: var(--space-4);
+  }
+
+  @media (max-width: 1279px) {
+    .dashboard-columns,
+    .dashboard-bottom {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .dashboard-widget {
@@ -102,66 +168,31 @@
 }
 
 @layer areas {
-  /* Project chat (UF-13): messages as cards with an author label. */
-  .chat-panel {
-    margin-bottom: var(--space-5);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
+  /* US-142 AC-4: an empty widget shrinks to one line (icon and title side by side). */
+  .dashboard-widget .empty-state-compact {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: var(--space-1) 0;
+    text-align: left;
   }
 
-  .chat-panel > summary {
-    font-weight: var(--weight-semibold);
-    cursor: pointer;
+  .dashboard-widget .empty-state-compact .empty-state-icon {
+    flex: none;
   }
 
-  .chat-panel ul[role='log'] {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin: var(--space-3) 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .chat-message {
-    max-width: 48rem;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-subtle);
-  }
-
-  .chat-user {
-    align-self: flex-end;
-    border-color: var(--accent-subtle);
-    background: var(--accent-subtle);
-  }
-
-  .chat-error {
-    border-color: var(--danger);
-  }
-
-  .chat-author {
-    display: block;
-    margin-bottom: var(--space-1);
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
-  }
-
-  .chat-message p {
+  /* Chat card (US-140): the latest thread and the first line of its last answer. */
+  .chat-card-title {
     margin: 0;
-    white-space: pre-wrap;
+    font-weight: var(--weight-semibold);
   }
 
-  .recommendation {
-    margin-top: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border-left: 3px solid var(--info);
-    border-radius: var(--radius-sm);
-    background: var(--info-subtle);
+  .chat-card-answer {
+    display: -webkit-box;
+    margin: var(--space-1) 0 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--text-muted);
   }
 
   /* Usage widget (US-109) */
@@ -177,5 +208,30 @@
 
   .usage-phases td {
     padding-right: var(--space-3);
+  }
+
+  /* Project setup checklist (US-132, UF-24). */
+  .setup-checklist {
+    margin-bottom: var(--space-4);
+  }
+
+  .setup-items {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .setup-item {
+    display: grid;
+    grid-template-columns: minmax(8rem, 12rem) auto minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .setup-item-label {
+    font-weight: var(--weight-medium);
   }
 }

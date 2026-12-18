@@ -65,7 +65,15 @@ describe('US-108 AC-1: the execution boundary in Settings', () => {
     const session = await fakeCore({
       'setup.environment': async () => ({
         runtime: { status: 'ok', path: '/opt/claude', version: '2.2.0', verified: true, detail: 'ok' },
-        provider: { status: 'ok', kind: 'bedrock', label: 'Amazon Bedrock', connection: 'ok', settings: [], fields: {} },
+        provider: {
+          status: 'ok',
+          kind: 'bedrock',
+          label: 'Amazon Bedrock',
+          connection: 'ok',
+          settings: [],
+          fields: {},
+          suggestedKeyName: 'specforge-test',
+        },
         git: { status: 'ok', version: '2.56.0', detail: 'x' },
         rules: { count: 0 },
       }),

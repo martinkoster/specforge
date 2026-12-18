@@ -1,0 +1,2 @@
+# Generated from packages/skills/skills/*/SKILL.md (pnpm gen:skills)
+packages/skills/src/base-skills.generated.ts

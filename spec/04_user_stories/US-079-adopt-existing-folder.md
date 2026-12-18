@@ -20,6 +20,7 @@ As a **SpecForge user**, I want to **adopt a folder that already contains code a
 - [x] AC-5: A subfolder of a Git repository is rejected with "Choose the repository root"; a folder that meanwhile contains `.specforge/project.yaml` is opened as an existing project.
 
 ## Technical Notes
+- Release 4 (D43, 2026-12-15): the refusal of a non-empty specification folder in AC-3 is replaced by an import mode when the folder contains Markdown files (FR-153, UC-060, US-179); a folder without Markdown files keeps the AC-3 behaviour.
 - Related design document: spec/03_design/functional_design/use_cases.md UC-029, UC-030; user_flows.md UF-01b; business_processes.md BP-05; service_design.md ProjectService
 - Related requirements: FR-079, FR-077, FR-001
 - Release: R2

@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// Artifact split view: CodeMirror editor and rendered preview; atomic save with conflict handling (US-025, US-021);
-// *Compare with baseline…* (US-096 AC-3); *History* with revision compare (US-106).
-import { StatusBadge } from '../components/index.js';
+// Artifact editor: the rendered Markdown editable with the source one tab away (US-219, FR-183); atomic save with conflict handling (US-025, US-021);
+// *Compare with baseline…* (US-096 AC-3); *History* with revision compare (US-106); a save of an approved artifact that
+// adds new scope suggests a feature intent first (US-137, FR-114).
+import { addedScope } from '@specforge/domain';
+import { Dialog, StatusBadge } from '../components/index.js';
 import { useEffect, useState } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { ConflictDialog } from '../documents/ConflictDialog.js';
 import { DiffView } from '../review/DiffView.js';
 import { ArtifactHistory, type ArtifactHistoryProps } from './ArtifactHistory.js';
-import { MarkdownEditor } from './MarkdownEditor.js';
-import { MarkdownPreview } from './MarkdownPreview.js';
+import { MarkdownDocumentEditor } from '../markdown/MarkdownDocumentEditor.js';
+import type { RenderedEditor } from '../markdown/milkdown.js';
 import { useSpecLayout } from './spec-layout-context.js';
 
 type SaveResult = CommandOutput<'artifact.save'>;
@@ -33,6 +35,12 @@ export interface ArtifactEditorProps {
   onCompare?(tag: string): Promise<{ before: string | null; after: string | null }>;
   /** Revisions of the artifact and their content (US-106); *History* is shown when given. */
   history?: Pick<ArtifactHistoryProps, 'list' | 'compare'>;
+  /** US-137: *Create feature* for a direct edit that adds new scope; the suggestion is shown only when given. */
+  onCreateFeature?(addedText: string): void;
+  /** Opens an element named in the front matter's properties bar (US-218). */
+  onOpenElement?(id: string): void;
+  /** The rendered editor once mounted (tests). */
+  onRenderedReady?(editor: RenderedEditor): void;
 }
 
 export function ArtifactEditor({
@@ -47,6 +55,9 @@ export function ArtifactEditor({
   baselines = [],
   onCompare,
   history,
+  onCreateFeature,
+  onOpenElement,
+  onRenderedReady,
 }: ArtifactEditorProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [compared, setCompared] = useState<{ tag: string; before: string } | null>(null);
@@ -60,7 +71,17 @@ export function ArtifactEditor({
   const [conflict, setConflict] = useState<Conflict | undefined>();
   const [status, setStatus] = useState<'clean' | 'dirty' | 'saving' | 'saved'>('clean');
   const [error, setError] = useState<string | undefined>();
+  /** US-137: the text a save would add as new scope, while the suggestion is open. */
+  const [newScope, setNewScope] = useState<string | null>(null);
   const dirty = content !== base.content;
+
+  /** Save as the user asked: an approved artifact that gains new scope asks first (AC-1); corrections save at once (AC-3). */
+  const requestSave = (): void => {
+    const scope =
+      approval === 'approved' && onCreateFeature ? addedScope(base.content, content, { mainIntent: path === layout.intentPath }) : null;
+    if (scope) setNewScope(scope.added);
+    else void save(base.hash);
+  };
 
   const save = async (expectedHash: string | null): Promise<void> => {
     setStatus('saving');
@@ -85,7 +106,7 @@ export function ArtifactEditor({
     const onKey = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (dirty && status !== 'saving') void save(base.hash);
+        if (dirty && status !== 'saving' && newScope === null) requestSave();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -113,7 +134,7 @@ export function ArtifactEditor({
         {openFindings > 0 && (
           <StatusBadge status="warning" label={openFindings === 1 ? '1 open finding' : `${openFindings} open findings`} />
         )}
-        <button className="btn btn-secondary" type="button" disabled={!dirty || status === 'saving'} onClick={() => void save(base.hash)}>
+        <button className="btn btn-secondary" type="button" disabled={!dirty || status === 'saving'} onClick={requestSave}>
           Save
         </button>
         <span aria-live="polite">{dirty ? 'Unsaved changes' : status === 'saved' ? 'Saved' : ''}</span>
@@ -168,14 +189,54 @@ export function ArtifactEditor({
         />
       )}
       {error && <p role="alert">{error}</p>}
-      <div className="split">
-        <section aria-label="Editor">
-          <MarkdownEditor value={content} onChange={setContent} label={`Edit ${path}`} focusLine={focusLine} />
-        </section>
-        <section aria-label="Preview">
-          <MarkdownPreview markdown={content} />
-        </section>
+      <div className="artifact-document">
+        <MarkdownDocumentEditor
+          value={content}
+          onChange={setContent}
+          label={`Edit ${path}`}
+          focusLine={focusLine}
+          {...(onOpenElement ? { onOpenElement } : {})}
+          {...(onRenderedReady ? { onRenderedReady } : {})}
+        />
       </div>
+      {newScope !== null && (
+        <Dialog
+          role="alertdialog"
+          title="This adds new scope — create a feature intent?"
+          description="New requirements or sections usually belong in a feature intent, so their impact is analysed first. You can still save the edit directly."
+          onClose={() => setNewScope(null)}
+          footer={
+            <>
+              <button className="btn btn-secondary" type="button" onClick={() => setNewScope(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => {
+                  setNewScope(null);
+                  void save(base.hash);
+                }}
+              >
+                Save anyway
+              </button>
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => {
+                  const added = newScope;
+                  setNewScope(null);
+                  onCreateFeature?.(added);
+                }}
+              >
+                Create feature
+              </button>
+            </>
+          }
+        >
+          <pre className="new-scope-text">{newScope}</pre>
+        </Dialog>
+      )}
       {conflict && (
         <ConflictDialog
           path={path}

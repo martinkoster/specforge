@@ -125,6 +125,7 @@ describe('US-034 AC-1: trace of a story from the board', () => {
     const renderDetails = vi.fn((storyId: string) => <section aria-label="Trace">Trace of {storyId}</section>);
     render(<KanbanBoard board={board} onMove={vi.fn()} renderDetails={renderDetails} />);
     await userEvent.click(screen.getByRole('button', { name: 'Open US-001' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('tab', { name: 'Trace' }));
     expect(within(screen.getByRole('dialog')).getByRole('region', { name: 'Trace' })).toHaveTextContent('Trace of US-001');
   });
 });
@@ -149,5 +150,69 @@ describe('US-058 AC-1: the decision stays visible after approval', () => {
     render(<KanbanBoard board={board} onMove={vi.fn()} renderReview={renderReview} />);
     await userEvent.click(screen.getByRole('button', { name: 'Open US-001' }));
     expect(screen.queryByRole('region', { name: 'Merge instructions' })).not.toBeInTheDocument();
+  });
+});
+
+describe('US-167: stage actions on the card', () => {
+  const stageBoard = (stage: NonNullable<BoardData['columns'][number]['cards'][number]['stage']>, subState: 'stage_done' | 'failed') => ({
+    ...board,
+    columns: board.columns.map((c) =>
+      c.status === 'in_progress'
+        ? {
+            ...c,
+            cards: [
+              card('US-007', 'in_progress', {
+                subState,
+                statusNotice: subState === 'failed' ? 'Build did not start automatically.' : null,
+                stage,
+              }),
+            ],
+          }
+        : c,
+    ),
+  });
+  const plan = { id: 'plan', name: 'Plan', seq: 1, total: 2 };
+
+  it('AC-3: a waiting stage offers Move to <next stage>; AC-2: Back to Ready', async () => {
+    const onStageAction = vi.fn(async () => ({ ok: true as const }));
+    render(
+      <KanbanBoard
+        board={stageBoard({ ...plan, moveTo: { id: 'build', name: 'Build' }, continueAnyway: false, backToReady: true }, 'stage_done')}
+        onMove={vi.fn()}
+        onStageAction={onStageAction}
+      />,
+    );
+    const article = screen.getByRole('article', { name: 'US-007 Story US-007' });
+    expect(within(article).getByText('Stage 1 of 2 · Plan')).toBeInTheDocument();
+    expect(within(article).queryByRole('button', { name: 'Continue anyway with US-007' })).not.toBeInTheDocument();
+    await userEvent.click(within(article).getByRole('button', { name: 'Move US-007 to Build' }));
+    expect(onStageAction).toHaveBeenLastCalledWith('US-007', { kind: 'moveTo', stageId: 'build' });
+    await userEvent.click(within(article).getByRole('button', { name: 'Back to Ready: US-007' }));
+    expect(onStageAction).toHaveBeenLastCalledWith('US-007', { kind: 'backToReady' });
+  });
+
+  it('AC-2: a stopped gate shows the reason and Continue anyway; a refusal is shown', async () => {
+    const onStageAction = vi.fn(async () => ({ ok: false as const, reason: 'Not now.' }));
+    render(
+      <KanbanBoard
+        board={stageBoard({ ...plan, moveTo: null, continueAnyway: true, backToReady: true }, 'failed')}
+        onMove={vi.fn()}
+        onStageAction={onStageAction}
+      />,
+    );
+    const article = screen.getByRole('article', { name: 'US-007 Story US-007' });
+    expect(within(article).getByText('Build did not start automatically.')).toBeInTheDocument();
+    await userEvent.click(within(article).getByRole('button', { name: 'Continue anyway with US-007' }));
+    expect(onStageAction).toHaveBeenCalledWith('US-007', { kind: 'continueAnyway' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('US-007: Not now.');
+  });
+});
+
+describe('US-174 AC-3: a story linked from elsewhere opens in its drawer', () => {
+  it('opens the drawer of initialOpenStory and reports it shown', async () => {
+    const onStoryShown = vi.fn();
+    render(<KanbanBoard board={board} onMove={vi.fn()} initialOpenStory="US-002" onStoryShown={onStoryShown} />);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('US-002');
+    expect(onStoryShown).toHaveBeenCalled();
   });
 });

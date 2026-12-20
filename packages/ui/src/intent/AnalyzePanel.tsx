@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Codebase analysis on the Intent screen (US-080, UC-030): start an `analyze` run (optionally limited to folders),
 // follow it and review the current-state drafts with Keep / Discard.
+import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
-import { ReviewChangesDialog, type SpecReview } from '../specs/ReviewChangesDialog.js';
+import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from '../specs/ReviewChangesDialog.js';
 
 export interface AnalyzePanelProps {
   session: CoreSession;
@@ -69,13 +70,20 @@ export function AnalyzePanel({ session, projectId, aiDisabledReason, onChanged }
     await load(started.runId);
   };
 
-  const decide = (action: 'specs.keep' | 'specs.discard') => async () => {
-    const result = await session.client().command(action, { runId: review!.runId });
-    if (!result.ok) throw new Error(result.reason);
-    setShowReview(false);
-    setReview(null);
-    onChanged();
-  };
+  // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
+  const decide =
+    (action: 'specs.keep' | 'specs.discard') =>
+    async (options: KeepOptions = {}) => {
+      const runId = review!.runId;
+      const result =
+        action === 'specs.keep'
+          ? await session.client().command('specs.keep', { runId, ...options })
+          : await session.client().command('specs.discard', { runId });
+      if (!result.ok) throw keepError(result);
+      setShowReview(false);
+      setReview(null);
+      onChanged();
+    };
 
   const fix = async () => {
     const result = await session.client().command('specs.fix', { runId: review!.runId });
@@ -89,7 +97,9 @@ export function AnalyzePanel({ session, projectId, aiDisabledReason, onChanged }
     <section className="analyze-panel" aria-label="Codebase analysis">
       {error && <p role="alert">{error}</p>}
       {review?.state === 'running' ? (
-        <p role="status">Analysing the codebase… the drafts are written to {review.target}/.</p>
+        <p role="status">
+          Analysing the codebase… the drafts are written to {review.target}/. <RunQuestionsChip runId={review.runId} />
+        </p>
       ) : review ? (
         <p role="status">
           The analysis drafts are waiting for your review.{' '}

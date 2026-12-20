@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
+import { BASE_SKILLS, BASE_SKILLS_VERSION } from '@specforge/skills';
 import { describe, expect, it } from 'vitest';
-import { assembleContext, extractElementSection, type ContextInput } from '../src/index.js';
+import {
+  assembleContext,
+  extractElementSection,
+  resolveSkills,
+  resolveStage,
+  type ContextInput,
+  type StageHandoverEntry,
+} from '../src/index.js';
 
 const input = (overrides: Partial<ContextInput> = {}): ContextInput => ({
   story: {
@@ -85,7 +93,7 @@ describe('US-050 AC-2: deterministic truncation within a budget', () => {
   it('keeps the story and rules complete and reduces linked elements to titles when the budget is small', () => {
     const long = 'x'.repeat(5000);
     const small = input({
-      budget: 2500,
+      budget: assembleContext(input()).systemAppend.length + 2500,
       linked: [
         { id: 'FR-010', title: 'Big', path: 'spec/02_requirements/fr.md', text: `### FR-010: Big\n${long}` },
         { id: 'FR-002', title: 'Small', path: 'spec/02_requirements/fr.md', text: '### FR-002: Small\nshort text' },
@@ -174,5 +182,90 @@ describe('US-107 AC-2: overlaps in the context of correction rounds (FR-045, FR-
       '## Overlapping changes\nThese stories change the same files on their own branches; keep your changes compatible:\n- US-004 Session timeout: src/auth/session.ts',
     );
     expect(assembleContext(input()).prompt).not.toContain('## Overlapping changes');
+  });
+});
+
+const stageSkill = (name: string) =>
+  resolveStage(resolveSkills({ base: BASE_SKILLS, baseVersion: BASE_SKILLS_VERSION, projectFiles: [] }), name)!;
+
+const handover = (stageName: string, overrides: Partial<StageHandoverEntry> = {}): StageHandoverEntry => ({
+  stageId: stageName.toLowerCase(),
+  stageName,
+  skillName: 'design-story',
+  outcome: 'success',
+  summary: `${stageName} summary.`,
+  plan: `## Steps\n1. ${stageName} plan step.`,
+  decisions: [{ text: 'Store sessions in SQLite.', ruleIds: ['DS-2'] }],
+  questions: [{ text: 'Which database?', answer: 'SQLite' }],
+  assumptions: [
+    { question: 'Port?', chosen: '8080', state: 'confirmed', override: null },
+    { question: 'Locale?', chosen: 'en', state: 'overridden', override: 'de' },
+  ],
+  diff: { files: 2, additions: 10, deletions: 3, paths: ['src/a.ts', 'src/b.ts'] },
+  ...overrides,
+});
+
+describe('US-166 AC-3: stage runs get the stage skill and a handover from the earlier stages', () => {
+  it('the stage skill replaces the implementation skill; the task names the stage; a read-only stage says so', () => {
+    const skill = stageSkill('design-story');
+    const result = assembleContext(
+      input({ stage: { id: 'design', name: 'Design', seq: 1, total: 3, writeScope: 'none', skill, handover: [] } }),
+    );
+    expect(result.prompt).toMatch(/^Stage 1 of 3 \(Design\) of user story US-002: Signup\./);
+    expect(result.prompt).toMatch(/read-only stage/);
+    expect(result.systemAppend).toContain('DS-6');
+    expect(result.skills).toEqual([skill.uses]);
+    expect(result.dod).toEqual(skill.dod);
+  });
+
+  it('the handover lists summary, plan, decisions, answered questions, assumptions with their state and diff statistics', () => {
+    const result = assembleContext(
+      input({
+        stage: {
+          id: 'build',
+          name: 'Build',
+          seq: 2,
+          total: 3,
+          writeScope: 'code',
+          skill: stageSkill('implementation'),
+          handover: [handover('Design', { diff: { files: 0, additions: 0, deletions: 0, paths: [] } })],
+        },
+      }),
+    );
+    expect(result.prompt).toMatch(/^Stage 2 of 3 \(Build\)/);
+    const section = result.prompt.slice(result.prompt.indexOf('## Handover from earlier stages'));
+    expect(section).toContain('### Stage Design (design-story): success');
+    expect(section).toContain('Design summary.');
+    expect(section).toContain('1. Design plan step.');
+    expect(section).toContain('- Store sessions in SQLite. [DS-2]');
+    expect(section).toContain('- Which database? → SQLite');
+    expect(section).toContain('- Port? → 8080 (confirmed)');
+    expect(section).toContain('- Locale? → en (overridden by the user: de)');
+    expect(section).toContain('No file changes.');
+    const tested = assembleContext(
+      input({
+        stage: { id: 'test', name: 'Test', seq: 3, total: 3, writeScope: 'code', skill: stageSkill('test'), handover: [handover('Build')] },
+      }),
+    );
+    expect(tested.prompt).toContain('Changes: 2 files, +10 −3 (src/a.ts, src/b.ts)');
+  });
+
+  it('over budget the oldest entries are cut to their summaries first; the stage skill is never cut', () => {
+    const skill = stageSkill('test');
+    const long = 'x'.repeat(3000);
+    const entries = [handover('Design', { plan: long }), handover('Build', { plan: `${long}y` })];
+    const base = assembleContext(
+      input({ linked: [], stage: { id: 'test', name: 'Test', seq: 3, total: 3, writeScope: 'code', skill, handover: [] } }),
+    );
+    const budget = base.prompt.length + base.systemAppend.length + 4500;
+    const result = assembleContext(
+      input({ linked: [], budget, stage: { id: 'test', name: 'Test', seq: 3, total: 3, writeScope: 'code', skill, handover: entries } }),
+    );
+    expect(result.truncated).toBe(true);
+    expect(result.prompt).toContain('Design summary.');
+    expect(result.prompt).not.toContain(`${long}\n`);
+    expect(result.prompt).toContain(`${long}y`);
+    expect(result.prompt).toMatch(/Design.*shortened to its summary \(context budget\)/);
+    expect(result.systemAppend).toBe(base.systemAppend);
   });
 });

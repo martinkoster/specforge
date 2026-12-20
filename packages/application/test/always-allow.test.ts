@@ -49,3 +49,21 @@ describe('US-053 AC-1: "Always allow for this project"', () => {
     });
   });
 });
+
+describe('US-127 AC-2: "Always allow for this workshop"', () => {
+  it('scopes the rule of a workshop run to its intent file', () => {
+    expect(
+      alwaysAllowRule(
+        pending({
+          runKind: 'workshop',
+          toolName: 'Write',
+          input: { file_path: '/ws/spec/01_intent/intent.md' },
+          writeScope: 'spec/01_intent/intent.md',
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      rule: expect.objectContaining({ toolName: '*', appliesTo: 'spec', pattern: '**/spec/01_intent/intent.md', scope: 'project' }),
+    });
+  });
+});

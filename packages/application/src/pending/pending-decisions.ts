@@ -14,7 +14,9 @@ export interface Recommendation {
 export type PendingItem =
   | { kind: 'permission'; permission: PendingPermission }
   | { kind: 'failed' | 'interrupted' | 'blocked' | 'review' | 'epic_review'; detail: string }
-  | { kind: 'recommendation'; detail: string; id: string; runId: string };
+  | { kind: 'recommendation'; detail: string; id: string; runId: string }
+  /** A batch of blocking agent questions (US-158 AC-1); `detail` is its first question. */
+  | { kind: 'questions'; batchId: string; runId: string; count: number; detail: string };
 
 export type PendingGroup =
   | { storyId: string; title: string; items: PendingItem[] }
@@ -29,10 +31,13 @@ export interface PendingInputs {
   recommendations: readonly Recommendation[];
   /** Epics ready for their epic review (US-104). */
   epicsReady?: readonly { epicId: string; title: string }[];
+  /** Open question batches (US-158). */
+  questions?: readonly { batchId: string; runId: string; count: number; text: string }[];
 }
 
 const URGENCY: Record<PendingItem['kind'], number> = {
   permission: 0,
+  questions: 0,
   failed: 1,
   interrupted: 1,
   blocked: 2,
@@ -52,6 +57,8 @@ export function pendingDecisions(inputs: PendingInputs): PendingGroup[] {
 
   for (const permission of inputs.permissions)
     add(inputs.storyOfRun(permission.runId), permission.runId, { kind: 'permission', permission });
+  for (const q of inputs.questions ?? [])
+    add(inputs.storyOfRun(q.runId), q.runId, { kind: 'questions', batchId: q.batchId, runId: q.runId, count: q.count, detail: q.text });
   for (const story of inputs.stories) {
     if (story.subState === 'failed') add(story.storyId, null, { kind: 'failed', detail: story.statusNotice ?? 'The run failed.' });
     else if (story.subState === 'interrupted')

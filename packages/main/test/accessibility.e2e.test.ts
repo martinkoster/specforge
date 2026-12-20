@@ -7,7 +7,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { contrastViolations, launch, storyFile, stubFolderPicker, tempProfile, waitForColumn } from './e2e-support.js';
+import {
+  CLASSIC_PIPELINE_YAML,
+  contrastViolations,
+  launch,
+  storyFile,
+  stubFolderPicker,
+  tempProfile,
+  waitForColumn,
+} from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -67,12 +75,14 @@ describe('US-065 AC-3: keyboard and contrast', () => {
     await page.getByRole('heading', { name: 'Intent' }).waitFor();
 
     // Intent from the template, approved.
-    await press(page, 'Start from the template');
+    await press(page, 'Write intent myself');
     await press(page, 'Approve');
     await page.getByRole('button', { name: 'Approve', exact: true }).waitFor({ state: 'detached' });
 
     // A story (written like a user would), moved to Ready and In Progress on the board.
     const workspace = join(parent, 'keys');
+    // The project gets the Default pipeline (R4); this journey uses the Classic In Progress column like createProject.
+    writeFileSync(join(workspace, '.specforge', 'pipeline.yaml'), CLASSIC_PIPELINE_YAML);
     writeFileSync(
       join(workspace, 'spec', '02_requirements', 'functional_requirements.md'),
       '---\nkind: requirements\n---\n### FR-001: X\n',
@@ -101,7 +111,7 @@ describe('US-065 AC-3: keyboard and contrast', () => {
 
     // Review and approve.
     await press(page, 'Open US-001');
-    await page.getByRole('region', { name: 'Decision' }).waitFor({ timeout: 30_000 });
+    await page.getByRole('region', { name: 'Decision', exact: true }).waitFor({ timeout: 30_000 });
     await press(page, 'Approve');
     await page.getByRole('region', { name: 'Merge instructions' }).waitFor();
     await press(page, 'Close');

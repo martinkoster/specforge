@@ -12,12 +12,35 @@ export interface SpecFileStatus {
 export type SpecCommitResult = { ok: true; commit: string } | { ok: false; output: string };
 
 const SETTINGS = '.specforge';
+/**
+ * US-199: status is read on every board load; a plain `git status` refreshes the index under `index.lock`, which the user's own
+ * Git commands in the same repository then fail on.
+ */
+const READ_ONLY = ['--no-optional-locks'];
+const FALLBACK_IDENTITY = ['-c', 'user.name=SpecForge', '-c', 'user.email=specforge@localhost'];
+/** US-199 (FR-172): the project's Claude skills — runs in a worktree only see them when they are committed. */
+const SKILLS = '.claude/skills';
+
+export interface RunBase {
+  /** The branch runs start from (the main workspace's current branch). */
+  branch: string;
+  /** Files under the specification root that were never committed. */
+  untrackedSpec: number;
+  /** New or changed files under `.claude/skills/`. */
+  skills: number;
+  /** Changed or new files outside the specification root, `.specforge/` and `.claude/`. */
+  codeChanges: number;
+  /** What *Commit specification* commits: the uncommitted spec and settings files plus the changed skills. */
+  commitPaths: string[];
+}
 
 function isSpecPath(path: string, root: string): boolean {
   const segments = path.split('/');
   if (path.startsWith('/') || /^[a-zA-Z]:/.test(path) || segments.some((s) => s === '..' || s === '.' || s === '')) return false;
-  return path.startsWith(`${root}/`) || path.startsWith(`${SETTINGS}/`);
+  return path.startsWith(`${root}/`) || path.startsWith(`${SETTINGS}/`) || path.startsWith(`${SKILLS}/`);
 }
+
+const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function changeOf(xy: string): SpecFileStatus['change'] {
   if (xy.includes('D')) return 'D';
@@ -39,6 +62,7 @@ export class SpecCommits {
   /** Uncommitted files under the specification root and .specforge/ (staged, unstaged and untracked), sorted by path. */
   async status(repo: string): Promise<SpecFileStatus[]> {
     const out = await this.git.run(repo, [
+      ...READ_ONLY,
       'status',
       '--porcelain=v2',
       '-z',
@@ -60,6 +84,32 @@ export class SpecCommits {
     return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
+  /**
+   * US-199 (FR-172, D47): what a run's worktree will not contain — runs start from the last commit of the current
+   * branch. One `git status` over the whole working copy (untracked files listed one by one).
+   */
+  async runBase(repo: string): Promise<RunBase> {
+    const [branch, out] = await Promise.all([
+      this.git.run(repo, ['branch', '--show-current']),
+      this.git.run(repo, [...READ_ONLY, 'status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all']),
+    ]);
+    let untrackedSpec = 0;
+    let codeChanges = 0;
+    const commitPaths: string[] = [];
+    for (const entry of out.split('\0').filter(Boolean)) {
+      const untracked = entry.startsWith('? ');
+      if (!untracked && !entry.startsWith('1 ')) continue;
+      const path = untracked ? entry.slice(2) : entry.split(' ').slice(8).join(' ');
+      if (path.startsWith(`${this.root}/`)) {
+        if (untracked) untrackedSpec++;
+        commitPaths.push(path);
+      } else if (path.startsWith(`${SETTINGS}/`) || path.startsWith(`${SKILLS}/`)) commitPaths.push(path);
+      else if (!path.startsWith('.claude/')) codeChanges++;
+    }
+    const skills = commitPaths.filter((p) => p.startsWith(`${SKILLS}/`)).length;
+    return { branch: branch.trim(), untrackedSpec, skills, codeChanges, commitPaths: commitPaths.sort(byPath) };
+  }
+
   /** Unified diff of one file against HEAD; new files are shown as fully added. */
   async diff(repo: string, path: string): Promise<string> {
     const tracked = await this.git.run(repo, ['diff', 'HEAD', '--', path]);
@@ -77,11 +127,14 @@ export class SpecCommits {
     const invalid = paths.filter((p) => !isSpecPath(p, this.root));
     if (invalid.length > 0 || paths.length === 0) {
       throw new Error(
-        `Commit spec changes may include only specification files (${this.root}/**, .specforge/**): ${invalid.join(', ') || 'none given'}`,
+        `Commit spec changes may include only specification files (${this.root}/**, .specforge/**, .claude/skills/**): ${invalid.join(', ') || 'none given'}`,
       );
     }
     await this.git.run(repo, ['add', '-A', '--', ...paths]);
-    const result = await this.git.raw(repo, ['commit', '-q', '-m', message, '--', ...paths]);
+    // Without a configured identity (fresh machines, CI runners) the commit is made as SpecForge, as in Vcs and stage commits.
+    const email = await this.git.raw(repo, ['config', 'user.email']);
+    const identity = email.code === 0 && email.stdout.trim() !== '' ? [] : FALLBACK_IDENTITY;
+    const result = await this.git.raw(repo, [...identity, 'commit', '-q', '-m', message, '--', ...paths]);
     if (result.code !== 0) {
       await this.git.raw(repo, ['reset', '-q', '--', ...paths]);
       return {

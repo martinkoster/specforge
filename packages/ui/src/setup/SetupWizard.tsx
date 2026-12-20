@@ -2,9 +2,9 @@
 // First-start setup wizard (US-012, UC-028, UF-01): step list with status, one panel per step, "Skip setup" always visible.
 import { Circle, CircleCheck, CircleDot, TriangleAlert } from 'lucide-react';
 import { Icon } from '../components/icons.js';
-import { Dialog, Skeleton, StatusBadge } from '../components/index.js';
+import { Callout, Dialog, Skeleton, StatusBadge } from '../components/index.js';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
+import type { CommandInput, CommandOutput, QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { ExecDefaultsForm, type ExecDefaults } from '../settings/ExecDefaultsForm.js';
 
@@ -29,6 +29,37 @@ const STEP_ICON = { current: CircleDot, done: CircleCheck, warning: TriangleAler
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** US-133: Claude Console pages main opens from its allow-list. */
+export type ConsolePage = 'keys' | 'billing' | 'limits' | 'bedrock_help' | 'vertex_help' | 'foundry_help';
+export type OpenConsole = (page: ConsolePage) => Promise<boolean>;
+type Connection = CommandOutput<'setup.testConnection'>;
+const CONSOLE_LABEL: Readonly<Record<ConsolePage, string>> = {
+  keys: 'Open API keys',
+  billing: 'Open billing',
+  limits: 'Open spend limits',
+  bedrock_help: 'Bedrock setup guide',
+  vertex_help: 'Vertex AI setup guide',
+  foundry_help: 'Foundry setup guide',
+};
+type CloudCredentials = QueryOutput<'setup.cloudCredentials'>;
+type CloudKind = 'bedrock' | 'vertex' | 'foundry';
+/** US-134 AC-1: what each cloud guide asks for. */
+const CLOUD_GUIDE: Readonly<Record<CloudKind, { intro: string; help: ConsolePage }>> = {
+  bedrock: {
+    intro: 'Claude Code uses your AWS credentials (profile, SSO or environment). Enable access to the Claude models in Bedrock first.',
+    help: 'bedrock_help',
+  },
+  vertex: {
+    intro: 'Claude Code uses your gcloud application-default login. Enable the Claude models in the Vertex AI Model Garden first.',
+    help: 'vertex_help',
+  },
+  foundry: {
+    intro: 'Claude Code uses your Foundry resource with its API key. Deploy a Claude model in the resource first.',
+    help: 'foundry_help',
+  },
+};
+const NO_SHELL = 'Opens the Claude Console in your browser from the SpecForge desktop app.';
+
 export interface SetupWizardProps {
   session: CoreSession;
   /** Setup finished or skipped: continue to the start wizard. */
@@ -39,6 +70,8 @@ export interface SetupWizardProps {
   initialStep?: StepId;
   /** Re-opened from Settings: *Back to Settings* leaves the wizard without finishing or skipping it. */
   onClose?(): void;
+  /** US-133: opens a Claude Console page through main (absent outside the desktop app). */
+  openConsole?: OpenConsole;
 }
 
 function RuntimePanel({
@@ -103,18 +136,41 @@ function ProviderPanel({
   session,
   reload,
   current,
+  openConsole,
 }: {
   session: CoreSession;
   reload(): Promise<void>;
   current: Environment['provider'] | null;
+  openConsole?: OpenConsole | undefined;
 }) {
   const configured = PROVIDERS.find((p) => p.kind === current?.kind)?.kind;
   const [kind, setKind] = useState<Provider['kind']>(configured ?? 'anthropic_api_key');
   const [fields, setFields] = useState<Record<string, string>>(current?.fields ?? {});
   /** US-110 AC-3: the configured provider keeps its stored key when the key field stays empty. */
   const storedKey = configured === kind && (current?.settings.some((s) => s.value === null) ?? false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | undefined>();
+  const [result, setResult] = useState<Connection | { ok: false; error: string } | undefined>();
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [credentials, setCredentials] = useState<CloudCredentials | null>(null);
+  // US-134 AC-2: detected cloud credentials (presence only).
+  useEffect(() => {
+    void session
+      .client()
+      .query('setup.cloudCredentials', {})
+      .then(setCredentials, () => setCredentials(null));
+  }, [session]);
+  const keyName = current?.suggestedKeyName ?? 'specforge-<this computer>';
+  const consoleButton = (page: ConsolePage, label: string) => (
+    <button
+      className="btn btn-secondary btn-sm"
+      type="button"
+      disabled={!openConsole}
+      title={openConsole ? undefined : NO_SHELL}
+      onClick={() => void openConsole?.(page)}
+    >
+      {label}
+    </button>
+  );
   const field = (name: string, label: string, secret = false) => (
     <label>
       {label}
@@ -130,10 +186,12 @@ function ProviderPanel({
 
   const provider = (): Provider => {
     const f = (name: string) => fields[name] ?? '';
+    const model = f('model').trim() ? { model: f('model').trim() } : {};
     if (kind === 'anthropic_api_key') return { kind, apiKey: f('apiKey') };
-    if (kind === 'bedrock') return f('profile') ? { kind, region: f('region'), profile: f('profile') } : { kind, region: f('region') };
-    if (kind === 'vertex') return { kind, region: f('region'), projectId: f('projectId') };
-    return { kind, resource: f('resource'), apiKey: f('apiKey') };
+    if (kind === 'bedrock')
+      return f('profile') ? { kind, region: f('region'), profile: f('profile'), ...model } : { kind, region: f('region'), ...model };
+    if (kind === 'vertex') return { kind, region: f('region'), projectId: f('projectId'), ...model };
+    return { kind, resource: f('resource'), apiKey: f('apiKey'), ...model };
   };
 
   const submit = async (event: FormEvent): Promise<void> => {
@@ -142,16 +200,14 @@ function ProviderPanel({
     try {
       const saved = await session.client().command('setup.saveProvider', { provider: provider() });
       if (!saved.ok) {
-        setResult({ ok: false, text: saved.errors.join(' ') });
+        setResult({ ok: false, error: saved.errors.join(' ') });
         return;
       }
-      const tested = await session.client().command('setup.testConnection', {});
-      setResult(
-        tested.ok ? { ok: true, text: 'Connection test succeeded.' } : { ok: false, text: `Connection test failed: ${tested.error}` },
-      );
+      // US-133 AC-3: the key is in the OS credential store now; the connection test verifies it.
+      setResult(await session.client().command('setup.testConnection', {}));
       await reload();
     } catch (e) {
-      setResult({ ok: false, text: message(e) });
+      setResult({ ok: false, error: message(e) });
     } finally {
       setBusy(false);
     }
@@ -170,30 +226,115 @@ function ProviderPanel({
         ))}
       </fieldset>
       {storedKey && <p className="hint">A key is stored — leave the key field empty to keep it.</p>}
-      {kind === 'anthropic_api_key' && field('apiKey', 'API key', true)}
+      {kind === 'anthropic_api_key' && (
+        <>
+          <ol className="key-steps" aria-label="Create an API key">
+            <li>
+              <span>Create a key in the Claude Console.</span> {consoleButton('keys', 'Open Claude Console')}
+            </li>
+            <li>
+              <span>
+                Choose a workspace and name the key, e.g. <code>{keyName}</code>
+              </span>{' '}
+              <button
+                className="btn btn-ghost btn-sm"
+                type="button"
+                aria-label="Copy key name"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(keyName).then(
+                    () => setCopied(true),
+                    () => setCopied(false),
+                  )
+                }
+              >
+                Copy
+              </button>
+              {copied && <span className="field-hint"> Copied</span>}
+            </li>
+            <li>
+              <span>Set a spend limit (recommended) so a runaway agent cannot exceed your budget.</span>{' '}
+              {consoleButton('limits', 'Open spend limits')}
+            </li>
+            <li>{field('apiKey', 'API key', true)}</li>
+          </ol>
+          <p className="hint">SpecForge cannot create keys for you — Anthropic only allows this in the Console.</p>
+        </>
+      )}
+      {kind !== 'anthropic_api_key' && (
+        <div className="cloud-guide">
+          <p className="hint">
+            {CLOUD_GUIDE[kind].intro} {consoleButton(CLOUD_GUIDE[kind].help, CONSOLE_LABEL[CLOUD_GUIDE[kind].help])}
+          </p>
+          {credentials && (
+            <section aria-label="Detected credentials" className="detected-credentials">
+              <h4>Detected credentials</h4>
+              <ul>
+                {credentials[kind].items.map((c) => (
+                  <li key={c.label} className={c.found ? 'credential-found' : 'credential-missing'}>
+                    <Icon icon={c.found ? CircleCheck : Circle} />
+                    {`${c.label} — ${c.found ? 'found' : 'not found'}`}
+                  </li>
+                ))}
+              </ul>
+              {kind === 'bedrock' && credentials.bedrock.profiles.length > 0 && (
+                <div className="detected-actions">
+                  {credentials.bedrock.profiles.map((p) => (
+                    <button
+                      key={p}
+                      className="btn btn-ghost btn-sm"
+                      type="button"
+                      aria-label={`Use profile ${p}`}
+                      onClick={() => setFields({ ...fields, profile: p })}
+                    >
+                      Use {p}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="field-hint">SpecForge only checks whether credentials exist; it never reads or stores their values.</p>
+            </section>
+          )}
+        </div>
+      )}
       {kind === 'bedrock' && (
         <>
           {field('region', 'AWS region')}
           {field('profile', 'AWS profile (optional)')}
+          {field('model', 'Model (optional)')}
         </>
       )}
       {kind === 'vertex' && (
         <>
           {field('region', 'Region')}
           {field('projectId', 'Google Cloud project ID')}
+          {field('model', 'Model (optional)')}
         </>
       )}
       {kind === 'foundry' && (
         <>
           {field('resource', 'Foundry resource name')}
           {field('apiKey', 'Foundry API key', true)}
+          {field('model', 'Model (optional)')}
         </>
       )}
       <p className="hint">Keys are stored in the operating system's credential store and passed only to the agent process.</p>
       <button className="btn btn-secondary" type="submit" disabled={busy}>
-        Save and test connection
+        {kind === 'anthropic_api_key' ? 'Verify & save' : 'Test connection'}
       </button>
-      {result && <p role={result.ok ? 'status' : 'alert'}>{result.text}</p>}
+      {result?.ok && <p role="status">{kind === 'anthropic_api_key' ? 'Verified ✓' : 'Connection test succeeded.'}</p>}
+      {result && !result.ok && (
+        <Callout
+          tone="danger"
+          role="alert"
+          title={'explanation' in result && result.explanation ? result.explanation : 'The connection test failed'}
+          {...('link' in result && result.link && openConsole
+            ? { action: { label: CONSOLE_LABEL[result.link], onClick: () => void openConsole(result.link!) } }
+            : {})}
+        >
+          {'nextStep' in result && result.nextStep && <p>{result.nextStep}</p>}
+          <p className="field-hint">{result.error}</p>
+        </Callout>
+      )}
     </form>
   );
 }
@@ -268,7 +409,7 @@ function DefaultsPanel({ session, reload }: { session: CoreSession; reload(): Pr
   );
 }
 
-export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, initialStep, onClose }: SetupWizardProps) {
+export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, initialStep, onClose, openConsole }: SetupWizardProps) {
   const [data, setData] = useState<SetupData | undefined>();
   const [current, setCurrent] = useState<StepId>(initialStep ?? 'runtime');
   /** Current values (US-110 AC-3): the panels start from the configured runtime path and provider. */
@@ -353,6 +494,7 @@ export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, i
               session={session}
               reload={reload}
               current={environment?.provider ?? null}
+              openConsole={openConsole}
             />
           )}
           {current === 'git' && <p>{step.detail}</p>}

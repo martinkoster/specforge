@@ -32,6 +32,8 @@ export interface ImpactView {
   columns: { specs: ImpactItemRecord[]; work: ImpactItemRecord[]; code: ImpactItemRecord[] };
   /** An `impact` agent run is active (US-088). */
   analysing: boolean;
+  /** The active impact run (US-160: its questions are answered from the feature page), or null. */
+  runId: string | null;
 }
 
 /** The agent part of the impact analysis (US-088); absent without an agent. */
@@ -134,6 +136,7 @@ function storyCategory(status: BoardStatus): ImpactCategory {
 export class ImpactService {
   /** Active `impact` runs per project/feature (US-088). */
   private readonly running = new Map<string, AgentRun>();
+  private readonly runIds = new Map<string, string>();
 
   constructor(private readonly deps: ImpactServiceDeps) {}
 
@@ -255,9 +258,10 @@ export class ImpactService {
           }
         },
       },
-      { runId, projectId, kind: 'impact', cwd: space.root, nonGit: space.nonGit, prompt, readOnly: true },
+      { runId, projectId, kind: 'impact', cwd: space.root, nonGit: space.nonGit, prompt, readOnly: true, questions: true },
     );
     this.running.set(key, run);
+    this.runIds.set(key, runId);
     agent.onUpdated?.(projectId, featureId);
     void run.done
       .then((outcome) => {
@@ -268,6 +272,7 @@ export class ImpactService {
       .catch((e: unknown) => agent.runs.setRunStatus(runId, 'failed', e instanceof Error ? e.message : String(e)))
       .finally(() => {
         this.running.delete(key);
+        this.runIds.delete(key);
         agent.onUpdated?.(projectId, featureId);
       });
     return { ok: true, runId };
@@ -290,6 +295,7 @@ export class ImpactService {
     return {
       state: this.state(projectId, featureId),
       analysing: this.running.has(`${projectId}:${featureId}`),
+      runId: this.runIds.get(`${projectId}:${featureId}`) ?? null,
       items,
       columns: {
         specs: items.filter((i) => SPECS.has(i.category)),

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
+import { STANDARD_MAPPING } from '@specforge/domain';
 import { ArtifactParseError, parseArtifact } from '../src/index.js';
 
 const STORY = [
@@ -220,5 +221,65 @@ describe('US-086: element content hashes (change detection for impact flags)', (
     const a = parseArtifact('s.md', story('backlog', 'Works')).elementHashes!['US-002'];
     expect(parseArtifact('s.md', story('done', 'Works')).elementHashes!['US-002']).toBe(a);
     expect(parseArtifact('s.md', story('done', 'Works offline')).elementHashes!['US-002']).not.toBe(a);
+  });
+});
+
+describe('US-193 (FR-166): the blocker section is no content change', () => {
+  const story = (blockers: string, ac = 'Works', heading = 'Blockers') =>
+    `---\nid: US-003\ntitle: T\nstatus: blocked\n---\n## Description\nAs a user.\n## Acceptance criteria\n- [ ] ${ac}\n${
+      blockers ? `\n## ${heading}\n${blockers}\n### Detail\nmore\n` : ''
+    }## Dependencies\n- US-002\n`;
+  const hash = (content: string, blockersHeading = 'Blockers') =>
+    parseArtifact('spec/04_user_stories/US-003.md', content, {
+      specRoot: 'spec',
+      mapping: { ...STANDARD_MAPPING, sections: { ...STANDARD_MAPPING.sections, blockers: blockersHeading } },
+    }).elementHashes!['US-003'];
+
+  it('AC-1/AC-2: removing or editing the Blockers section (subsections included) keeps the story hash', () => {
+    const blocked = hash(story('- ADR-001 is not approved.'));
+    expect(hash(story(''))).toBe(blocked);
+    expect(hash(story('- Waiting for legal.'))).toBe(blocked);
+    expect(hash(story('- x', 'Works', 'Hindernisse'), 'Hindernisse')).toBe(blocked);
+  });
+
+  it('AC-3: changing the acceptance criteria still changes it; own-format stories use the default heading', () => {
+    expect(hash(story('- ADR-001 is not approved.', 'Works offline'))).not.toBe(hash(story('- ADR-001 is not approved.')));
+    const own = (blockers: string) =>
+      parseArtifact('s.md', `---\nkind: story\nid: US-002\ntitle: T\nstatus: backlog\n---\nAs a user.\n${blockers}`).elementHashes![
+        'US-002'
+      ];
+    expect(own('## Blockers\n- x\n')).toBe(own(''));
+  });
+});
+
+describe('US-164 AC-4: the work stage of a story', () => {
+  const file = (status: string, stage = 'build') =>
+    `---\nkind: story\nid: US-007\ntitle: Staged\nstatus: ${status}\nstage: ${stage}\napproval: approved\n---\nBody\n`;
+
+  it('reads `stage` while the story is In Progress', () => {
+    expect(parseArtifact('spec/04_user_stories/US-007.md', file('in_progress')).story?.stageId).toBe('build');
+  });
+
+  it('ignores a left-over stage outside In Progress; no stage key means no stage', () => {
+    expect(parseArtifact('spec/04_user_stories/US-007.md', file('review')).story?.stageId).toBeUndefined();
+    const plain = '---\nkind: story\nid: US-007\ntitle: Plain\nstatus: in_progress\n---\n';
+    expect(parseArtifact('spec/04_user_stories/US-007.md', plain).story?.stageId).toBeUndefined();
+  });
+});
+
+describe('US-209 AC-3 / US-210 AC-4: split stories in the index', () => {
+  it('reads superseded_by and split_from; a superseded story is labelled with its parts', () => {
+    const original = parseArtifact(
+      'spec/04_user_stories/US-010.md',
+      '---\nkind: story\nid: US-010\ntitle: Login\nstatus: ready\nsuperseded_by: [US-012, US-013]\n---\n# US-010: Login\n',
+    );
+    expect(original.story).toMatchObject({ supersededBy: ['US-012', 'US-013'] });
+    expect(original.elements[0]!.title).toBe('Login (split into US-012, US-013)');
+    const part = parseArtifact(
+      'spec/04_user_stories/US-012.md',
+      '---\nkind: story\nid: US-012\ntitle: Form\nstatus: backlog\nsplit_from: US-010\n---\n',
+    );
+    expect(part.story).toMatchObject({ splitFrom: 'US-010' });
+    expect(part.elements[0]!.title).toBe('Form');
   });
 });

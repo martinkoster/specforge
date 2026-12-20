@@ -28,6 +28,7 @@ const environment = (patch: Partial<Environment> = {}): Environment => ({
       { name: 'AWS_REGION', value: 'eu-central-1' },
     ],
     fields: { region: 'eu-central-1' },
+    suggestedKeyName: 'specforge-test',
   },
   git: { status: 'ok', version: '2.56.0', detail: 'Worktrees and in-memory integration merges (merge-tree).' },
   rules: { count: 2 },
@@ -47,6 +48,7 @@ describe('US-110 AC-1/AC-2: Settings → Environment', () => {
             connection: 'untested',
             settings: [{ name: 'ANTHROPIC_API_KEY', value: null }],
             fields: {},
+            suggestedKeyName: 'specforge-test',
           },
           rules: { count: 0 },
         }),
@@ -150,7 +152,7 @@ describe('US-110 AC-3: the wizard re-opened with the current values', () => {
     const panel = await screen.findByRole('region', { name: 'provider' });
     await waitFor(() => expect(within(panel).getByRole('radio', { name: 'Amazon Bedrock' })).toBeChecked());
     expect(within(panel).getByRole('textbox', { name: 'AWS region' })).toHaveValue('eu-central-1');
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save and test connection' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(calls).toEqual([JSON.stringify({ kind: 'bedrock', region: 'eu-central-1' })]));
     expect(screen.queryByRole('button', { name: 'Skip setup' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Back to Settings' }));
@@ -173,6 +175,7 @@ describe('US-110 AC-3: the wizard re-opened with the current values', () => {
                 connection: 'ok',
                 settings: [{ name: 'ANTHROPIC_API_KEY', value: null }],
                 fields: {},
+                suggestedKeyName: 'specforge-test',
               },
             }),
         })}

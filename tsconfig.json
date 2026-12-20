@@ -5,6 +5,9 @@
       "path": "packages/domain"
     },
     {
+      "path": "packages/skills"
+    },
+    {
       "path": "packages/application"
     },
     {

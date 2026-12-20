@@ -93,7 +93,9 @@ describe('US-069 AC-1: token file and cascade layers', () => {
     const imported = [...index.matchAll(/@import '\.\/([^']+)';/g)].map((m) => m[1]);
     const files = cssFiles(STYLES)
       .map((f) => relative(STYLES, f).replace(/\\/g, '/'))
-      .filter((f) => f !== 'index.css');
+      // US-143: the splash stylesheet is linked from index.html and deliberately unlayered (it must render before the
+      // bundle and must not be overridden by the app's layers); splash.test.ts checks it.
+      .filter((f) => f !== 'index.css' && f !== 'splash.css');
     expect([...imported].sort()).toEqual([...files].sort());
     expect(files).toEqual(expect.arrayContaining(['reset.css', 'tokens.css', 'base.css', 'utilities.css']));
     expect(files.some((f) => f.startsWith('areas/'))).toBe(true);

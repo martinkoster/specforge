@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // AI generation of a specification phase (US-027): Draft-inputs check (US-026), start, progress and the review.
+import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { DraftInputsConfirm } from './DraftInputsConfirm.js';
-import { ReviewChangesDialog, type SpecReview } from './ReviewChangesDialog.js';
+import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from './ReviewChangesDialog.js';
 
 export type GenerationTarget = CommandInput<'specs.generate'>['target'];
 
@@ -112,14 +113,21 @@ export function GeneratePanel({ session, projectId, onChanged, aiDisabledReason 
     };
   }, [session, projectId, target]);
 
-  const decide = (action: 'specs.keep' | 'specs.discard') => async () => {
-    const result = await session.client().command(action, { runId: review!.runId });
-    if (!result.ok) throw new Error(result.reason);
-    setShowReview(false);
-    setReview(null);
-    setRunId(null);
-    onChanged();
-  };
+  // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
+  const decide =
+    (action: 'specs.keep' | 'specs.discard') =>
+    async (options: KeepOptions = {}) => {
+      const runId = review!.runId;
+      const result =
+        action === 'specs.keep'
+          ? await session.client().command('specs.keep', { runId, ...options })
+          : await session.client().command('specs.discard', { runId });
+      if (!result.ok) throw keepError(result);
+      setShowReview(false);
+      setReview(null);
+      setRunId(null);
+      onChanged();
+    };
 
   const fix = async () => {
     const result = await session.client().command('specs.fix', { runId: review!.runId });
@@ -197,7 +205,11 @@ export function GeneratePanel({ session, projectId, onChanged, aiDisabledReason 
       >
         Generate
       </button>
-      {running && <p role="status">Generating… the agent is writing into the target folder.</p>}
+      {running && (
+        <p role="status">
+          Generating… the agent is writing into the target folder. <RunQuestionsChip runId={review?.runId} />
+        </p>
+      )}
       {pending && !showReview && (
         <p role="status">
           Changes are waiting for your review.{' '}

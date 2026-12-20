@@ -5,11 +5,21 @@
     position: relative;
   }
 
+  /* One row of columns (US-168: one per pipeline state); narrow columns collapse to 40 px strips, see KanbanBoard. */
   .kanban-columns {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(14rem, 1fr));
+    display: flex;
     gap: var(--space-3);
-    align-items: start;
+    align-items: flex-start;
+    overflow-x: auto;
+  }
+
+  .kanban-columns > .column {
+    flex: 1 1 0;
+    min-width: calc(180px - var(--space-3));
+  }
+
+  .kanban-columns > .column-strip {
+    flex: none;
   }
 
   .column {
@@ -28,8 +38,59 @@
     background: var(--accent-subtle);
   }
 
+  /* US-168 (FR-143): drag feedback — allowed targets highlighted, disallowed ones dimmed with the reason. */
+  .column-allowed {
+    border: 1px dashed var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  .column-disallowed {
+    opacity: 0.6;
+  }
+
+  .column-reason {
+    margin: 0 0 var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .column-gate {
+    display: inline-flex;
+    color: var(--text-subtle);
+  }
+
+  /* A column narrower than its minimum width collapses to a strip with name and count (click expands). */
+  .column-strip {
+    display: flex;
+    justify-content: center;
+    width: 40px;
+    min-height: 12rem;
+    padding: var(--space-2) 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .column-strip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .column-strip-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
+  }
+
   .column h2 {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     margin: var(--space-1) var(--space-1) var(--space-3);
@@ -119,6 +180,113 @@
 
   .card-execution {
     color: var(--text-muted);
+  }
+
+  /* US-189 (FR-164): pills in a column heading keep their text on one line; in a narrow column they wrap as a whole. */
+  .column h2 .pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* US-181: the Blocked marker's reason on the card and in the drawer. */
+  .card-blocked {
+    color: var(--danger);
+  }
+
+  /* US-199: what runs started now would not see. */
+  .run-base {
+    margin: var(--space-2) 0;
+  }
+
+  .run-base-list {
+    margin: var(--space-1) 0;
+    padding-left: var(--space-4);
+  }
+
+  .run-base-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  /* US-187: the blocker section *Clear blocked* offers to remove. */
+  /* US-192: *Then* of the Clear blocked dialog. */
+  .clear-then {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .clear-then legend {
+    padding: 0 var(--space-1);
+    font-weight: var(--weight-medium);
+  }
+
+  .clear-then .radio-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .blocker-section {
+    max-height: 12rem;
+    overflow: auto;
+    margin: var(--space-2) 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+  }
+
+  /* US-189: several blocker lines as a compact list. */
+  .blocked-reasons {
+    margin: 0;
+    padding-left: var(--space-4);
+  }
+
+  .drawer-blocked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  /* US-167: Stage n of m and the stage actions (Move to <next>, Continue anyway, Back to Ready). */
+  .card-stage {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .stage-bar {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .stage-bar-segment {
+    width: 12px;
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--border);
+  }
+
+  .stage-bar-segment-done {
+    background: var(--accent);
+  }
+
+  .card-stage-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
   }
 
   .card-notice {
@@ -285,5 +453,307 @@
     display: inline-flex;
     gap: var(--space-1);
     margin-left: var(--space-1);
+  }
+
+  /* US-169: grouped view � stage chip on cards, chip filter on top of the column, drop menu for the stage. */
+  .card-stage:has(.stage-chip) {
+    flex-wrap: wrap;
+  }
+
+  .stage-chip {
+    flex: none;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-full);
+    background: var(--accent-subtle);
+    color: var(--accent-text);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .stage-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+
+  .stage-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .stage-filter-chip-active {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+    color: var(--accent-text);
+  }
+
+  .stage-filter-chip:focus-visible,
+  .stage-menu-item:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .stage-menu {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .stage-menu-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .stage-menu-item:hover:not(:disabled) {
+    background: var(--accent-subtle);
+  }
+
+  .stage-menu-item:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+}
+
+/* Story drawer (US-203 – US-206, US-212; ui_design_concept.md §8.8): resizable, tabs, sections, full view. */
+@layer areas {
+  .story-drawer {
+    width: 640px;
+    max-width: 100vw;
+  }
+
+  .story-drawer.story-full {
+    left: 0;
+    width: auto;
+    animation: none;
+  }
+
+  .story-full .story-view {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+
+  .drawer-resize {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -3px;
+    width: 6px;
+    cursor: col-resize;
+    background: transparent;
+  }
+
+  .drawer-resize:hover,
+  .drawer-resize:focus-visible {
+    background: var(--accent);
+    outline: none;
+  }
+
+  .story-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .story-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .story-title-edit {
+    display: flex;
+    flex: 1;
+    gap: var(--space-2);
+  }
+
+  .story-title-edit .input {
+    flex: 1;
+  }
+
+  .story-tabs {
+    align-self: flex-start;
+  }
+
+  .story-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .story-details,
+  .story-activity {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .story-properties {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .story-property {
+    display: contents;
+  }
+
+  .story-properties dt {
+    color: var(--text-muted);
+  }
+
+  .story-properties dd {
+    margin: 0;
+  }
+
+  .story-section {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+  }
+
+  .story-section:hover,
+  .story-section:focus-within {
+    border-color: var(--border);
+  }
+
+  .story-section-outlined {
+    border-color: var(--warning);
+    background: var(--warning-subtle);
+  }
+
+  .story-section-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .story-section-title {
+    flex: 1;
+    margin: 0;
+    font-size: var(--text-md);
+  }
+
+  .section-edit,
+  .section-more {
+    opacity: 0;
+  }
+
+  .section-more:empty {
+    display: none;
+  }
+
+  .story-section:hover .section-edit,
+  .story-section:hover .section-more,
+  .section-edit:focus-visible,
+  .section-more:focus-within {
+    opacity: 1;
+  }
+
+  .story-ai-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+  }
+
+  .story-ai-form-actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .story-run-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    font-size: var(--text-sm);
+  }
+
+  .story-run-label {
+    flex: 1;
+  }
+
+  .story-findings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tab-count {
+    margin-left: var(--space-1);
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-full);
+    background: var(--warning-subtle);
+    color: var(--text);
+    font-size: var(--text-xs);
+  }
+
+  .unsaved-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--warning);
+  }
+
+  .section-editor {
+    margin-top: var(--space-2);
+  }
+
+  .story-link {
+    padding: 0 var(--space-1);
+  }
+  .split-parts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .split-part {
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .split-part-title {
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-md);
+  }
+
+  .split-part-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 }

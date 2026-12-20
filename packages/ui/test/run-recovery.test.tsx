@@ -103,3 +103,33 @@ describe('US-055 AC-1..AC-3: recovery dialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('AI functions are disabled.');
   });
 });
+
+describe('US-170 AC-3: recovery of a stage run', () => {
+  it('retries or resumes in the stage; Back to Ready ends the pass and keeps the branch', async () => {
+    const action = vi.fn(async () => ({ ok: true as const }));
+    const session = await fakeCore({
+      'runs.recovery': async () => ({
+        lastRunId: 'r2',
+        resumable: true,
+        gitMode: true,
+        hasWorktree: true,
+        stage: { id: 'build', name: 'Build' },
+      }),
+      'board.runAction': action,
+    });
+    render(<RunRecoveryDialog session={session} projectId="p1" storyId="US-001" onDone={() => undefined} onCancel={() => undefined} />);
+    const view = await screen.findByRole('dialog', { name: 'Recover US-001 in Build' });
+    // A stage run continues in the pass's worktree: no branch choice.
+    expect(within(view).queryByRole('radio', { name: /branch/ })).not.toBeInTheDocument();
+    expect(within(view).getByRole('region', { name: 'Retry' })).toHaveTextContent('Starts Build again with a fresh agent session');
+    await userEvent.click(within(view).getByRole('button', { name: 'Retry Build' }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'retry', reuseBranch: true }));
+    await userEvent.click(within(view).getByRole('button', { name: 'Resume Build' }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'resume' }));
+    expect(within(view).getByRole('region', { name: 'Back to Ready' })).toHaveTextContent(
+      'Ends the pass and returns the story to Ready; the branch is kept as for Reject.',
+    );
+    await userEvent.click(within(view).getByRole('button', { name: 'Back to Ready' }));
+    expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'discard' }));
+  });
+});

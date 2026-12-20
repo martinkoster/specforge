@@ -130,3 +130,24 @@ describe('US-060 AC-1/AC-4: next step by fixed priority (ADR-017)', () => {
     expect(nextStep({ ...idle, reviewStories: ['US-003'] }).reason).toMatch(/waiting for your review/);
   });
 });
+
+describe('US-195 (FR-168): earlier phases without artifacts are skipped when a later phase has artifacts', () => {
+  const empty = { approvals: [], impacted: false };
+  const draft = { approvals: ['draft' as const, 'draft' as const], impacted: false };
+
+  it('AC-1/AC-2: an imported project with stories but no requirements is asked to approve the design', () => {
+    const phases: PhaseInputs = { intent: approved, requirements: empty, design: draft, stories: approved };
+    expect(nextStep({ ...idle, phases })).toMatchObject({ code: 'approve_phase', label: 'Review and approve the design' });
+    expect(nextStep({ ...idle, phases: { ...phases, design: approved } })).toMatchObject({ code: 'plan_next_increment' });
+  });
+
+  it('AC-3: a new project starts with the intent; an empty latest phase is still generated', () => {
+    expect(nextStep({ ...idle, phases: { intent: empty, requirements: empty, design: empty, stories: empty } })).toMatchObject({
+      code: 'write_intent',
+    });
+    expect(nextStep({ ...idle, phases: { ...allApproved, stories: empty } })).toMatchObject({ code: 'generate_phase' });
+    expect(nextStep({ ...idle, phases: { ...allApproved, design: empty, stories: empty } })).toMatchObject({
+      label: 'Generate the design',
+    });
+  });
+});

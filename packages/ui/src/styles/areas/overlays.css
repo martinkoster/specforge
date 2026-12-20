@@ -100,8 +100,4 @@
     border-color: var(--accent);
     background: var(--accent-subtle);
   }
-
-  .decisions-entry:empty {
-    display: none;
-  }
 }

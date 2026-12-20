@@ -102,7 +102,7 @@ describe('US-080 AC-1: "Analyse codebase" on the Intent screen', () => {
 
     const empty = await fakeCoreWithEvents(intentHandlers({ 'specs.analysisAvailable': async () => ({ available: false }) }));
     const second = render(<IntentArea session={empty.session} projectId="p1" />);
-    await screen.findByRole('button', { name: 'Start from the template' });
+    await screen.findByRole('button', { name: 'Write intent myself' });
     expect(screen.queryByRole('button', { name: 'Analyse codebase' })).toBeNull();
     second.unmount();
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADOPT_HINT,
   ProjectRegistryError,
+  STANDARD_IMPORT_ROOTS,
   ProjectService,
   type NewProjectRecord,
   type ProjectDescriptor,
@@ -22,6 +23,8 @@ function setup(
     existing?: Record<string, { files?: string[]; descriptor?: ProjectDescriptor; vcs?: VcsInfo }>;
     /** Folders inside a Git repository that are not its root. */
     subfolders?: string[];
+    failImport?: boolean;
+    failRegister?: boolean;
   } = {},
 ) {
   const fs: Fs = { dirs: new Map() };
@@ -39,6 +42,19 @@ function setup(
     },
     readDescriptor: async (path) => fs.dirs.get(path)?.descriptor,
     entries: async (path) => fs.dirs.get(path)?.files ?? [],
+    hasMarkdown: async (path) =>
+      [...fs.dirs].some(([dir, d]) => (dir === path || dir.startsWith(`${path}/`)) && d.files.some((f) => f.endsWith('.md'))),
+    writeImport: async (path, descriptor, mappingYaml, pipelineYaml) => {
+      if (options.failImport) throw new Error('disk full');
+      calls.push(`import ${path} ${descriptor.specRoot} ${mappingYaml.length > 0}${pipelineYaml ? ' +pipeline' : ''}`);
+      const dir = fs.dirs.get(path) ?? { files: [] };
+      fs.dirs.set(path, { ...dir, files: [...dir.files, '.specforge/project.yaml', '.specforge/mapping.yaml'], descriptor });
+    },
+    removeImport: async (path) => {
+      calls.push(`remove import ${path}`);
+      const dir = fs.dirs.get(path)!;
+      fs.dirs.set(path, { files: dir.files.filter((f) => !f.startsWith('.specforge/')) });
+    },
   };
   const git: VcsPort = {
     available: async () => options.git ?? true,
@@ -57,7 +73,10 @@ function setup(
   };
   const rows = new Map<string, NewProjectRecord & { lastOpenedAt: string | null }>();
   const store: ProjectStore = {
-    create: async (p) => void rows.set(p.id, { ...p, lastOpenedAt: null }),
+    create: async (p) => {
+      if (options.failRegister) throw new Error('database locked');
+      rows.set(p.id, { ...p, lastOpenedAt: null });
+    },
     get: async (id) => rows.get(id),
     findByPath: async (path) => [...rows.values()].find((r) => r.workspacePath === path),
     updateVcs: async (id, mode, branch) => {
@@ -78,7 +97,7 @@ function setup(
     newId: () => `proj-${++n}`,
     isAbsolute: (path) => path.startsWith('/'),
   });
-  return { service, rows, calls, indexed };
+  return { service, rows, calls, indexed, vcs, fs };
 }
 
 describe('US-018: create a new project', () => {
@@ -298,9 +317,24 @@ describe('US-079: adopt an existing code folder', () => {
       subfolders: ['/code/mono/pkg'],
     });
 
-    expect(await service.inspectFolder('/code/plain')).toEqual({ kind: 'notEmpty', git: 'none', suggestedSpecRoot: 'spec' });
-    expect(await service.inspectFolder('/code/repo')).toEqual({ kind: 'notEmpty', git: 'root', suggestedSpecRoot: 'spec' });
-    expect(await service.inspectFolder('/code/rails')).toEqual({ kind: 'notEmpty', git: 'none', suggestedSpecRoot: 'docs/spec' });
+    expect(await service.inspectFolder('/code/plain')).toEqual({
+      kind: 'notEmpty',
+      git: 'none',
+      suggestedSpecRoot: 'spec',
+      detectedSpecRoot: null,
+    });
+    expect(await service.inspectFolder('/code/repo')).toEqual({
+      kind: 'notEmpty',
+      git: 'root',
+      suggestedSpecRoot: 'spec',
+      detectedSpecRoot: null,
+    });
+    expect(await service.inspectFolder('/code/rails')).toEqual({
+      kind: 'notEmpty',
+      git: 'none',
+      suggestedSpecRoot: 'docs/spec',
+      detectedSpecRoot: null,
+    });
     expect(await service.inspectFolder('/code/mono/pkg')).toMatchObject({ git: 'subfolder' });
   });
 
@@ -410,5 +444,138 @@ describe('US-080 AC-1: a project with existing code can be analysed', () => {
     expect(await service.hasCode('/code/shop', 'docs/spec')).toBe(true);
     expect(await service.hasCode('/new/notes', 'spec')).toBe(false);
     expect(await service.hasCode('/new/docs', 'docs/spec')).toBe(false);
+  });
+});
+
+describe('US-146 AC-2/AC-3: reopening uses the registered VCS mode; the detection runs afterwards', () => {
+  const descriptor = { id: 'abc', name: 'Billing' };
+
+  it('openById with cachedVcs does not run Git; refreshVcs detects and stores a change', async () => {
+    const { service, rows, vcs } = setup({
+      existing: { '/w/billing': { files: ['x'], descriptor, vcs: { mode: 'git', branch: 'main' } } },
+    });
+    await service.open('/w/billing');
+    let detections = 0;
+    const detect = (service as unknown as { deps: { git: VcsPort } }).deps.git.detect;
+    (service as unknown as { deps: { git: VcsPort } }).deps.git.detect = async (path) => (detections++, detect(path));
+
+    const reopened = await service.openById('abc', { cachedVcs: true });
+    expect(reopened.vcs).toEqual({ mode: 'git', branch: 'main' });
+    expect(detections).toBe(0);
+
+    expect(await service.refreshVcs('abc')).toBeNull();
+    expect(detections).toBe(1);
+    vcs.set('/w/billing', { mode: 'git', branch: 'develop' });
+    expect(await service.refreshVcs('abc')).toEqual({ mode: 'git', branch: 'develop' });
+    expect(rows.get('abc')).toMatchObject({ vcsMode: 'git', baseBranch: 'develop' });
+  });
+});
+
+describe('US-165 AC-2: new and adopted projects record the release they were created with', () => {
+  it('create and adopt write createdWith R4 into project.yaml', async () => {
+    const { service, fs } = setup();
+    await service.create({ name: 'New', path: '/work/new', initGit: false });
+    expect(fs.dirs.get('/work/new')?.descriptor?.createdWith).toBe('R4');
+    const adopted = setup({ existing: { '/code/app': { files: ['src'] } } });
+    await adopted.service.adopt({ name: 'App', path: '/code/app', specRoot: 'spec', initGit: false });
+    expect(adopted.fs.dirs.get('/code/app')?.descriptor?.createdWith).toBe('R4');
+  });
+});
+
+describe('US-179: import a folder with an existing specification (UC-060, FR-153)', () => {
+  const pmd = {
+    '/work/pmd': { files: ['src', 'spec'] },
+    '/work/pmd/spec': { files: ['01_intent', '04_user_stories'] },
+    '/work/pmd/spec/01_intent': { files: ['intent.md'] },
+    '/work/pmd/spec/04_user_stories': { files: ['US-001-login.md'] },
+  };
+
+  it('AC-1: the detected specification folder is suggested and reported as importable', async () => {
+    const { service } = setup({ existing: { ...pmd, '/work/pmd': { files: ['src', 'spec'], vcs: { mode: 'git', branch: 'main' } } } });
+    await expect(service.inspectFolder('/work/pmd')).resolves.toEqual({
+      kind: 'notEmpty',
+      git: 'root',
+      suggestedSpecRoot: 'spec',
+      detectedSpecRoot: 'spec',
+    });
+    await expect(service.checkSpecRoot('/work/pmd', 'spec')).resolves.toEqual({ problem: null, importable: true });
+    await expect(service.checkSpecRoot('/work/pmd', 'docs/spec')).resolves.toEqual({ problem: null, importable: false });
+  });
+
+  it('AC-1: docs/spec is detected; a folder without Markdown files keeps the old refusal', async () => {
+    const { service } = setup({
+      existing: {
+        '/work/app': { files: ['docs', 'spec'] },
+        '/work/app/spec': { files: ['schema.json'] },
+        '/work/app/docs/spec/04_user_stories': { files: ['US-001.md'] },
+      },
+    });
+    expect(STANDARD_IMPORT_ROOTS).toContain('docs/spec');
+    await expect(service.inspectFolder('/work/app')).resolves.toMatchObject({
+      suggestedSpecRoot: 'docs/spec',
+      detectedSpecRoot: 'docs/spec',
+    });
+    await expect(service.checkSpecRoot('/work/app', 'spec')).resolves.toEqual({
+      problem: 'spec/ already exists and is not empty — choose another specification folder.',
+      importable: false,
+    });
+  });
+
+  it('AC-4: Import writes only project.yaml + mapping.yaml, registers and indexes the project; Git commits only .specforge', async () => {
+    const { service, calls, rows, indexed } = setup({ existing: pmd });
+    const opened = await service.importProject({
+      name: 'PMD',
+      path: '/work/pmd',
+      specRoot: 'spec',
+      mappingYaml: 'version: 1\n',
+      initGit: true,
+    });
+    expect(opened).toMatchObject({ id: 'proj-1', name: 'PMD', specRoot: 'spec', path: '/work/pmd' });
+    expect(calls).toEqual([
+      'import /work/pmd spec true',
+      'git init /work/pmd',
+      'git commit /work/pmd [.specforge] Initialise SpecForge project',
+    ]);
+    expect(rows.get('proj-1')).toMatchObject({ specRoot: 'spec', workspacePath: '/work/pmd' });
+    expect(indexed).toEqual(['proj-1']);
+  });
+
+  it('US-188 AC-2: a pinned pipeline is written with the import', async () => {
+    const { service, calls } = setup({ existing: pmd });
+    await service.importProject({ name: 'PMD', path: '/work/pmd', specRoot: 'spec', mappingYaml: 'v', pipelineYaml: 'p', initGit: false });
+    expect(calls[0]).toBe('import /work/pmd spec true +pipeline');
+  });
+
+  it('refuses a specification folder without Markdown files, an empty name and a folder inside a repository', async () => {
+    const { service } = setup({ existing: { ...pmd, '/work/empty': { files: ['src'] } }, subfolders: ['/work/pmd'] });
+    await expect(
+      service.importProject({ name: 'X', path: '/work/empty', specRoot: 'spec', mappingYaml: '', initGit: false }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_SPEC_ROOT',
+    });
+    await expect(
+      service.importProject({ name: ' ', path: '/work/pmd', specRoot: 'spec', mappingYaml: '', initGit: false }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_NAME',
+    });
+    await expect(
+      service.importProject({ name: 'P', path: '/work/pmd', specRoot: 'spec', mappingYaml: '', initGit: false }),
+    ).rejects.toMatchObject({
+      code: 'NOT_REPOSITORY_ROOT',
+    });
+    await expect(
+      service.importProject({ name: 'P', path: 'pmd', specRoot: 'spec', mappingYaml: '', initGit: false }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_FOLDER',
+    });
+  });
+
+  it('all-or-nothing: a failed registration removes the written .specforge files', async () => {
+    const { service, calls, fs } = setup({ existing: pmd, failRegister: true });
+    await expect(
+      service.importProject({ name: 'P', path: '/work/pmd', specRoot: 'spec', mappingYaml: 'v', initGit: false }),
+    ).rejects.toThrow('database locked');
+    expect(calls.at(-1)).toBe('remove import /work/pmd');
+    expect(fs.dirs.get('/work/pmd')!.files).toEqual(['src', 'spec']);
   });
 });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-058 integration: approve (Done, merge instructions, dependents start) and reject (Ready, rejected branch / restore).
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,5 +111,29 @@ describe('US-058 over IPC', () => {
     expect(readFileSync(join(workspace, 'src', 'app.ts'), 'utf8')).toBe('original\n');
     expect(existsSync(join(workspace, 'src.txt'))).toBe(true);
     expect((await cards(client, projectId))['US-001']).toMatchObject({ status: 'ready' });
+  });
+});
+
+describe('US-199 / US-200 over IPC (D47)', () => {
+  it('runBase names the spec files runs do not see; Commit specification takes them; a Classic run commits its changes', async () => {
+    const { client, projectId, workspace } = await boot(true);
+    const base = await client.query('specCommit.runBase', { projectId });
+    expect(base).toMatchObject({ skills: 0 });
+    expect(base!.untrackedSpec).toBeGreaterThanOrEqual(2);
+    expect(base!.commitPaths).toEqual(expect.arrayContaining(['spec/04_user_stories/US-001.md', 'spec/04_user_stories/US-002.md']));
+    const committed = await client.command('specCommit.commit', { projectId, paths: base!.commitPaths, message: 'Specification' });
+    expect(committed.ok).toBe(true);
+    expect(await client.query('specCommit.runBase', { projectId })).toMatchObject({ untrackedSpec: 0, commitPaths: [] });
+
+    await client.command('board.move', { projectId, storyId: 'US-001', to: 'in_progress', beforeStoryId: null });
+    await inReview(client, projectId, 'US-001');
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: workspace, encoding: 'utf8' }).trim();
+    expect(git('log', '-1', '--format=%s', 'specforge/US-001')).toBe('US-001: Implementation');
+    expect(git('show', '--name-only', '--format=', 'specforge/US-001')).toBe('src/app.ts');
+  });
+
+  it('runBase is null in non-git mode', async () => {
+    const { client, projectId } = await boot(false);
+    expect(await client.query('specCommit.runBase', { projectId })).toBeNull();
   });
 });

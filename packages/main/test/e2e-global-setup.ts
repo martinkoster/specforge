@@ -12,5 +12,10 @@ export default function setup(): void {
       cwd: root,
     },
   );
-  execFileSync(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', 'packages/ui'], { cwd: root });
+  // Vitest sets NODE_ENV=test; inherited, it makes Vite build React's development runtime. The tests drive the bundle
+  // the app ships (production), which also keeps the render budgets meaningful (US-168 AC-5).
+  execFileSync(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', 'packages/ui'], {
+    cwd: root,
+    env: { ...process.env, NODE_ENV: 'production' },
+  });
 }

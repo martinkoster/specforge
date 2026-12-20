@@ -118,3 +118,24 @@ describe('US-086 AC-4: potentially impacted artifacts', () => {
     expect(artifacts.find((a) => a.path === 'spec/01_intent/intent.md')).not.toHaveProperty('impacted');
   });
 });
+
+describe('US-190 AC-1 (FR-164): supporting files', () => {
+  it('lists supporting files last in their own group, apart from Other', () => {
+    const service = new ArtifactService({
+      index: {
+        artifacts: () => [
+          { path: 'spec/04_user_stories/README.md', kind: 'supporting', approval: 'draft', parseState: 'ok', parseError: null },
+          { path: 'spec/notes.md', kind: 'other', approval: 'draft', parseState: 'ok', parseError: null },
+          { path: 'spec/04_user_stories/US-001.md', kind: 'story', approval: 'approved', parseState: 'ok', parseError: null },
+        ],
+      },
+      files: () => ({ read: async () => undefined, writeAtomic: async () => '' }),
+      reindex: async () => undefined,
+    });
+    expect(service.list('p').map((g) => [g.kind, g.label, g.artifacts.map((a) => a.path)])).toEqual([
+      ['story', 'Stories', ['spec/04_user_stories/US-001.md']],
+      ['other', 'Other', ['spec/notes.md']],
+      ['supporting', 'Supporting files', ['spec/04_user_stories/README.md']],
+    ]);
+  });
+});

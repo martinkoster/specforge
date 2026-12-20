@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // ContextAssembler (US-050, FR-037, FR-068, FR-099): the prompt of an implementation or correction run — story with
 // acceptance criteria, project instructions, predecessors, reworked Done stories (US-092), epic goal and siblings, linked specification elements,
-// concurrently running stories, scope rule and result schema — deterministically truncated to a size budget.
+// concurrently running stories, the effective implementation skill (US-117) and result schema — deterministically truncated to a
+// size budget; the skill and the system appendix count towards the budget and are never cut.
 import { specLayout, type BoardStatus, type StartKind } from '@specforge/domain';
-import { RESULT_INSTRUCTION } from './result-parser.js';
+import { baseSkill } from '../skills/skill-service.js';
+import { skillPrompt, type DodItem, type EffectiveSkill, type RunSkillUse } from '../skills/skills.js';
+import { DOD_RESULT_FIELD, RESULT_INSTRUCTION } from './result-parser.js';
 
 export interface StoryInfo {
   id: string;
@@ -33,6 +36,37 @@ export interface ContextInput {
   budget: number;
   /** The project's specification root (US-078); `spec` when absent. */
   specRoot?: string;
+  /** Effective implementation skill (US-117); the base skill when absent. */
+  skill?: EffectiveSkill;
+  /** A pipeline stage run (US-166, ADR-033): its skill replaces the implementation skill; earlier stages hand over. */
+  stage?: StageContextInput;
+}
+
+/** What an earlier completed stage of the pass hands over to the next one (ADR-033). */
+export interface StageHandoverEntry {
+  stageId: string;
+  stageName: string;
+  skillName: string;
+  outcome: 'success' | 'partial' | 'failed' | null;
+  summary: string | null;
+  plan: string | null;
+  decisions: { text: string; ruleIds: string[] }[];
+  /** Answered questions with the answer text. */
+  questions: { text: string; answer: string }[];
+  assumptions: { question: string; chosen: string; state: 'assumed' | 'confirmed' | 'overridden'; override: string | null }[];
+  diff: { files: number; additions: number; deletions: number; paths: string[] };
+}
+
+export interface StageContextInput {
+  id: string;
+  name: string;
+  /** 1-based position in the pass and the number of stages. */
+  seq: number;
+  total: number;
+  writeScope: 'none' | 'code';
+  skill: EffectiveSkill;
+  /** Completed earlier stages of the pass, oldest first. */
+  handover: StageHandoverEntry[];
 }
 
 export interface AssembledContext {
@@ -40,6 +74,10 @@ export interface AssembledContext {
   systemAppend: string;
   /** Some linked elements were reduced to their titles. */
   truncated: boolean;
+  /** The skills the context was built from (`run_skill`). */
+  skills: RunSkillUse[];
+  /** Definition-of-done items the run must report on (US-122). */
+  dod: DodItem[];
 }
 
 export const DEFAULT_CONTEXT_BUDGET = 60_000;
@@ -51,14 +89,6 @@ const STATUS: Record<BoardStatus, string> = {
   review: 'Review',
   done: 'Done',
 };
-
-const systemAppend = (specRoot: string): string =>
-  [
-    'You are working on one user story in an isolated workspace managed by SpecForge.',
-    `Implement only this story. Do not modify files in ${specRoot}/ or .specforge/; report missing specification changes or missing dependencies in your final message.`,
-    'Run the project tests before you finish and summarise what you changed.',
-    RESULT_INSTRUCTION,
-  ].join('\n');
 
 function stripFrontMatter(content: string): string {
   const text = content.replace(/\r\n/g, '\n');
@@ -98,8 +128,20 @@ export function assembleContext(input: ContextInput): AssembledContext {
     resume: `Continue the work on user story ${input.story.id}: ${input.story.title}. The previous run stopped before it finished; check the current state of the working copy and complete the story.`,
     retry: `Implement user story ${input.story.id}: ${input.story.title}. An earlier run of this story failed; start over and avoid its mistakes.`,
   };
-  const task = TASK[input.startKind];
+  const stage = input.stage;
+  const task = stage
+    ? `Stage ${stage.seq} of ${stage.total} (${stage.name}) of user story ${input.story.id}: ${input.story.title}. ${
+        input.startKind === 'implement' ? 'Do the work of this stage as your skill describes it.' : TASK[input.startKind]
+      }`
+    : TASK[input.startKind];
   const fixed: string[] = [task, '', '## Story', stripFrontMatter(input.story.content)];
+  if (stage?.writeScope === 'none') {
+    fixed.push(
+      '',
+      '## Stage rules',
+      'This is a read-only stage: do not create, change or delete any file and run no commands. Report your results in the structured result.',
+    );
+  }
   if (input.feedback) fixed.push('', '## Review feedback', input.feedback.trim());
   if (input.previousSummary) fixed.push('', '## Summary of the previous run', input.previousSummary.trim());
   if (input.instructions?.trim()) fixed.push('', '## Project instructions & conventions', input.instructions.trim());
@@ -137,8 +179,22 @@ export function assembleContext(input: ContextInput): AssembledContext {
   }
 
   // Linked elements fill the remaining budget in ID order: full text while it fits, otherwise a reference.
-  let used = fixed.join('\n').length;
+  const skill = stage?.skill ?? input.skill ?? baseSkill('implementation');
+  const systemAppend = [skillPrompt(skill, specLayout(input.specRoot)), '', ...dodSection(skill.dod), RESULT_INSTRUCTION].join('\n');
+  let used = fixed.join('\n').length + systemAppend.length;
   let truncated = false;
+  // US-166 AC-3 (ADR-033): the handover counts towards the budget; over it, the oldest entries are cut to their summaries.
+  if (stage?.handover.length) {
+    const short = stage.handover.map((e) => handoverEntry(e, true));
+    const entries = stage.handover.map((e) => handoverEntry(e, false));
+    const size = () => ['', '## Handover from earlier stages', ...entries].join('\n').length;
+    for (let i = 0; i < entries.length && used + size() > input.budget; i++) {
+      entries[i] = short[i]!;
+      truncated = true;
+    }
+    fixed.push('', '## Handover from earlier stages', ...entries);
+    used += size();
+  }
   const linked: string[] = [];
   for (const element of [...input.linked].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const full = element.text ?? `${element.id}: ${element.title} (${element.path})`;
@@ -155,5 +211,46 @@ export function assembleContext(input: ContextInput): AssembledContext {
   const prompt = [...fixed, ...(linked.length ? ['', '## Linked specification', ...linked.flatMap((l) => [l, ''])] : [])]
     .join('\n')
     .trimEnd();
-  return { prompt, systemAppend: systemAppend(specLayout(input.specRoot).root), truncated };
+  return { prompt, systemAppend, truncated, skills: [skill.uses], dod: skill.dod };
+}
+
+const STATE_TEXT = { assumed: 'not yet confirmed', confirmed: 'confirmed', overridden: 'overridden' } as const;
+
+/** One stage of the handover (US-166 AC-3); `short` keeps only the summary (context budget). */
+function handoverEntry(e: StageHandoverEntry, short: boolean): string {
+  const lines = [`### Stage ${e.stageName} (${e.skillName}): ${e.outcome ?? 'no result'}`, e.summary?.trim() || 'No summary.'];
+  if (short) {
+    lines.push(`(The ${e.stageName} stage's details were shortened to its summary (context budget).)`);
+    return lines.join('\n');
+  }
+  if (e.plan?.trim()) lines.push('Plan:', e.plan.trim());
+  if (e.decisions.length)
+    lines.push('Decisions:', ...e.decisions.map((d) => `- ${d.text}${d.ruleIds.length ? ` [${d.ruleIds.join(', ')}]` : ''}`));
+  if (e.questions.length) lines.push('Answered questions:', ...e.questions.map((q) => `- ${q.text} → ${q.answer}`));
+  if (e.assumptions.length)
+    lines.push(
+      'Assumptions:',
+      ...e.assumptions.map((a) =>
+        a.state === 'overridden'
+          ? `- ${a.question} → ${a.chosen} (overridden by the user: ${a.override ?? ''})`
+          : `- ${a.question} → ${a.chosen} (${STATE_TEXT[a.state]})`,
+      ),
+    );
+  lines.push(
+    e.diff.files === 0
+      ? 'No file changes.'
+      : `Changes: ${e.diff.files} file${e.diff.files === 1 ? '' : 's'}, +${e.diff.additions} −${e.diff.deletions} (${e.diff.paths.join(', ')})`,
+  );
+  return lines.join('\n');
+}
+
+/** US-122 AC-1: the DoD items and the request to report each of them in the structured result. */
+function dodSection(dod: readonly DodItem[]): string[] {
+  if (dod.length === 0) return [];
+  return [
+    '## Definition of done',
+    `Report the status of every item below in the result's "dod" list (${DOD_RESULT_FIELD}); add it to the JSON object.`,
+    ...dod.map((d) => `- ${d.id}: ${d.text}`),
+    '',
+  ];
 }

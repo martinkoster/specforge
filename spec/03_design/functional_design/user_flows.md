@@ -1,12 +1,12 @@
 # SpecForge — User Flows
 
-**Last updated:** 2026-10-14
+**Last updated:** 2026-12-17
 
 ## UF-00: Application shell (always visible)
 
 Visual layout, components, icons and themes: `ui_design_concept.md` (D25).
 
-- **Left navigation**: Dashboard · Projects · Intent · Specifications · Kanban (disabled until stories exist) · Executions · Settings (FR-054).
+- **Left navigation**: Dashboard · Projects · Intent · Specifications · Kanban (disabled until stories exist) · Executions · Chat (from R3, FR-135) · Settings (FR-054).
 - **Top bar**: project switcher, git/non-git badge (with isolation warning in non-git mode), **run indicator** ("2 running · 1 queued"), **pending-decisions bell** with counter (FR-033), "n spec files changed → Commit" indicator (git, FR-072).
 - **Limited-mode banner** (when setup incomplete): "AI functions are disabled — Complete setup" (FR-074).
 - **Right drawer** (toggle): Trace panel for the current selection (FR-055).
@@ -69,6 +69,7 @@ Centered start screen with three large cards and a recent-projects list:
    ```
    Lane header: ID, title, derived status, progress, derived dependency (Release 2), *Start epic* (Release 2), *Open epic*. Cards show the epic colour tag in both views; toolbar *Epic filter* (multi-select). Dragging a card across lanes asks "Move US-009 to EP-002?". Lanes reorder by dragging their header.
 7. (Release 2) An epic in *Ready for epic review* shows a highlighted header with *Review epic*.
+8. (Release 4) The columns between *Ready* and *Review* are the project's pipeline stages (default *Design · Build · Test*; Classic *In Progress*); see UF-26 and `ui_design_concept.md` §8.2.
 
 ## UF-04: Starting work, parallel runs and the queue
 
@@ -80,6 +81,7 @@ Centered start screen with three large cards and a recent-projects list:
 6. In non-git projects: dragging to In Progress opens a confirmation "The agent will change files directly in your workspace. A snapshot is taken so you can review and restore. Continue?" and only one story can run. While a chat or specification run that may write is active, the card shows ⏳ "Queued — waiting for workspace" (FR-116b).
 6b. In git projects with uncommitted changes in the main working copy: the move shows a warning "Your uncommitted changes are not part of this run's base" (FR-116c).
 7. When US-002 is approved later, US-005's card switches to "Running" automatically with a small note "Started after US-002 was approved".
+7b. (Release 4) With the default pipeline the user drags to *Design* (the only highlighted column); after Design the card moves on to *Build* automatically, or waits with *Move to <stage>* at a human gate; a card waiting for an answer shows *Awaiting answer · 2* (UF-27).
 8. If US-005 depends on two unmerged stories whose branches conflict: card shows ⚠ "Blocked — predecessor branches conflict" with *Details* (files), the hint "Merge US-002 and US-003 into main, then click Re-check", and the actions *Re-check* (re-queues the story, `ConflictResolved`; merged predecessors are detected and the base branch is used) and *Remove from queue* (→ Ready).
 
 ## UF-05: Watching runs and answering permission prompts
@@ -102,6 +104,7 @@ Centered start screen with three large cards and a recent-projects list:
    - *Approve* → confirmation shows "Merge `specforge/US-003` into `main`. Merge after: US-002 (stacked)". Card → Done.
    - *Request corrections* → text box (pre-filled with pending feature feedback, if any — Release 2); card → In Progress, the correction is started via the queue (ahead of normal stories) and the same run thread continues.
    - *Reject* → reason box; card → Ready, history shows "Rejected"; in non-git projects a checkbox "Restore files from snapshot" (default on).
+4. (Release 4) The review adds the stage timeline, decision log and assumptions, and *Request corrections* asks for the stage to return to (UF-28).
 
 ## UF-07: Recovering
 
@@ -141,7 +144,30 @@ Centered start screen with three large cards and a recent-projects list:
 
 ## UF-12: Dashboard (project home)
 
-Layout (top to bottom, two columns on wide screens):
+From R3 (D34, FR-135) the dashboard is arranged for overview; the R1/R2 list below describes the content, the layout is:
+
+```
+Dashboard                                         [＋ Add feature ▾]
+Intent ✓ › Requirements ✓ › Design › Stories › Kanban     ← stepper
+┌ Focus zone ─────────────────────────────────────────────────────┐
+│ Next: Review US-003 — run completed 5 min ago          [Review] │
+│ (2 decisions) (Workshop paused 4/7) (Draft: Comments) (Setup: 2) │
+└─────────────────────────────────────────────────────────────────┘
+┌ Progress (≈ 2/3) ──────────────┐ ┌ Context (≈ 1/3) ─────────────┐
+│ Stories 7/20 · [Open Kanban]   │ │ Project chat — latest thread │
+│ Active features                │ │   [Open chat] [New question] │
+│ Epics                          │ │ Idea inbox (3)               │
+│ Runs (running / queued)        │ │ Usage                        │
+└────────────────────────────────┘ │ Spec baselines               │
+                                   └──────────────────────────────┘
+┌ Artifacts ─────────────────────┐ ┌ Recent activity ─────────────┐
+```
+
+- **Focus zone**: the next-step card (primary action) and chips only for items that exist: pending decisions (→ decision review), open workshop (*Resume n/m*), draft features (one chip each up to three, then *+n more*), open setup items (*Setup: n open*, expands the checklist in place). Without a next step or items: "Nothing is waiting for you".
+- **Columns**: every widget is a card with a title and at most one action; empty widgets shrink to one line ("No epics yet") instead of disappearing. Below 1280 px the zones stack: focus → progress → context → artifacts → activity.
+- The chat panel is no longer on the dashboard (item 8 below); the **chat card** shows the latest thread (title, last used, first line of the last answer) or the empty state "Ask the agent about this project".
+
+Content (R1/R2; before R3 laid out top to bottom, two columns on wide screens):
 1. **Header**: project name, mode badge, stepper (UF-09; shows *Maintenance* after initial delivery), and the primary split button **＋ Add feature ▾** (menu: *Add feature* · *Capture idea* · *Edit specs directly*) — visible once the main intent is approved.
 1b. (Release 2) **Active features widget** (UF-17): one card per feature intent with mini stepper and next step; **Idea inbox** counter ("3 ideas").
 2. **Next step card**: "Next: Review US-003 — run completed 5 min ago" with primary button; secondary line "Also: 2 decisions open".
@@ -151,9 +177,11 @@ Layout (top to bottom, two columns on wide screens):
 5. **Artifacts widget**: grouped list — Intent · Requirements (4) · Design (8) · ADRs (15) · Epics (4) · Stories (20) · Test concepts — each with state chip (Draft / Approved / Impacted), last changed, *Open*.
 6. (Release 2) **Usage widget**: "This project: $4.12 · Implementation $3.05 · Specs $0.71 · Chat $0.36 (as reported by Claude Code)".
 7. **Recent activity** timeline: generations, approvals, runs, reviews, chat changes ("Chat edited `src/app.ts` — outside Kanban flow").
-8. **Chat panel** (right side, collapsible; *Expand* to full screen) — UF-13.
+8. **Chat panel** (right side, collapsible; *Expand* to full screen) — UF-13. From R3 replaced by the chat card linking to the *Chat* area.
 
 ## UF-13: Project chat
+
+From R3 (D34, FR-135) the chat is its own navigation area *Chat*: thread list on the left (title, last used, *New thread*), conversation at full width on the right. The selected thread and an unsent message are kept when the user switches areas. Entry points: sidebar *Chat* and the dashboard chat card (*Open chat* selects the latest thread, *New question* starts a new thread with the input focused). The steps below apply unchanged inside the area; the *Expand* action is dropped.
 
 1. Panel header: thread selector (titles, last used), *New thread*, *Expand*.
 2. Message list: user messages, streamed agent answers (Markdown), collapsed tool-use lines ("Read 4 files", "Searched for 'session'").
@@ -214,3 +242,121 @@ The wizard can be closed at any step; the dashboard shows "Draft feature: Task c
 
 1. *View plan*: graph with waves as columns (Wave 1, Wave 2, …), cards coloured by board state and grouped by epic (toggle), critical path drawn bold, per-wave size sum; epic-level dependencies shown as a compact epic graph above.
 2. Selecting a wave → *Start wave (3 Ready stories)* → confirmation lists the stories and those skipped (not Ready) → stories move to In Progress (queued where needed).
+
+## UF-20: Intent workshop (Release 3)
+
+Entry: start wizard step *Intent* and the intent phase show two cards — **Write intent myself** (editor, as before) and **Develop with AI** ("Brainstorm the key points with the AI; you keep the final say"). An open session shows *Resume workshop (3/8 key points)*.
+
+1. Full-width view, two panes. Left: dialogue — the current question card (question, *why this matters* line, suggested answers as chips, free-text field, *Skip*), earlier turns collapsed above. Right: the live draft of `intent.md` (rendered, *Edit* toggle), sections changed in the last turn highlighted, *Undo last update*.
+2. Top bar: coverage indicator — one chip per key point (open ○ / partial ◐ / covered ●), e.g. `Problem ● · Users ◐ · Goals ○ …`; clicking a chip asks the AI to focus on it.
+3. After *Send*: "Updating the draft…" in the right pane; a permission prompt appears only if the write is not covered by an allow rule for the intent file.
+4. When everything is covered: callout "All key points are covered — finish the workshop?" with **Finish** (primary) and *Keep refining*.
+5. *Finish* → summary screen: open points (if any) added as open questions; buttons **Run quality check**, *Approve intent*, *Back to dashboard*.
+6. *Pause* (header) or closing returns to the dashboard; the intent phase card shows "Workshop paused — Resume".
+
+Adopted codebase: the draft opens with the as-is description (greyed "from codebase analysis" label); the first question card is about the desired change.
+
+## UF-21: Skills settings (Release 3)
+
+- Settings → Project → **Skills**: table *Artifact · Effective skill (Base / Extended / Replaced) · Status · Last changed*; header actions *Import Claude skills*.
+- Row → detail: tabs **Effective** (resolved prompt, read-only), **Project skill** (editor with front-matter form: mode, required sections, required fields; for *Implementation* additionally *Definition of done* list and *Check commands* table with command, timeout, pass condition), **Diff to base**. Actions *Customize* (no project skill yet), *Reset to base* (danger, confirmation).
+- Import dialog: list of found Claude skills with preview, per row *Artifact type* select and *Mode*; *Import selected*.
+- Run panel (existing): new line *Skills: stories (project, extend) · a1b2c3* with *changed since this run* badge when applicable.
+
+## UF-22: Definition of done in the review (Release 3)
+
+- Board card while checks run: substate badge *Checking… (2/3)*.
+- Review screen gets a **Definition of done** panel above the diff: rows with status icon, text, source chip (*Agent* / *SpecForge*), for commands the exit code / measured value and *Show output*.
+- Unconfirmed commands: warning callout "2 check commands need your confirmation before SpecForge runs them" listing the exact commands, **Confirm and run checks**, *Not now*.
+- *Request corrections* opens with the failed items pre-filled; *Approve* stays enabled (failed items shown in the confirmation dialog).
+
+## UF-23: Guided provider setup (Release 3)
+
+- Provider step: choice *Anthropic API key* · *Amazon Bedrock* · *Google Vertex AI* · *Microsoft Foundry*.
+- **Anthropic API key**: numbered steps — (1) **Open Claude Console** (opens the API key page in the browser), (2) "Choose a workspace and name the key, e.g. `specforge-<machine>`" (copy button), (3) "Set a spend limit (recommended)", (4) paste field (masked) → **Verify & save**. Result line: *Verified* ✓, or an error callout with cause and next step (e.g. "No credit on this account — add credit in the Console" with link).
+- **Cloud providers**: required fields (region / project / resource, model), *Detected credentials* list (e.g. "AWS profile `default` found"), help links, **Test connection**.
+- A note under the choice: "SpecForge cannot create keys for you — Anthropic only allows this in the Console."
+
+## UF-25: Startup splash screen (Release 3)
+
+Shown in the main window from its first frame until the first screen is interactive (D35, FR-136):
+
+```
+                 .   *    .
+              *    \ | /    *          ← sparks with every hammer blow
+                 ──  ✦  ──
+            ┌──────────────────┐
+            │   ═══  spec  ═══ │        ← the mark draws itself (stroke animation), accent glow
+            └──────┐    ┌──────┘
+               ▀▀▀▀▀▀▀▀▀▀▀▀             ← anvil
+              S p e c F o r g e         ← shimmering lettering · version below
+        ✔ Starting SpecForge
+        ✔ Checking environment
+        ◌ Opening “Task Manager” …
+        ━━━━━━━━━━━━━━━━━━━━──────────  ← progress line (one segment per step)
+```
+
+1. The window opens with the splash on the theme background; the taskbar/dock shows indeterminate progress.
+2. The steps tick off as the core reports them; the project step names the last-opened project (or is omitted without one).
+3. As soon as the first screen (setup wizard, start screen or project) is interactive, the splash cross-fades into it (≤ 300 ms) and the taskbar progress ends.
+4. Core start failure: the steps stop with ✖, the error and *Show details* / *Retry* (the existing core restart).
+5. Reduced motion: static mark, no sparks or shimmer; the steps and progress line stay.
+
+## UF-24: Project setup checklist (Release 3)
+
+- Dashboard card *Set up this project* (after create/adopt, while items are open): items with status icon and action link — *Specification folder* ✓, *Intent* (Write / Develop with AI), *Skills* (Using base skills — Customize), *Definition of done* (Recommended — Define), *Check commands* (2 awaiting confirmation — Review), *Approval rules*, *AI provider*.
+- *Dismiss* hides the card; the project overview (Projects area) keeps a *Setup checklist* entry.
+
+## UF-26: Edit the pipeline (Release 4)
+
+Entry: Settings → Project → **Pipeline** (sidebar entry under *Skills*), the setup checklist item *Pipeline*, or *Edit pipeline…* in the board's column header menu.
+
+1. Header: title *Pipeline*, template badge (*Design / Build / Test* · *Classic* · *Custom*), validation badge (*Valid* ✓ / *2 problems*), actions *Templates ▾* and *Reset to template*.
+2. Flow (horizontal, scrolls when wide): `Backlog → Ready` (muted, fixed, lock icon on hover: "Fixed state") → stage cards → `Review → Done` (muted, fixed). Each stage card: name, skill chip (*design-story · base*), write-scope icon (eye = read-only / pencil = code), stage number. Each arrow into a stage carries a gate chip (*You move it* / *Automatic after success*); the arrow out of *Ready* shows *You start it* and has no gate choice; the arrow into *Done* shows *You approve*.
+3. Hovering or focusing an arrow shows a **+** button: *Add stage here*. Cards are drag handles; with keyboard focus Alt+←/→ moves a card, Delete removes it (confirmation if a skill-specific setting would be lost).
+4. Selecting a card opens the **side panel** (right): *Name*, *Description*, *Skill* (combobox of effective stage skills with source badge and one-line description; *Open skill* and *Create skill…*), *Gate into this stage* (segmented: *You move it* · *Automatic after success*; disabled with explanation for the first stage), *Write scope* (segmented: *Read only* · *Code*; hint from the skill's `writeScope`), *Max duration* (optional, placeholder = project default). Below: read-only summary of the skill — rules count, DoD items, check commands (with confirmation state).
+5. Validation is live: a problem outlines the card and shows the message under the field (e.g. "Skill *test-e2e* does not exist"); the header badge lists all problems.
+6. **Save** (primary, disabled while invalid or unchanged) opens the preview dialog: diff of `.specforge/pipeline.yaml` (CodeMirror merge view) and, if stories are in flight, the callout "US-012 (Build) keeps its current stages; changed skills apply from its next stage run." Refused changes show "Remove *Build* is not possible while US-012 and US-014 are in it" with links to the cards.
+7. *Templates ▾*: *Design / Build / Test (recommended)*, *Classic (single In Progress stage)* — each with a mini-flow preview; applying shows the same diff preview; disabled with explanation while stories are between Ready and Review.
+
+Empty/default state: for a project without a pipeline file a callout says "Using the default pipeline — no configuration needed. Changes are saved to `.specforge/pipeline.yaml`."
+
+## UF-27: Answer a question batch (Release 4)
+
+Entry points (all open the same **question card**): the pending-decisions drawer (group *US-012 · Design*), the board card chip *Awaiting answer · 2*, the run panel tab *Questions*, the dashboard focus chip *2 questions waiting*, and the OS notification ("US-012 · Design has 2 questions").
+
+1. Card header: story/run title, stage chip, *Question 1 of 2*, progress dots; *Blocking* badge ("The run waits for your answer").
+2. Body: the question (large text), *Why* line with a rule chip (*DES-3 No new infrastructure without an ADR* — click opens the rule in the skill), options as radio cards (label + trade-offs, the recommended one pre-selected with a *Recommended* badge), *Own answer* text field (if allowed).
+3. Footer: **Answer** (primary, Enter), *Answer all recommended* (Ctrl/Cmd+Enter; shows how many), *Later* (L). Number keys 1–4 select options; Tab reaches the own-answer field.
+4. After *Answer*: the next question slides in; after the last one the card shows "Answers sent — the run continues" for 2 s and closes; the board card returns to *Running*.
+5. Non-blocking questions do not open a card: the run panel shows them live in *Assumptions* ("Assumed: DB table (recommended) — confirm in review").
+6. Run panel *Questions* tab keeps the history: question, answer (or *own answer*), time.
+
+## UF-28: Review a story's stage timeline (Release 4)
+
+1. Review screen (story in *Review*): above the diff a **stage timeline** — horizontal steps `Design ✓ · Build ✓ · Test ✓` with duration and counters (e.g. Build: *3 decisions · 1 deviation · 2 assumptions · DoD 5/6*); *Overall diff* is selected by default.
+2. Selecting a stage step switches the panel below to that stage: tabs **Decisions** (decision log grouped by rule — rule id + text as group header, decisions as rows with rationale; groups *Deviation*, *Unknown rule*, *No rule cited* highlighted with warning style and listed first), **Questions** (answered questions), **Assumptions**, **Definition of done** (UF-22), **Plan** (planning stages) and **Diff** (only this stage's commit).
+3. **Assumptions** callout above the timeline when unconfirmed assumptions exist: "2 assumptions made by the AI — please confirm" with **Confirm all** and per row *Override…* (opens the options of the original question plus own answer). An override shows "Needs correction" on the stage step and enables *Request corrections* pre-filled.
+4. *Request corrections* dialog: feedback (pre-filled with failed DoD items and overridden assumptions), **Return to stage** select (stages of the pass, default: last stage that changed code, write-scope icon per option), note "Test will run again afterwards."
+5. *Approve* confirms the remaining assumptions (stated in the confirmation dialog).
+6. The story drawer (any state) shows the same timeline in compact form for running or waiting stories, with the current stage pulsing and a *Move to Test* action when a human gate waits.
+
+## UF-29: Story details in the board drawer (Release 4)
+
+1. Kanban board: click a card (or Enter on it) → the **story drawer** slides in from the right (640 px default, remembered width; the board stays usable). Header: `US-005` (mono), title, status badge (with stage / sub-state), approval badge, action bar **Edit** · **AI ▾** (*Refine with AI*, *AI review*, *Split story*, *Ask in chat*) · **Maximize** · **Close**. Tabs: **Details** · **Activity** · **Trace** (Review stories open on *Activity*).
+2. **Details**: properties row (size, epic, requirements/design chips, dependencies, Blocked marker) and the story's sections as rendered Markdown in file order — acceptance criteria as a checklist. Open AI-review findings appear in a callout above the sections.
+3. Hover or focus a section → pencil icon; click (or Enter) → the section becomes an inline Markdown editor with *Save* (Ctrl/Cmd+Enter) and *Cancel* (Esc). Save → only this section is written; a conflict opens the conflict dialog. The title is edited the same way in the header.
+4. In Progress / Review: no edit icons; info callout "Changes would not reach the running agent — use *Request corrections*". Done: info callout with *Create rework story*.
+5. **AI ▾ → Refine with AI**: popover with scope (*Whole story* / a section, pre-selected when opened from a section's menu) and instruction → run progress inline in the drawer (questions via the question card) → **Review changes** dialog (diff) with *Keep* / *Discard*. For a Ready story *Keep* confirms "US-005 goes back to Backlog until you approve it again".
+6. **AI ▾ → AI review**: findings callout (severity badge, location link scrolls to and highlights the section, *Apply fix* → step 5's review dialog, *Dismiss*); the *Details* tab shows the open-finding count.
+7. **AI ▾ → Split story**: optional instruction → review dialog listing the proposed stories (title, size, ACs, dependencies) and the changes to the original (*superseded by*) and its dependents → *Keep* → the parts appear in Backlog, the drawer shows the original as *Split into US-0xx, US-0yy* (read-only) with links to the parts.
+8. **AI ▾ → Ask in chat**: the chat area opens with a new thread "US-005: <title>" and the story attached as context.
+9. **Maximize** → the same view as a full page over the board; *Restore* (or Esc) returns to the drawer; Esc in the drawer closes it (after *Discard changes?* when a section has unsaved edits).
+
+## UF-30: Rendered Markdown editing (Release 4)
+
+1. Open an artifact (Intent / Specifications area), a story section (drawer) or a skill text: the editor shows the **Rendered** view — properties bar (front matter chips, *Edit in Source*) above the rendered, editable document; at the bottom edge a tab bar **Rendered** · **Source** (Ctrl/Cmd+/), with the save state on the right (*Saved* / *Unsaved changes*).
+2. Edit in place: click into a paragraph and type; `## ` + text makes a heading, `- ` a list, `[ ] ` a task; checkboxes toggle with a click or Space; table cells are edited in place (Tab moves to the next cell, a table toolbar adds/removes rows and columns); a slash-free block menu (`⋮⋮` handle on hover) offers *Turn into* (heading levels, list, quote, code) and *Delete block*.
+3. Protected blocks (raw HTML, comments, placeholders) look like a monospace box labelled *Source*; typing there edits the raw text.
+4. *Source* tab → CodeMirror with the same text (unsaved edits included); back to *Rendered* → the same block is at the top.
+5. Save → only changed blocks are written; the header's *History* and *Compare with baseline* show a one-block diff.

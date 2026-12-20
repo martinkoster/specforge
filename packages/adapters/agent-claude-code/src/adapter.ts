@@ -9,6 +9,9 @@ import type {
   AgentEvent,
   AgentOutcome,
   AgentUsage,
+  QuestionAnswer,
+  QuestionAsk,
+  QuestionAskItem,
   RunHandle,
   RunHooks,
   RunRequest,
@@ -116,6 +119,67 @@ function usageOf(result: SdkMessage): AgentUsage {
   };
 }
 
+/** Claude Code's question tool (US-157): relayed to `onQuestion`, never shown as a permission prompt. */
+export const QUESTION_TOOL = 'AskUserQuestion';
+
+interface ToolQuestion {
+  question?: unknown;
+  options?: Array<{ label?: unknown; description?: unknown }>;
+}
+
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+const WHY_LINE = /^\s*Why:\s*(.*?)\s*(?:\[([^\]]*)\])?\s*$/i;
+
+/**
+ * Maps the input of `AskUserQuestion` to a question ask (ADR-034): the option marked `(Recommended)` is the
+ * recommendation, else the first; a `Why: … [RULE-ID]` line becomes `why` and `ruleIds` (best effort). The tool always
+ * offers an own answer.
+ */
+export function questionAskFromTool(input: Record<string, unknown>): QuestionAsk {
+  const questions = Array.isArray(input.questions) ? (input.questions as ToolQuestion[]) : [];
+  return {
+    questions: questions.map((q): QuestionAskItem => {
+      const lines = String(q.question ?? '').split(/\r?\n/);
+      const whyIndex = lines.findIndex((l) => WHY_LINE.test(l));
+      const why = whyIndex >= 0 ? WHY_LINE.exec(lines[whyIndex]!) : null;
+      if (whyIndex >= 0) lines.splice(whyIndex, 1);
+      let recommendedOptionId: string | null = null;
+      const options = (Array.isArray(q.options) ? q.options : []).map((o, i) => {
+        const id = String(i + 1);
+        const raw = String(o.label ?? '');
+        if (RECOMMENDED.test(raw) && recommendedOptionId === null) recommendedOptionId = id;
+        const description = typeof o.description === 'string' ? o.description.trim() : '';
+        return { id, label: raw.replace(RECOMMENDED, ''), ...(description ? { tradeoffs: description } : {}) };
+      });
+      return {
+        text: lines.join('\n').trim(),
+        ...(why?.[1] ? { why: why[1] } : {}),
+        ruleIds: (why?.[2] ?? '')
+          .split(',')
+          .map((r) => r.trim())
+          .filter(Boolean),
+        options,
+        recommendedOptionId: recommendedOptionId ?? options[0]?.id ?? null,
+        allowOwn: true,
+      };
+    }),
+  };
+}
+
+/** The tool input with the user's answers, keyed by the original question text (option label or own text). */
+export function withAnswers(input: Record<string, unknown>, answers: readonly QuestionAnswer[]): Record<string, unknown> {
+  const questions = Array.isArray(input.questions) ? (input.questions as ToolQuestion[]) : [];
+  const byQuestion: Record<string, string> = {};
+  questions.forEach((q, i) => {
+    const answer = answers[i];
+    if (answer) byQuestion[String(q.question ?? '')] = answer.text;
+  });
+  return { ...input, answers: byQuestion };
+}
+
+const NO_QUESTION_CHANNEL = 'SpecForge cannot relay questions for this run; continue with your best assumption.';
+const STOPPED = 'The run was stopped.';
+
 const NOT_CONFIGURED = 'Claude Code is not configured: detect or enter its path in Settings → Agent runtime.';
 
 export class ClaudeCodeAdapter implements AgentAdapter {
@@ -124,7 +188,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   constructor(private readonly options: ClaudeCodeAdapterOptions) {}
 
   capabilities(): AgentCapabilities {
-    return { resume: true, permissionRelay: true, structuredResult: true, models: [], requiresProvider: true };
+    return { resume: true, permissionRelay: true, structuredResult: true, models: [], requiresProvider: true, questionTool: true };
   }
 
   async detect(): Promise<RuntimeInfo> {
@@ -174,13 +238,22 @@ export class ClaudeCodeAdapter implements AgentAdapter {
             input: Record<string, unknown>,
             { signal, toolUseID }: { signal: AbortSignal; toolUseID: string },
           ) => {
+            const stopped = new Promise<{ behavior: 'deny'; message: string }>((resolve) =>
+              signal.addEventListener('abort', () => resolve({ behavior: 'deny', message: STOPPED }), { once: true }),
+            );
+            // US-157: the question tool waits for the user's answers (no timeout) and gets them as its input.
+            if (toolName === QUESTION_TOOL) {
+              if (!hooks.onQuestion) return { behavior: 'deny', message: NO_QUESTION_CHANNEL };
+              return Promise.race([
+                hooks.onQuestion(questionAskFromTool(input)).then(
+                  (answers) => ({ behavior: 'allow' as const, updatedInput: withAnswers(input, answers) }),
+                  (error: unknown) => ({ behavior: 'deny' as const, message: error instanceof Error ? error.message : String(error) }),
+                ),
+                stopped,
+              ]);
+            }
             // Waits for the human decision without a timeout (ADR-013); an aborted run denies.
-            const answer = await Promise.race([
-              hooks.onPermission({ toolUseId: toolUseID, toolName, input, cwd: request.cwd }),
-              new Promise<{ behavior: 'deny'; message: string }>((resolve) =>
-                signal.addEventListener('abort', () => resolve({ behavior: 'deny', message: 'The run was stopped.' }), { once: true }),
-              ),
-            ]);
+            const answer = await Promise.race([hooks.onPermission({ toolUseId: toolUseID, toolName, input, cwd: request.cwd }), stopped]);
             return answer.behavior === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: answer.message };
           },
           spawnClaudeCodeProcess: (spawnOptions: {

@@ -69,6 +69,16 @@ describe('US-052 AC-3: permission requests are stored immutably', () => {
 
     expect(permissions.undecided().map((r) => r.id)).toEqual(['q1']);
   });
+
+  it('lists requests of the same millisecond in the order they were made, not by id', async () => {
+    const { store, permissions } = await setup();
+    const runId = store.createRun('p1', { storyId: 'US-001', kind: 'implement', startKind: 'implement', trigger: 'test' });
+    permissions.insert(record('z-first', runId));
+    permissions.insert(record('a-second', runId));
+
+    expect(permissions.forRun(runId).map((r) => r.id)).toEqual(['z-first', 'a-second']);
+    expect(permissions.undecided().map((r) => r.id)).toEqual(['z-first', 'a-second']);
+  });
 });
 
 describe('US-042: queue entries and runs', () => {
@@ -199,6 +209,8 @@ describe('US-048: run events and execution spaces', () => {
       baseRef: 'abc',
       stackedOn: ['specforge/US-000'],
       snapshotId: null,
+      sharedWithRun: null,
+      stageBaseRef: null,
     });
   });
 });
@@ -237,6 +249,7 @@ describe('US-051: run results, touched files and recommendations', () => {
       },
       unavailableReason: null,
       computedFiles: [{ path: 'src/a.ts', change: 'A', additions: 4, deletions: 0 }],
+      dodItems: [],
     });
     expect(store.touchedFiles('p1', 'US-001')).toEqual(['src/a.ts', 'src/b.ts']);
     expect(store.openRecommendations('p1')).toEqual([{ id: expect.any(String), storyId: 'US-001', runId, text: 'Add rate limiting' }]);
@@ -246,7 +259,7 @@ describe('US-051: run results, touched files and recommendations', () => {
     const { store } = await setup();
     const runId = store.createRun('p1', { storyId: 'US-001', kind: 'implement', startKind: 'implement', trigger: 't' });
     store.saveResult(runId, { result: null, unavailableReason: 'No block.', computedFiles: [], rawResult: null });
-    expect(store.runResult(runId)).toEqual({ result: null, unavailableReason: 'No block.', computedFiles: [] });
+    expect(store.runResult(runId)).toEqual({ result: null, unavailableReason: 'No block.', computedFiles: [], dodItems: [] });
     expect(store.runResult('nope')).toBeUndefined();
   });
 });
@@ -570,5 +583,153 @@ describe('US-098 AC-1/AC-2: chat baselines and changes (chat_message.baseline_re
     changes.setReverted('c1', '2026-11-20T11:00:00.000Z');
     expect(changes.get('c1')?.revertedAt).toBe('2026-11-20T11:00:00.000Z');
     expect(changes.recent('p1', 10).map((c) => c.id)).toEqual(['c1', 'c2']);
+  });
+});
+
+describe('US-117 AC-3: run_skill rows', () => {
+  it('stores and returns the skills a run used', async () => {
+    const { store } = await setup();
+    const runId = store.createRun('p1', {
+      storyId: null,
+      kind: 'generate',
+      startKind: null,
+      trigger: 'SpecGeneration spec/04_user_stories',
+    });
+    expect(store.runSkills(runId)).toEqual([]);
+    const uses = [
+      {
+        artifact: 'stories' as const,
+        source: 'project' as const,
+        mode: 'extend' as const,
+        contentHash: 'a'.repeat(64),
+        baseVersion: 'abc123',
+        rules: [],
+      },
+      {
+        artifact: 'implementation' as const,
+        source: 'base' as const,
+        mode: null,
+        contentHash: 'b'.repeat(64),
+        baseVersion: 'abc123',
+        rules: [{ id: 'IMP-1', text: 'Tests first' }],
+      },
+    ];
+    store.saveRunSkills(runId, uses);
+    expect(store.runSkills(runId)).toEqual([uses[1], uses[0]]);
+    store.saveRunSkills(runId, [uses[0]!]);
+    expect(store.runSkills(runId)).toEqual([uses[0]]);
+  });
+});
+
+describe('US-149 AC-4: run_skill.rules_json', () => {
+  it('stores the rule snapshot of the skill version a run used; rows without one read as no rules', async () => {
+    const { store, db } = await setup();
+    const runId = store.createRun('p1', { storyId: null, kind: 'generate', startKind: null, trigger: 'SpecGeneration' });
+    const rules = [
+      { id: 'IMP-1', text: 'Write the failing tests first' },
+      { id: 'IMP-9', text: 'No new deps' },
+    ];
+    const use = {
+      artifact: 'implementation' as const,
+      source: 'project' as const,
+      mode: 'extend' as const,
+      contentHash: 'c'.repeat(64),
+      baseVersion: 'v',
+      rules,
+    };
+    store.saveRunSkills(runId, [use]);
+    expect(store.runSkills(runId)).toEqual([use]);
+    db.sqlite
+      .prepare(
+        "insert into run_skill (run_id, artifact, source, mode, content_hash, base_version) values (?, 'stories', 'base', null, 'h', 'v')",
+      )
+      .run(runId);
+    expect(store.runSkills(runId).find((u) => u.artifact === 'stories')?.rules).toEqual([]);
+  });
+});
+
+describe('US-151 AC-1/AC-3: run_decision', () => {
+  it('stores the decision log of a run in report order, replaces it on a second save, and an empty list stores none', async () => {
+    const { store, db } = await setup();
+    const runId = store.createRun('p1', { storyId: null, kind: 'generate', startKind: null, trigger: 'SpecGeneration' });
+    const decisions = [
+      { seq: 1, text: 'Tests first', ruleIds: ['IMP-1'], unknownRuleIds: [], rationale: 'TDD', deviation: false, deviationReason: null },
+      {
+        seq: 2,
+        text: 'Added zod',
+        ruleIds: ['IMP-4', 'IMP-77'],
+        unknownRuleIds: ['IMP-77'],
+        rationale: 'Validation',
+        deviation: true,
+        deviationReason: 'Already used',
+      },
+    ];
+    store.saveDecisions(runId, decisions);
+    expect(store.runDecisions(runId)).toEqual(decisions);
+    store.saveDecisions(runId, decisions.slice(0, 1));
+    expect(store.runDecisions(runId)).toEqual(decisions.slice(0, 1));
+    store.saveDecisions(runId, []);
+    expect(store.runDecisions(runId)).toEqual([]);
+    expect((db.sqlite.prepare('select count(*) as n from run_decision').get() as { n: number }).n).toBe(0);
+  });
+});
+
+describe('US-122 AC-2: run_result.dod_items', () => {
+  it('stores the DoD item reports with the result; results without a DoD have none', async () => {
+    const { store } = await setup();
+    const runId = store.createRun('p1', {
+      storyId: 'US-001',
+      kind: 'implement',
+      startKind: 'implement',
+      trigger: 'StoryAuthorised US-001',
+    });
+    const dodItems = [
+      { itemId: 'tests', status: 'met' as const, note: '12 passed' },
+      { itemId: 'docs', status: 'not_reported' as const, note: null },
+    ];
+    store.saveResult(runId, {
+      result: { outcome: 'success', summary: 'S', changedFiles: [], openIssues: [], recommendations: [] },
+      unavailableReason: null,
+      computedFiles: [],
+      rawResult: null,
+      dodItems,
+    });
+    expect(store.runResult(runId)?.dodItems).toEqual(dodItems);
+    store.saveResult(runId, { result: null, unavailableReason: 'No block.', computedFiles: [], rawResult: null });
+    expect(store.runResult(runId)?.dodItems).toEqual([]);
+  });
+});
+
+describe('US-123: check_confirmation and check_result', () => {
+  it('stores the confirmed fingerprint per project and the check results per run and attempt', async () => {
+    const { store } = await setup();
+    expect(store.checkConfirmation('p1')).toBeUndefined();
+    store.confirmChecks('p1', 'f'.repeat(64), [{ id: 'unit', argv: ['pnpm', 'test'] }], '2026-11-30T12:00:00.000Z');
+    expect(store.checkConfirmation('p1')).toEqual({
+      fingerprint: 'f'.repeat(64),
+      commands: [{ id: 'unit', argv: ['pnpm', 'test'] }],
+      confirmedAt: '2026-11-30T12:00:00.000Z',
+    });
+
+    const runId = store.createRun('p1', { storyId: 'US-001', kind: 'implement', startKind: 'implement', trigger: 't' });
+    const result = {
+      runId,
+      attempt: 1,
+      checkId: 'unit',
+      argv: ['pnpm', 'test'],
+      status: 'passed' as const,
+      exitCode: 0,
+      measuredValue: null,
+      durationMs: 1200,
+      outputRef: 'run_event:4',
+      createdAt: '2026-11-30T12:01:00.000Z',
+    };
+    store.saveCheckResults(runId, [result, { ...result, checkId: 'coverage', status: 'failed', exitCode: 0, measuredValue: 61.5 }]);
+    store.saveCheckResults(runId, [{ ...result, attempt: 2 }]);
+    expect(store.checkResults(runId)).toEqual([
+      result,
+      { ...result, checkId: 'coverage', status: 'failed', exitCode: 0, measuredValue: 61.5 },
+      { ...result, attempt: 2 },
+    ]);
   });
 });

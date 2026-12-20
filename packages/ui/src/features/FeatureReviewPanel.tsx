@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // AI review and clarification steps of the feature wizard (US-083, UF-17): live progress, the enhanced draft with
 // Keep / Remove / Edit of AI-added parts, findings, "already covered" and the clarification question cards.
+import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import { Callout } from '../components/index.js';
@@ -116,7 +117,8 @@ export function FeatureReviewPanel(props: FeatureReviewPanelProps) {
     return (
       <section aria-label="AI review" className="wizard-review">
         <p role="status">
-          {step === 'clarify' ? 'The agent is updating the draft with your answers…' : 'The agent is reviewing your idea…'}
+          {step === 'clarify' ? 'The agent is updating the draft with your answers…' : 'The agent is reviewing your idea…'}{' '}
+          <RunQuestionsChip runId={review.runId} />
         </p>
         {output.length > 0 && (
           <pre className="wizard-output" aria-label="Agent output">

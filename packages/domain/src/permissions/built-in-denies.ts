@@ -20,10 +20,14 @@ export interface PermissionContext {
   newFiles?: readonly string[];
   /** The project's specification root (US-078, ADR-024); default `spec`. */
   specRoot?: string;
+  /** Write scope of a pipeline stage run (US-166, ADR-033): `none` = read-only stage, `code` = implementation rules. */
+  stageWriteScope?: 'none' | 'code';
 }
 
 export const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 export const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
+/** The only tools a stage with write scope `none` may use (ADR-033); the question tool goes to the QuestionBroker. */
+export const READ_ONLY_STAGE_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS', 'AskUserQuestion']);
 const IMPLEMENTATION_KINDS = new Set(['implement', 'correct']);
 const SETTINGS_FOLDER = '.specforge';
 const STATUS_LINE = /^\s*status\s*:/m;
@@ -42,12 +46,22 @@ export function builtInDenial(ctx: PermissionContext): string | undefined {
   const mayWrite = fileWrite || SHELL_TOOLS.has(ctx.toolName);
   const layout = specLayout(ctx.specRoot);
 
+  // US-166 AC-4 (ADR-033): a read-only stage (write scope `none`) may only read and ask, whatever the rules say.
+  if (ctx.stageWriteScope === 'none' && !READ_ONLY_STAGE_TOOLS.has(ctx.toolName)) {
+    return 'This is a read-only stage (write scope none): only Read, Glob, Grep and LS are allowed. Report your plan in the result instead.';
+  }
+
   // US-097 (FR-091): the chat may write after approval, but never SpecForge's own project files.
   if (ctx.runKind === 'chat' && fileWrite && ctx.writes.some((p) => p === SETTINGS_FOLDER || p.startsWith(`${SETTINGS_FOLDER}/`))) {
     return 'The chat may not change SpecForge project files (.specforge/**); change project settings in SpecForge instead.';
   }
   if (IMPLEMENTATION_KINDS.has(ctx.runKind) && ctx.writes.some(layout.isSpecPath)) {
     return `Implementation runs may not change specifications (${layout.root}/**, .specforge/**); report missing changes in the result instead.`;
+  }
+  // US-126 (NFR-034): skills, check commands and project settings are only changed by the human in SpecForge — no
+  // agent run may write .specforge/**, whatever its write scope or the approval rules say.
+  if (fileWrite && ctx.writes.some((p) => p === SETTINGS_FOLDER || p.startsWith(`${SETTINGS_FOLDER}/`))) {
+    return 'Agents may not change SpecForge project files (.specforge/**: skills, check commands, settings); change them in SpecForge instead.';
   }
   if (ctx.readOnly && mayWrite) {
     return 'This run is read-only: file changes and shell commands are denied. Report your results in the structured result instead.';

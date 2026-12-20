@@ -2,6 +2,7 @@
 // Impact tab of the feature page (US-087, UF-18, FR-106): three columns Specs · Work · Code areas with reason,
 // confidence and source; unticking removes an item, items can be added by ID or path; *Approve impact* confirms the list.
 // US-088: an approved feature starts the AI analysis in the background; its items stream in; *Cancel* / *Re-run*.
+import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import { StatusBadge } from '../components/index.js';
@@ -132,6 +133,7 @@ export function ImpactPanel({
           >
             Cancel analysis
           </button>
+          <RunQuestionsChip runId={view.runId} />
         </p>
       ) : (
         !confirmed &&

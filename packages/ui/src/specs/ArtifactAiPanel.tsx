@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // AI actions on the selected artifact: *Refine with AI* (US-030, UC-008) and *Quality check* with findings
 // (US-029, UC-032); proposals are reviewed with the Review-changes dialog (US-027).
+import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { StatusBadge, type Tone } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
-import { ReviewChangesDialog, type SpecReview } from './ReviewChangesDialog.js';
+import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from './ReviewChangesDialog.js';
 
-type Finding = QueryOutput<'quality.findings'>[number];
+export type Finding = QueryOutput<'quality.findings'>[number];
 
 const SEVERITY_ORDER: Record<Finding['severity'], number> = { critical: 0, major: 1, minor: 2, info: 3 };
 const SEVERITY_TONE: Record<Finding['severity'], Tone> = { critical: 'danger', major: 'warning', minor: 'info', info: 'neutral' };
 const STATE_ORDER: Record<Finding['state'], number> = { open: 0, applied: 1, dismissed: 2 };
+/** Open findings first, then by severity (US-029 AC-2). */
+export function sortFindings(findings: readonly Finding[]): Finding[] {
+  return [...findings].sort(
+    (a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
+  );
+}
+
 const HEADING = /^#{1,6}\s+((?:FR|NFR|CON|UC|BP|UF|ADR|EP|US|FI|TC)-\d{1,4}:\s*.+?)\s*$/;
 
 /** Element headings of an artifact ("FR-001: Login"), the sections that can be refined. */
@@ -42,16 +50,22 @@ export interface ArtifactAiPanelProps {
   onOpenCount?(count: number): void;
 }
 
-function FindingItem({
+export function FindingItem({
   finding,
   onJump,
   onFix,
   onDismiss,
+  outdated = false,
+  fixDisabled,
 }: {
   finding: Finding;
   onJump(id: string): void;
   onFix(): void;
   onDismiss(reason: string): void;
+  /** The artifact changed since the check (US-208 AC-4). */
+  outdated?: boolean;
+  /** Why *Apply fix* is not offered (e.g. a read-only story). */
+  fixDisabled?: string | null;
 }) {
   const [dismissing, setDismissing] = useState(false);
   const [reason, setReason] = useState('');
@@ -65,11 +79,14 @@ function FindingItem({
       )}
       <p>{finding.explanation}</p>
       {finding.suggestedFix && <p className="hint">Suggested fix: {finding.suggestedFix}</p>}
+      {outdated && finding.state === 'open' && (
+        <StatusBadge status="outdated" tone="neutral" label="Outdated" title="The file changed since this check." />
+      )}
       {finding.state === 'dismissed' && <p className="hint">Dismissed: {finding.dismissReason}</p>}
       {finding.state === 'applied' && <p className="hint">Fix applied.</p>}
       {finding.state === 'open' && !dismissing && (
         <>
-          <button className="btn btn-secondary" type="button" onClick={onFix}>
+          <button className="btn btn-secondary" type="button" disabled={!!fixDisabled} title={fixDisabled ?? undefined} onClick={onFix}>
             Apply fix
           </button>
           <button className="btn btn-secondary" type="button" onClick={() => setDismissing(true)}>
@@ -113,9 +130,7 @@ export function ArtifactAiPanel({
 
   const loadFindings = useCallback(async () => {
     const loaded = await session.client().query('quality.findings', { projectId, path });
-    setFindings(
-      [...loaded].sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
-    );
+    setFindings(sortFindings(loaded));
   }, [session, projectId, path]);
 
   useEffect(() => {
@@ -148,11 +163,18 @@ export function ArtifactAiPanel({
     void loadFindings().catch(() => undefined);
   };
 
-  const decide = (command: 'specs.keep' | 'specs.discard') => async () => {
-    const result = await session.client().command(command, { runId: review!.runId });
-    if (!result.ok) throw new Error(result.reason);
-    closeReview();
-  };
+  // US-160 AC-4: *Keep without answers* keeps although questions of the run are open.
+  const decide =
+    (command: 'specs.keep' | 'specs.discard') =>
+    async (options: KeepOptions = {}) => {
+      const runId = review!.runId;
+      const result =
+        command === 'specs.keep'
+          ? await session.client().command('specs.keep', { runId, ...options })
+          : await session.client().command('specs.discard', { runId });
+      if (!result.ok) throw keepError(result);
+      closeReview();
+    };
 
   const open = findings.filter((f) => f.state === 'open').length;
   useEffect(() => onOpenCount?.(open), [open, onOpenCount]);
@@ -178,7 +200,11 @@ export function ArtifactAiPanel({
       >
         Quality check
       </button>
-      {checking && <p role="status">Quality check running…</p>}
+      {checking && (
+        <p role="status">
+          Quality check running… <RunQuestionsChip runId={checking} />
+        </p>
+      )}
       {findings.length > 0 && (
         <ul aria-label="Findings">
           {findings.map((f) => (
@@ -235,7 +261,11 @@ export function ArtifactAiPanel({
       >
         Refine with AI
       </button>
-      {proposal && !review && <p role="status">The agent is working on a proposal…</p>}
+      {proposal && !review && (
+        <p role="status">
+          The agent is working on a proposal… <RunQuestionsChip runId={proposal} />
+        </p>
+      )}
       {review && (
         <ReviewChangesDialog
           review={review}

@@ -1,7 +1,7 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-116), intent D1–D22  
-**Last updated:** 2026-10-14
+**Source:** `spec/02_requirements/` (FR-001 – FR-187), intent D1–D49  
+**Last updated:** 2026-12-17
 
 **Actors**
 - **User** — the human operator (architect, developer, tech lead). The only actor that may approve artifacts, move stories into *Ready* / *In Progress*, and accept work.
@@ -24,14 +24,14 @@
 4. System registers the project in the local database and opens it on the Intent screen.
 **Alternative Flows**:
 - 2a. Non-git folder: system shows the isolation warning and explains that parallel execution needs Git (D12); offers "Initialise Git repository" (runs `git init` + initial commit on confirmation).
-- 3a. Folder already contains a SpecForge structure: system imports existing artifacts instead of creating new ones (UC-002 step 3).
+- 3a. Folder already contains a SpecForge structure: system imports existing artifacts instead of creating new ones (UC-002 step 3). A folder with a specification but without `.specforge/` metadata is imported through UC-060 (Release 4, D43).
 - 3b. Folder not writable: error naming the folder; user selects another.
 **Postconditions**: Project exists, is listed, and is open.
 **Related Requirements**: FR-001, FR-004, FR-027, FR-058
 
 ## UC-002: Open / reopen project
 **Actor(s)**: User
-**Trigger**: User selects a project from the list, or SpecForge starts with a last-opened project.
+**Trigger**: User selects a project from the list, or SpecForge starts with a last-opened project (from Release 3 behind the startup splash screen, which shows *Opening “<project>”*; FR-136, UF-25).
 **Preconditions**: Project is registered.
 **Main Success Flow**:
 1. System verifies the workspace path exists.
@@ -206,7 +206,9 @@
 **Alternative Flows**:
 - 2a. Story not Approved: move refused with "Approve the story first" and a shortcut.
 - 2b. Story flagged *Potentially impacted*: warning; user confirms.
-**Related Requirements**: FR-019, FR-020, FR-021
+- 2c. From R4 (FR-155): story carries the *Blocked* marker: move refused with its reason and *Clear blocked*; clearing it is a human action written back to the file (FR-157).
+- 3a. From R4 (FR-157): an imported story file gets the status value of the project's reverse status mapping (e.g. `ready for development`), and only that line changes.
+**Related Requirements**: FR-019, FR-020, FR-021, FR-155, FR-157
 
 ## UC-015: Start implementation (move to In Progress)
 **Actor(s)**: User, Scheduler
@@ -224,6 +226,7 @@
 - 2e. Non-git mode with an active chat or specification run that may write: story *Queued* with "Waiting for workspace" until that run ends (FR-116b).
 - 2f. Git mode with uncommitted changes in the main working copy: warning "Your uncommitted changes are not part of this run's base"; user continues or cancels (FR-116c).
 **Postconditions**: Story running or queued.
+- From R4 (FR-137, FR-140): the move goes from *Ready* to the **first work stage** of the project pipeline (Classic: *In Progress*) and starts that transition's skill; see UC-056.
 **Related Requirements**: FR-021, FR-022, FR-027, FR-039, FR-065, FR-116
 
 ## UC-016: Prepare execution workspace
@@ -256,8 +259,10 @@
 - 5b. Agent exits with error / timeout / crash: run *Failed* with reason; story stays In Progress marked Failed (UC-023).
 - 5c. Agent's result contains dependency recommendations: shown as suggestions (UC-013 shortcut).
 - 6a. (Release 2) Overlap with files changed by another active/unmerged story: both flagged (FR-070).
+- 6b. (Release 4, git mode) Before the story moves to Review, the system commits the run's remaining changes on the story branch (`<story>: Implementation` / `<story>: Corrections`, FR-173).
 **Postconditions**: Story in Review (or Failed).
-**Related Requirements**: FR-022, FR-024, FR-028, FR-029, FR-030, FR-036, FR-037, FR-040, FR-042, FR-068, FR-070, FR-099, FR-116
+- From R4 (FR-140, FR-141, FR-146): a story run is a **stage run** — it uses the stage skill of its transition, receives the handover of the earlier stages, may raise questions (UC-057) and reports decisions and assumptions; completion triggers the next gate (UC-056) instead of always moving to *Review*.
+**Related Requirements**: FR-022, FR-024, FR-028, FR-029, FR-030, FR-036, FR-037, FR-040, FR-042, FR-068, FR-070, FR-099, FR-116, FR-172, FR-173
 
 ## UC-018: Queue and auto-start
 **Actor(s)**: Scheduler
@@ -320,6 +325,7 @@
 - 2a. Request corrections when the session can no longer be resumed (session expired): system offers a fresh run on the same branch with feedback + previous summary as context.
 - 2b. Approve with *Potentially impacted* flag: warning; user confirms.
 **Postconditions**: Story Done / In Progress / Ready.
+- From R4 (FR-144, FR-148, FR-150, FR-151): the review shows the stage timeline, decision logs and assumptions (UC-058); *Request corrections* asks for the stage to return to (UC-059).
 **Related Requirements**: FR-025, FR-027, FR-043, FR-044, FR-045, FR-046, FR-047, FR-055
 
 ## UC-023: Retry / resume failed or interrupted run
@@ -329,6 +335,7 @@
 1. *Retry*: user chooses "fresh branch from base" or "reuse existing branch" (git); system posts `RetryRequested` to the Scheduler, which creates the new run when a slot is free (UC-018, UC-016, UC-017).
 2. *Resume*: system posts `ResumeRequested` to the Scheduler (priority *correction*), which resumes the agent session of the last run in its worktree with a "continue" prompt.
 3. *Discard*: run closed, story → Ready.
+- From R4: retry and resume act on the failed or interrupted **stage** run; the story stays in its stage (FR-142, FR-144).
 **Related Requirements**: FR-026, FR-027, FR-035, FR-041
 
 ## UC-024: Recover after close or crash
@@ -377,6 +384,7 @@
 **Main Success Flow**:
 1. System lists, grouped by story/run: permission requests, stories in Review, failed/interrupted runs, blocked queue items (conflicts), agent recommendations, impacted artifacts.
 2. User acts on an item, which opens the corresponding screen/dialog.
+- From R4: open agent questions appear as batched question cards in the queue (UC-057, FR-147).
 **Related Requirements**: FR-033, FR-056, FR-023
 
 ---
@@ -434,7 +442,7 @@
 6. System opens the guided process at Intent (UC-031) with the drafts.
 **Alternative Flows**:
 - 1a. Folder is a subfolder of a Git repository: system explains that adoption needs the repository root (or a folder without version control) and offers *Choose another*.
-- 1b. Chosen specification folder is not empty, lies outside the workspace or inside `.specforge/`: validation message at the field; *Adopt* stays disabled.
+- 1b. Chosen specification folder lies outside the workspace or inside `.specforge/`: validation message at the field; *Adopt* stays disabled. A chosen folder that is not empty: up to Release 3 the same validation message; from Release 4 the dialog switches to import mode when the folder contains Markdown files (UC-060), otherwise the message stays.
 - 1c. Folder holds `.specforge/project.yaml` after all (e.g. created meanwhile): system opens it as an existing project (UC-002).
 - 3a. User unchecked analysis: the guided process starts with the intent template; *Analyse codebase* stays available on the Intent screen.
 - 3b. Large codebase: the agent summarises the top-level structure first; the user can limit the analysis to folders (passed in the run context). Normal timeouts and *Cancel* apply.
@@ -488,16 +496,17 @@
 **Trigger**: User opens a project or clicks *Dashboard*.
 **Main Success Flow**:
 1. System shows: phase stepper, recommended next step with action button, story statistics per state, progress, approved-but-unmerged branches (UC-049), active/queued runs, pending decisions, epics widget (status, progress, *Review epic*; FR-101), active features widget with mini steppers and next steps (Release 2, FR-113), idea inbox counter (Release 2, FR-113), usage & cost (Release 2), recent activity, artifact list per phase with states (incl. epics), Kanban link, chat panel.
+1b. (Release 3, FR-135) Layout: focus zone (next step + chips for pending decisions, open workshop, draft features, open setup items), progress column, context column with the chat card, then artifacts and recent activity.
 2. User clicks the next-step button → system navigates to the corresponding screen/action.
 3. User clicks an artifact → artifact viewer; Kanban link → board; an epic → board filtered to its lane; a feature card → its current phase (Release 2).
 **Alternative Flows**:
 - 1a. No stories: Kanban link disabled with hint and shortcut to the User stories phase.
 - 1b. Limited mode: banner "Complete setup to enable AI" with action.
-**Related Requirements**: FR-033, FR-054, FR-085, FR-086, FR-087, FR-088, FR-090, FR-101, FR-113
+**Related Requirements**: FR-033, FR-054, FR-085, FR-086, FR-087, FR-088, FR-090, FR-101, FR-113, FR-135
 
 ## UC-035: Chat with the project agent
 **Actor(s)**: User, Agent
-**Trigger**: User types in the dashboard chat panel or opens a chat thread.
+**Trigger**: User types in the dashboard chat panel (from Release 3: the *Chat* area, reached from the sidebar or the dashboard chat card, FR-135) or opens a chat thread.
 **Preconditions**: Setup complete (not limited mode).
 **Main Success Flow**:
 1. User selects an existing thread or creates a new one.
@@ -512,7 +521,7 @@
 - 4a. (Release 2) Write to a file touched by an active run's branch: prompt shows *Overlap with US-x*.
 - 5a. (Release 2) User clicks *Revert*: system restores the file(s) (git: previous content; non-git: pre-message snapshot) and records the revert.
 **Postconditions**: Thread persisted; changes tracked.
-**Related Requirements**: FR-089, FR-091, FR-092, FR-023, FR-032, FR-116, NFR-031
+**Related Requirements**: FR-089, FR-091, FR-092, FR-023, FR-032, FR-116, FR-135, NFR-031
 
 ## UC-036: Plan implementation waves (Release 2)
 **Actor(s)**: User
@@ -685,34 +694,290 @@
 
 ---
 
+## G. Guided project start and artifact skills (Release 3)
+
+## UC-050: Develop the intent in the intent workshop (Release 3)
+**Actor(s)**: User, Agent
+**Trigger**: User chooses *Develop with AI* in the start wizard or the intent phase (or *Resume workshop*).
+**Preconditions**: Project open; not in limited mode (otherwise only *Write intent myself* is offered); no other open workshop session for the intent (else it is resumed).
+**Main Success Flow**:
+1. System resolves the intent skill (UC-051) and opens the workshop view: dialogue left, live draft of the intent file right, coverage indicator with the skill's key points.
+2. System starts a `workshop` run with the intent skill, the current intent file (empty, as-is draft of an adopted codebase, or existing intent) and the coverage so far.
+3. Agent asks one question with suggested answers and reports the key point it addresses.
+4. User picks a suggestion, edits it or answers freely (or *Skip*).
+5. System records a baseline of the intent file and resumes the session with the answer; the agent updates the intent file (write limited to that file, through the permission relay) and returns the updated coverage and the next question.
+6. System shows the changed draft sections highlighted and updates the coverage indicator. Steps 3–6 repeat.
+7. When all key points are covered, the agent proposes to finish; user clicks *Finish*. System writes open points under *Open questions*, sets the intent to Draft and offers *Run quality check* / *Approve* (UC-004, UC-033).
+**Alternative Flows**:
+- 2a. Adopted codebase (FR-121): the draft starts from the as-is intent; the first questions concern *Desired change*; the as-is part is kept unless the user edits it.
+- 4a. *Undo last update*: system restores the intent file from the turn baseline (3-way if edited since) and marks the turn reverted.
+- 4b. User edits the draft directly: the next turn passes the edited file to the agent.
+- Any step: *Pause* (or closing the view / app) keeps the session; *Resume* continues with session resume or, if the agent session is gone, a new session with the stored dialogue summary.
+- 7a. User finishes with open key points: they are listed under open questions; the indicator stays partial.
+**Postconditions**: Intent file written (Draft); workshop session finished; dialogue and coverage stored.
+**Related Requirements**: FR-118, FR-119, FR-120, FR-121, FR-005, FR-013
+
+## UC-051: Manage artifact skills (Release 3)
+**Actor(s)**: User
+**Trigger**: User opens Settings → Project → Skills, or follows a link from the project setup checklist.
+**Preconditions**: Project open.
+**Main Success Flow**:
+1. System lists every artifact type with its effective skill: *base*, *project (extend)* or *project (replace)*, and validation status.
+2. User selects *stories* → *Customize*. System creates `.specforge/skills/stories/SKILL.md` from a template (`mode: extend`, empty rules) and opens the editor.
+3. User edits rules, required sections/fields (and for *implementation*: definition-of-done items and check commands) and saves.
+4. System validates the front-matter and shows the effective skill and a diff against the base skill.
+**Alternative Flows**:
+- 2a. *Import Claude skills*: system lists `.claude/skills/*/SKILL.md` with a preview; user assigns artifact type and mode per skill; system copies them to `.specforge/skills/` adding the SpecForge fields; originals unchanged (FR-127).
+- 3a. Switch *extend* ↔ *replace*: the effective skill preview changes accordingly.
+- 4a. Invalid front-matter: error shown; runs use the base skill until fixed.
+- *Reset to base*: after confirmation the project skill folder is deleted.
+- Changed check commands (implementation skill) require confirmation (UC-052).
+**Postconditions**: Project skill files in the workspace; the next run of that artifact type uses the effective skill and records its version.
+- From R4 (FR-149, FR-152): skills may declare numbered rules (form section *Rules*); the artifact type `stage` lists the stage skills (base: *design-story*, *implementation*, *test*); *Create skill* in the pipeline editor (UC-055) opens this view on the new skill.
+**Related Requirements**: FR-123, FR-124, FR-125, FR-126, FR-127, FR-128, FR-149, FR-152
+
+## UC-052: Check the definition of done of a run (Release 3)
+**Actor(s)**: User, Agent, SpecForge (check runner)
+**Trigger**: An implementation or correction run completes.
+**Preconditions**: Effective implementation skill with DoD items and/or check commands.
+**Main Success Flow**:
+1. The run prompt contained the DoD; the agent's structured result reports every item (met / not met / n/a + note).
+2. System compares the declared check commands with the project's confirmed set (fingerprint). All confirmed → system runs them one by one in the run's worktree / snapshot workspace (arg arrays, timeout, redacted output); story shows *Checking…*.
+3. System evaluates exit code and optional pass condition per command, stores the results and moves the story to Review.
+4. Review shows the DoD checklist: agent items and command results with source, output on demand.
+5. User approves (also with failed items) or requests corrections; failed items are pre-filled into the correction feedback.
+**Alternative Flows**:
+- 2a. Unconfirmed or changed commands: they are shown as *awaiting confirmation* and not run; the review offers *Confirm commands* (lists the exact commands; confirmation applies to later runs) and *Run checks now* after confirming.
+- 2b. Command times out: result *timed out*; remaining commands still run.
+- 1a. Agent omits an item: shown as *not reported*.
+**Postconditions**: Check results and DoD reports stored with the run; human decision recorded.
+**Related Requirements**: FR-129, FR-130, FR-131, FR-132, FR-036, FR-047
+
+## UC-053: Set up AI provider access with guidance (Release 3)
+**Actor(s)**: User
+**Trigger**: Provider step of the setup wizard, or Settings → Environment → *Change provider*.
+**Preconditions**: Agent runtime verified (else the step explains the dependency).
+**Main Success Flow (Anthropic API key)**:
+1. System shows the guide: *Open Claude Console* (opens the API key page in the default browser), steps for workspace, key name (suggested `specforge-<machine>`), spend limit.
+2. User creates the key in the Console and pastes it.
+3. System stores it in the OS credential store and runs a connection test through the agent.
+4. System shows *verified*; the step is complete.
+**Alternative Flows**:
+- 3a. Test fails: system classifies the error (invalid key, no credit, rate limit, network, runtime problem) and shows the explanation and next step (e.g. link to billing); the key can be replaced.
+- 1a. Cloud provider (Bedrock / Vertex / Foundry): the guide lists required settings, shows detected credentials (AWS profile/SSO, gcloud application-default login, Azure login) as *found / not found*, user completes the settings, connection test as above (FR-134).
+**Postconditions**: Provider configured and verified; capabilities updated (limited mode ends).
+**Related Requirements**: FR-133, FR-134, FR-073, FR-075
+
+## UC-054: Follow the project setup checklist (Release 3)
+**Actor(s)**: User
+**Trigger**: Project created, adopted or opened while checklist items are open; or *Setup checklist* in the project overview.
+**Preconditions**: Project open.
+**Main Success Flow**:
+1. System derives the checklist: specification root, intent, artifact skills, definition of done and check commands (incl. confirmation), approval rules, provider access — each *done / recommended / missing*.
+2. User follows an item link (e.g. *Definition of done* → implementation skill in UC-051).
+3. After the change the item status updates automatically.
+**Alternative Flows**:
+- *Dismiss*: the checklist card is hidden for the project; it stays available in the project overview.
+**Postconditions**: Project configured as far as the user chose.
+**Related Requirements**: FR-122
+
+## H. Configurable story pipeline (Release 4)
+
+## UC-055: Configure the project pipeline (Release 4)
+**Actor(s)**: User
+**Trigger**: User opens Settings → Project → Pipeline, follows the *Pipeline* item of the setup checklist (UC-054), or *Edit pipeline* in the board's column menu.
+**Preconditions**: Project open. Without a `.specforge/pipeline.yaml` the effective pipeline is the default (projects created from R4) or the Classic pipeline (older projects).
+**Main Success Flow**:
+1. System shows the pipeline as a flow: *Backlog* and *Ready* (fixed, muted) → work stages as cards → *Review* → *Done* (fixed); every transition arrow is labelled with its gate (*human* / *auto*) and skill; a validation badge shows *valid*.
+2. User selects a stage card; the side panel shows name, description, skill (effective stage skills with source, *Open skill*, *Create skill*), gate, write scope (*none* / *code*) and optional maximum duration.
+3. User adds a stage *Security review* after *Build* (*Add stage* on the arrow, or keyboard), picks a project skill and the gate *human*.
+4. System validates live (FR-137): unique ids, 1–8 stages, existing skills, first gate human, write scope allowed; problems are shown on the affected card and field.
+5. User clicks *Save*; system shows the diff of `.specforge/pipeline.yaml` and, if stories are in flight, which of them the change affects (FR-145).
+6. User confirms; system writes the file, re-validates it through the watcher and emits `pipeline.changed`; the board shows the new column.
+**Alternative Flows**:
+- 1a. Invalid file (edited outside SpecForge): system shows the issues with *Open file* and *Reset to template*; the last valid pipeline stays in force and new stage starts are blocked with the explanation (FR-137).
+- 2a. *Create skill*: system creates a project stage skill from the stage template and opens it in Settings → Skills (UC-051); returning selects it for the stage.
+- 3a. Reorder by drag and drop or Alt+←/→ on the focused card; remove via the card menu.
+- 5a. The change removes or reorders a stage that holds stories: *Save* is refused with the list of those stories (links to their cards) (FR-145).
+- *Templates*: *Design / Build / Test* or *Classic*: system previews the resulting file; applying is refused while a story is between *Ready* and *Review* (FR-145).
+- *Reset to template*: restores the template the project started with after the diff preview.
+**Postconditions**: `.specforge/pipeline.yaml` written and valid; board, scheduler and setup checklist use the new pipeline; stories in flight keep their pinned stage list.
+**Related Requirements**: FR-137, FR-138, FR-139, FR-145, FR-149, NFR-037
+
+## UC-056: Move a story through the pipeline stages (Release 4)
+**Actor(s)**: User, Agent, Scheduler, SpecForge (check runner)
+**Trigger**: User moves an approved story from *Ready* to the first work stage.
+**Preconditions**: Valid pipeline; story *Ready*; not in limited mode.
+**Main Success Flow**:
+1. User drags the card to the first stage (only that column is highlighted as a target) or uses *Start* on the card. The move is the authorisation (D11); system opens a **pipeline pass** that pins the current stage list.
+2. Scheduler queues and starts the stage run (FR-027, FR-065); the first stage run creates the story's worktree/branch (stacked base where needed).
+3. System builds the prompt from the stage skill (with its rules, DoD and check commands), the story context and the handover of earlier stages of the pass, and starts the agent with a fresh session; a write-scope *none* stage gets every write denied by the built-in rules.
+4. Agent works; questions follow UC-057; the result reports summary, decisions (with rule ids), assumptions and — for planning stages — the plan.
+5. System runs the confirmed check commands of the stage skill (UC-052), stores the results and commits the stage's changes on the story branch (*US-012 · Build*).
+6. The next transition's gate decides: **auto** — valid result, checks passed, no DoD item *not met*, no blocking question open → the next stage is queued and keeps the slot; **human** → the card waits in its stage with *Move to <next stage>*.
+7. Steps 2–6 repeat per stage; after the last stage the story moves automatically to *Review* (UC-058).
+**Alternative Flows**:
+- 1a. User drops the card on a later stage or on *Review*: refused with the explanation (e.g. *Build starts automatically after Design*).
+- 1b. Blocking predecessors not Done: queued as before (UC-015).
+- 4a. Run fails or is interrupted: the story stays in its stage with *Retry*, *Resume*, *Back to Ready* (UC-023).
+- 6a. Automatic gate not met (failed check, DoD item *not met*): the card shows the reason and *Retry*, *Continue anyway* (human override, recorded in the pass), *Back to Ready*.
+- 6b. Pipeline changed during the pass: the pinned stage list applies; changed skills, gates or write scopes of later transitions take effect at their next run (FR-145).
+- Classic pipeline: one stage *In Progress* — behaviour as UC-015/UC-017.
+**Postconditions**: Story in *Review* (or waiting/stopped in a stage); one run per stage recorded with stage, transition and skill version; one commit per stage that changed files.
+**Related Requirements**: FR-137, FR-138, FR-140, FR-141, FR-142, FR-143, FR-152, FR-019, FR-021, FR-022, FR-123, NFR-037, NFR-039
+
+## UC-057: Answer questions raised by the AI (Release 4)
+**Actor(s)**: User, Agent
+**Trigger**: A running agent (any run kind except chat) raises one or more questions.
+**Preconditions**: Run active.
+**Main Success Flow**:
+1. Agent raises a question through the runtime's question tool (Claude Code) or a SpecForge question block: text, why (cited rule), 2–4 options with trade-offs, one recommended, own answer allowed, blocking.
+2. System records the question; questions of the same run within 3 s (or before the user opens the card) join one **batch**. For a blocking question the story enters *awaiting answer*, the slot stays held and the timeouts pause.
+3. System shows the batch as one question card in the pending queue, on the board card and in the run panel, raises one OS notification when the window is not focused, and counts it in the dashboard focus zone.
+4. User opens the card: *question 1 of 3*, recommended option pre-selected, cited rule as a chip (opens the rule in the skill).
+5. User answers each question (option, or own text) — or presses *Answer all recommended* (Ctrl/Cmd+Enter).
+6. System returns the answers into the same agent session; the run continues; the answered history stays in the run panel.
+**Alternative Flows**:
+- 1a. Non-blocking question: the agent continues with its recommended option; system records it as an **assumption** (status *assumed*) and shows it live in the run panel; it is confirmed or overridden in the review (UC-058).
+- 5a. *Later*: the card stays in the queue; the run keeps waiting (no timeout).
+- 5b. User cancels the run while it waits: the story returns to *Ready* (stage run cancelled).
+- 2a. SpecForge closes before the answer: on restart the run is *interrupted*; *Resume* asks the stored questions again (FR-146).
+- Spec, analysis and other non-story runs: same card, grouped under the run instead of a story.
+**Postconditions**: Questions, answers and assumptions stored with the run (redacted); run continued or still waiting.
+**Related Requirements**: FR-146, FR-147, FR-148, FR-033, FR-042, NFR-038
+
+## UC-058: Review a story's stages (Release 4)
+**Actor(s)**: User
+**Trigger**: A story reaches *Review* after its last stage, or the user opens the story drawer of a story in a stage.
+**Preconditions**: At least one completed stage run in the current pass.
+**Main Success Flow**:
+1. System shows the review with the overall diff (default) and the **stage timeline**: one entry per stage with skill and version, outcome, duration, commit, and counters (decisions, questions, assumptions, DoD).
+2. User expands *Design*: plan, answered questions and the decision log.
+3. The decision log is grouped by rule (rule text from the skill version used); deviations, unknown rules and decisions without a rule are highlighted (FR-150).
+4. The **assumption list** shows every assumption of the pass; user clicks *Confirm all* or overrides a single one (another option or own text).
+5. User selects the *Build* entry to see only that stage's diff and DoD checklist (UC-052).
+6. User approves (UC-022): the story moves to *Done*; remaining assumptions count as confirmed.
+**Alternative Flows**:
+- 4a. An assumption is overridden: the result is marked *needs correction*; *Request corrections* is offered with the override pre-filled (UC-059).
+- 1a. A stage's skill changed since its run: the entry shows *skill changed since this run* (FR-128).
+- 3a. No decisions reported: *no decisions reported* is shown for that stage.
+**Postconditions**: Assumptions confirmed or overridden; review decision recorded.
+**Related Requirements**: FR-148, FR-150, FR-151, FR-036, FR-047, NFR-040
+
+## UC-059: Request corrections to a stage (Release 4)
+**Actor(s)**: User, Agent, Scheduler
+**Trigger**: User chooses *Request corrections* in the review.
+**Preconditions**: Story in *Review*; pipeline with at least one work stage.
+**Main Success Flow**:
+1. System opens the correction dialog: feedback field pre-filled with failed DoD items and overridden assumptions; stage picker pre-selecting the last stage that changed code.
+2. User edits the feedback, keeps or changes the stage, confirms.
+3. Story moves to the chosen stage (sub-state *queued*); the Scheduler starts the correction run with priority (FR-027), resuming that stage's agent session where possible.
+4. After the correction run the following stages run again according to their gates (UC-056); the story returns to *Review*.
+**Alternative Flows**:
+- 3a. Session not resumable: fresh session with the stage's previous summary and the feedback.
+- 2a. User picks a stage with write scope *none* (e.g. *Design*): its new plan is handed over to the later stages, which run again.
+- *Reject* instead: story returns to *Ready* as in UC-022; the pass ends.
+**Postconditions**: Correction round recorded in the pass and the story's run history.
+**Related Requirements**: FR-144, FR-045, FR-148
+
+## UC-060: Import an existing specification (Release 4)
+**Actor(s)**: User
+**Trigger**: User adopts a folder (UC-030) whose specification folder already holds a specification written outside SpecForge, or opens *Specification mapping* in Settings → Project.
+**Preconditions**: Folder has no `.specforge/project.yaml`; it is a repository root or not in a repository (UC-030 rules).
+**Main Success Flow**:
+1. System inspects the folder and pre-fills the specification folder with a detected candidate (a folder holding `01_intent/` or `04_user_stories/`); the user may change it.
+2. Because the folder contains Markdown files, the dialog switches to **import mode** and shows the mapping preview (FR-154): files per artifact kind, files matching no pattern, supporting files; the foreign story status values found with their target column (FR-155), including values mapped to *Backlog + Blocked*, and per column the value SpecForge writes back (FR-160: from the files, else declared by the project's skills or index, else SpecForge's own word); the number of stories that only wait for dependencies (FR-161); the approval question per artifact kind (FR-156); and the board workflow, *Classic* pre-selected (FR-163). *Analyse the codebase now* is off.
+3. User adjusts patterns, status targets or approval answers; the preview updates.
+4. User confirms *Import*. System writes `.specforge/project.yaml` (with `specRoot`) and `.specforge/mapping.yaml`, registers the project and indexes the specification through the mapping (dependencies section FR-158, epic names FR-159).
+5. System shows the import summary: artifacts per kind, stories per column, blocked stories with their reasons, files with issues, epic names without epic files (with *Create epic files*).
+6. User opens the board: stories appear in their mapped columns; blocked stories in Backlog with the *Blocked* badge.
+**Alternative Flows**:
+- 2a. The folder has no Markdown files: normal adoption (UC-030).
+- 3a. A status value is left unmapped: the preview marks it; after import such stories appear in Backlog with an index issue.
+- 5a. User chooses *Create epic files*: system drafts one epic per name as a reviewed specification change (keep / discard); story files stay unchanged.
+- 3b. A written-back value reads back into another column: the field shows the issue and *Import* stays disabled (FR-160).
+- 6a. User moves an imported story or clears its Blocked marker: system writes only the changed key in the file's own format (FR-157).
+- 6b. The story's file has a blocker section: *Clear blocked* asks *Also remove the Blockers section* (checked); confirming removes the section as well (FR-162). Without an own Backlog status value it also asks *Then*: *Move to Ready* (pre-selected) or *Keep in Backlog* (FR-165) — stories that only wait for their dependencies do not count as an own Backlog value (FR-169); neither the cleared nor the removed section flags dependents as potentially impacted (FR-166).
+- 6c. Every status SpecForge writes for an imported story is also written into the story's row and the status counts of the specification's index tables (FR-167). For a column the project has no value for, SpecForge writes its own word in the project's spelling (`in progress`, FR-170); a count row of such a word is removed when it drops to 0 (FR-171), also in wider tables, where a new value gets a row with only Status and Count filled (FR-175). Moving a story whose blocker section only waited for stories that are now Done to Ready offers to remove the section (FR-174). The summary and the board name what runs would not see — specification files never committed, changed Claude skills and code — with *Commit specification* (FR-172).
+- 6d. The dashboard's next step skips earlier phases without artifacts when later ones exist (FR-168).
+- 7. Later, in Settings → Project → *Specification mapping*, the user edits patterns or status mapping; the preview shows the effect; saving re-indexes.
+**Postconditions**: Project registered with its specification root and mapping; no file outside `.specforge/` changed (NFR-041).
+**Related Requirements**: FR-153, FR-154, FR-155, FR-156, FR-157, FR-158, FR-159, FR-160, FR-161, FR-162, FR-163, FR-164, FR-165, FR-166, FR-167, FR-168, FR-169, FR-170, FR-171, FR-172, FR-174, FR-175, FR-079, NFR-041
+
+## I. Story details on the board (Release 4)
+
+## UC-061: Work on a story in the board drawer (Release 4)
+**Actor(s)**: User, AI Agent (refine, review, split)
+**Trigger**: User clicks a story card on the Kanban board (or presses Enter on it), or opens a story linked from elsewhere (dashboard, trace, search).
+**Preconditions**: Project open; the story is indexed from the main workspace.
+**Main Success Flow**:
+1. System slides the story drawer in from the right at the remembered width (default 640 px) with the story's header (id, title, status, approval, actions) and the tab *Details* (*Activity* for a story in Review) (FR-176).
+2. System renders the story's sections in file order (description, acceptance criteria as a checklist, technical notes, …) and its properties (size, epic, links, dependencies, Blocked marker).
+3. User clicks a section of a story in Backlog or Ready; system turns it into the inline rendered editor with its *Source* tab (FR-177, UC-062).
+4. User edits and saves (Ctrl/Cmd+Enter); system replaces only that section in the file (conflict check against the hash read), keeps the approval and re-renders; for an approved story that gains new scope it suggests a feature intent (FR-114).
+5. User chooses *Refine with AI* for the story or a section and enters an instruction; system starts a specification refinement of the story file and shows its progress and questions in the drawer (FR-178).
+6. System shows the proposal as a diff; user chooses *Keep*; system writes it and sets the story to Draft.
+**Alternative Flows**:
+- 3a. Story is In Progress or Review: sections are read-only with the hint to use *Request corrections*; Done: read-only with *Create rework story* (FR-109).
+- 3b. User switches to another card or closes the drawer with unsaved edits: system asks *Discard changes?*.
+- 4a. File changed on disk since it was read: system shows the conflict dialog (reload / overwrite / compare) (FR-012).
+- 6a. Story is in Ready: before writing, system confirms "US-xxx goes back to Backlog until you approve it again"; confirming writes Draft and the Backlog status in one write.
+- 6b. User chooses *Discard*: file unchanged.
+- 5a. *AI review*: system runs the quality check on the story; findings appear above the sections with location, *Apply fix* (continues at step 6) and *Dismiss* (FR-179).
+- 5b. *Split story*: system proposes 2–4 stories; the review lists the parts and the changes to the original and its dependents; *Keep* creates the parts (new ids, Draft, Backlog, `split_from`), marks the original `superseded_by` (it leaves the board) and makes its dependents depend on all parts (FR-180).
+- 5c. *Ask in chat*: system opens the chat area with a new thread for the story and the story attached as context (FR-181).
+- 5d. Limited mode (no verified runtime/provider): AI actions are disabled with the capability explanation.
+- 1a. User chooses *Maximize*: the same view fills the page over the board; *Restore* returns to the drawer (FR-182).
+**Postconditions**: Only the edited section, title or the kept proposal changed in the story file (and, for a split, the new part files and the `depends_on` of dependents); approval and board status follow FR-177 / FR-178.
+**Related Requirements**: FR-012, FR-014, FR-019, FR-082, FR-109, FR-114, FR-176, FR-177, FR-178, FR-179, FR-180, FR-181, FR-182, NFR-042
+
+## J. Rendered Markdown editing (Release 4)
+
+## UC-062: Edit a Markdown document in the rendered or source view (Release 4)
+**Actor(s)**: User
+**Trigger**: User opens an artifact in the Intent or Specifications area, edits a story section in the drawer (UC-061) or a skill text in Settings.
+**Preconditions**: The document is readable; editing is allowed for it (story editability, FR-177).
+**Main Success Flow**:
+1. System opens the document in the **Rendered** tab: the front matter as a read-only properties bar (FR-186), the body rendered and editable (FR-183); the tab bar *Rendered* · *Source* is at the bottom.
+2. User edits text, toggles a checkbox, changes a table cell or types a Markdown shortcut; the document is marked unsaved.
+3. User saves (Ctrl/Cmd+S or *Save*); system replaces only the changed top-level blocks in the original text (FR-185) and writes the file atomically (FR-012 conflict rules).
+**Alternative Flows**:
+- 2a. User switches to *Source* (tab or Ctrl/Cmd+/): the CodeMirror editor shows the current text with the unsaved edits; edits there are kept when switching back (FR-184).
+- 2b. The document holds content the rendered view cannot represent (raw HTML, comments, placeholders, …): it appears as a protected source block, edited as plain text (FR-187).
+- 2c. User chooses *Edit in Source* in the properties bar: system switches to *Source* with the cursor in the front matter.
+- 3a. File changed on disk meanwhile: conflict dialog (reload / overwrite / compare).
+- 1a. A quality finding or search result points to a line: system scrolls the active view to it (rendered: the block containing the line, highlighted).
+**Postconditions**: Only the bytes of changed blocks differ from the file before the save; a save without edits writes nothing.
+**Related Requirements**: FR-012, FR-177, FR-183, FR-184, FR-185, FR-186, FR-187, NFR-043
+
 ## Coverage matrix (FR → UC)
 
 Generated from each use case's *Related Requirements*.
 
 | FR | UC | FR | UC | FR | UC |
 |---|---|---|---|---|---|
-| FR-001 | UC-001, UC-029 | FR-040 | UC-017, UC-024 | FR-079 | UC-030 |
+| FR-001 | UC-001, UC-029 | FR-040 | UC-017, UC-024 | FR-079 | UC-030, UC-060 |
 | FR-002 | UC-002, UC-029 | FR-041 | UC-002, UC-023, UC-024 | FR-080 | UC-031 |
-| FR-003 | UC-003 | FR-042 | UC-017 | FR-081 | UC-031 |
-| FR-004 | UC-001, UC-002, UC-029 | FR-043 | UC-022 | FR-082 | UC-032, UC-040 |
+| FR-003 | UC-003 | FR-042 | UC-017, UC-057 | FR-081 | UC-031 |
+| FR-004 | UC-001, UC-002, UC-029 | FR-043 | UC-022 | FR-082 | UC-032, UC-040, UC-061 |
 | FR-005 | UC-004 | FR-044 | UC-022 | FR-083 | UC-033 |
-| FR-006 | UC-005, UC-032 | FR-045 | UC-022, UC-046 | FR-084 | UC-036 |
+| FR-006 | UC-005, UC-032 | FR-045 | UC-022, UC-046, UC-059 | FR-084 | UC-036 |
 | FR-007 | UC-006, UC-030 | FR-046 | UC-022 | FR-085 | UC-034 |
-| FR-008 | UC-006, UC-030 | FR-047 | UC-022 | FR-086 | UC-034, UC-049 |
+| FR-008 | UC-006, UC-030 | FR-047 | UC-022, UC-058 | FR-086 | UC-034, UC-049 |
 | FR-009 | UC-006 | FR-048 | UC-025, UC-028 | FR-087 | UC-034 |
 | FR-010 | UC-006, UC-040 | FR-049 | UC-025, UC-026, UC-028 | FR-088 | UC-034 |
 | FR-011 | UC-006 | FR-050 | UC-026 | FR-089 | UC-035 |
-| FR-012 | UC-004, UC-007 | FR-051 | UC-020, UC-026, UC-028 | FR-090 | UC-034, UC-037 |
+| FR-012 | UC-004, UC-007, UC-061, UC-062 | FR-051 | UC-020, UC-026, UC-028 | FR-090 | UC-034, UC-037 |
 | FR-013 | UC-004, UC-006, UC-007, UC-031 | FR-052 | UC-026 | FR-091 | UC-035 |
-| FR-014 | UC-005, UC-008, UC-032 | FR-053 | UC-016, UC-026 | FR-092 | UC-035 |
+| FR-014 | UC-005, UC-008, UC-032, UC-061 | FR-053 | UC-016, UC-026 | FR-092 | UC-035 |
 | FR-015 | UC-011, UC-048 | FR-054 | UC-034, user_flows UF-00 | FR-093 | UC-040 |
 | FR-016 | UC-006, UC-009 | FR-055 | UC-009, UC-022 | FR-094 | UC-040 |
 | FR-017 | UC-008, UC-010, UC-031 | FR-056 | UC-019, UC-027 | FR-095 | UC-041, UC-042, UC-049 |
 | FR-018 | UC-002, UC-004, UC-012 | FR-057 | UC-025 | FR-096 | UC-041 |
-| FR-019 | UC-014 | FR-058 | UC-001, (install: technical) | FR-097 | UC-041 |
+| FR-019 | UC-014, UC-056, UC-061 | FR-058 | UC-001, (install: technical) | FR-097 | UC-041 |
 | FR-020 | UC-012, UC-014 | FR-059 | — (Later) | FR-098 | UC-036, UC-041 |
-| FR-021 | UC-014, UC-015, UC-041 | FR-060 | — (Later) | FR-099 | UC-017 |
-| FR-022 | UC-015, UC-017, UC-036, UC-041 | FR-061 | — (Later) | FR-100 | UC-042 |
+| FR-021 | UC-014, UC-015, UC-041, UC-056 | FR-060 | — (Later) | FR-099 | UC-017 |
+| FR-022 | UC-015, UC-017, UC-036, UC-041, UC-056 | FR-061 | — (Later) | FR-100 | UC-042 |
 | FR-023 | UC-012, UC-027, UC-035 | FR-062 | UC-013 | FR-101 | UC-034 |
 | FR-024 | UC-017 | FR-063 | UC-006, UC-013 | FR-102 | UC-043 |
 | FR-025 | UC-022 | FR-064 | UC-013, UC-036 | FR-103 | UC-043 |
@@ -721,12 +986,82 @@ Generated from each use case's *Related Requirements*.
 | FR-028 | UC-005, UC-017 | FR-067 | UC-016, UC-049 | FR-106 | UC-044 |
 | FR-029 | UC-017 | FR-068 | UC-017 | FR-107 | UC-045 |
 | FR-030 | UC-017 | FR-069 | UC-019, UC-021 | FR-108 | UC-045 |
-| FR-031 | UC-019 | FR-070 | UC-017 | FR-109 | UC-045 |
+| FR-031 | UC-019 | FR-070 | UC-017 | FR-109 | UC-045, UC-061 |
 | FR-032 | UC-005, UC-020, UC-035 | FR-071 | UC-010 | FR-110 | UC-045, UC-046 |
-| FR-033 | UC-020, UC-027, UC-034, UC-042 | FR-072 | UC-039, UC-048 | FR-111 | UC-043, UC-047 |
+| FR-033 | UC-020, UC-027, UC-034, UC-042, UC-057 | FR-072 | UC-039, UC-048 | FR-111 | UC-043, UC-047 |
 | FR-034 | UC-021, UC-046 | FR-073 | UC-028 | FR-112 | UC-045, UC-048 |
 | FR-035 | UC-023 | FR-074 | UC-028, UC-038 | FR-113 | UC-034 |
-| FR-036 | UC-017 | FR-075 | UC-028, UC-038, UF-08 | FR-114 | UC-004 |
+| FR-036 | UC-017, UC-058 | FR-075 | UC-028, UC-038, UF-08 | FR-114 | UC-004, UC-061 |
 | FR-037 | UC-017 | FR-076 | UC-029 | FR-115 | UC-016, UC-049 |
 | FR-038 | UC-016 | FR-077 | UC-029 | FR-116 | UC-012, UC-015, UC-017, UC-035, UC-039 |
 | FR-039 | UC-015, UC-016 | FR-078 | UC-029 | FR-117 | UF-08 (Appearance), ui_design_concept.md §3 |
+| FR-118 | UC-050 | | | | |
+| FR-119 | UC-050 | | | | |
+| FR-120 | UC-050 | | | | |
+| FR-121 | UC-050 | | | | |
+| FR-122 | UC-054 | | | | |
+| FR-123 | UC-051, UC-056 | | | | |
+| FR-124 | UC-051 | | | | |
+| FR-125 | UC-051 | | | | |
+| FR-126 | UC-051 | | | | |
+| FR-127 | UC-051 | | | | |
+| FR-128 | UC-051 | | | | |
+| FR-129 | UC-052 | | | | |
+| FR-130 | UC-052 | | | | |
+| FR-131 | UC-052 | | | | |
+| FR-132 | UC-052 | | | | |
+| FR-133 | UC-053 | | | | |
+| FR-134 | UC-053 | | | | |
+| FR-135 | UC-034, UC-035 | | | | |
+| FR-136 | UC-002, user_flows UF-25 | | | | |
+| FR-137 | UC-055, UC-056 | | | | |
+| FR-138 | UC-055, UC-056 | | | | |
+| FR-139 | UC-055 | | | | |
+| FR-140 | UC-056 | | | | |
+| FR-141 | UC-056 | | | | |
+| FR-142 | UC-056 | | | | |
+| FR-143 | UC-056 | | | | |
+| FR-144 | UC-059 | | | | |
+| FR-145 | UC-055 | | | | |
+| FR-146 | UC-057 | | | | |
+| FR-147 | UC-057 | | | | |
+| FR-148 | UC-057, UC-058, UC-059 | | | | |
+| FR-149 | UC-051, UC-055 | | | | |
+| FR-150 | UC-058 | | | | |
+| FR-151 | UC-058 | | | | |
+| FR-152 | UC-051, UC-056 | | | | |
+| FR-153 | UC-060, UC-030 | | | | |
+| FR-154 | UC-060 | | | | |
+| FR-155 | UC-014, UC-060 | | | | |
+| FR-156 | UC-060 | | | | |
+| FR-157 | UC-014, UC-060 | | | | |
+| FR-158 | UC-060 | | | | |
+| FR-159 | UC-060 | | | | |
+| FR-160 | UC-060 | | | | |
+| FR-161 | UC-060 | | | | |
+| FR-162 | UC-014, UC-060 | | | | |
+| FR-163 | UC-060 | | | | |
+| FR-164 | UC-060 | | | | |
+| FR-165 | UC-014, UC-060 | | | | |
+| FR-166 | UC-010, UC-060 | | | | |
+| FR-167 | UC-060 | | | | |
+| FR-168 | UC-060 | | | | |
+| FR-169 | UC-014, UC-060 | | | | |
+| FR-170 | UC-060 | | | | |
+| FR-171 | UC-060 | | | | |
+| FR-172 | UC-017, UC-060 | | | | |
+| FR-173 | UC-017 | | | | |
+| FR-174 | UC-014, UC-060 | | | | |
+| FR-175 | UC-060 | | | | |
+| FR-176 | UC-061 | | | | |
+| FR-177 | UC-061, UC-062 | | | | |
+| FR-178 | UC-061 | | | | |
+| FR-179 | UC-061 | | | | |
+| FR-180 | UC-061 | | | | |
+| FR-181 | UC-061 | | | | |
+| FR-182 | UC-061 | | | | |
+| FR-183 | UC-061, UC-062 | | | | |
+| FR-184 | UC-062 | | | | |
+| FR-185 | UC-062 | | | | |
+| FR-186 | UC-062 | | | | |
+| FR-187 | UC-062 | | | | |

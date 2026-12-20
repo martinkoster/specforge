@@ -7,7 +7,7 @@ import { Scheduler, type LaunchRequest, type NewRun, type SchedulerStore, type S
 /** In-memory SchedulerStore; `transaction` snapshots state and restores it on error. */
 class MemoryStore implements SchedulerStore {
   queueRows = new Map<string, StoredQueueEntry>();
-  runs = new Map<string, { storyId: string | null; kind: string; active: boolean; trigger: string }>();
+  runs = new Map<string, { storyId: string | null; kind: string; active: boolean; trigger: string; stage?: NewRun['stage'] }>();
   subStates = new Map<string, ExecSubState>();
   transactions = 0;
   private n = 0;
@@ -44,7 +44,13 @@ class MemoryStore implements SchedulerStore {
   }
   createRun(_p: string, run: NewRun): string {
     const id = `run-${++this.n}`;
-    this.runs.set(id, { storyId: run.storyId, kind: run.kind, active: true, trigger: run.trigger });
+    this.runs.set(id, {
+      storyId: run.storyId,
+      kind: run.kind,
+      active: true,
+      trigger: run.trigger,
+      ...(run.stage ? { stage: run.stage } : {}),
+    });
     return id;
   }
   setSubState(_p: string, storyId: string, subState: ExecSubState): void {
@@ -70,6 +76,7 @@ function setup(options: { limit?: number; deps?: Record<string, string[]>; works
       limit: () => limit,
       openPredecessors: (_p, storyId) => (options.deps?.[storyId] ?? []).filter((d) => !done.has(d)),
       workspaceBusy: () => workspaceBusy,
+      stageRun: (_p, storyId, stageId) => ({ passId: `pass-${storyId}`, seq: ['design', 'build', 'test'].indexOf(stageId) + 1 }),
     },
     launcher: {
       launch: (request) =>
@@ -300,5 +307,137 @@ describe('Scheduler idle', () => {
     void scheduler.post(authorise('US-002', 't2'));
     await scheduler.idle();
     expect(launched.map((l) => l.storyId)).toEqual(['US-001', 'US-002']);
+  });
+});
+
+const stageRequested = (storyId: string, stageId: string, transition: 'start' | 'advance' | 'return', at: string) => ({
+  type: 'StageRequested' as const,
+  projectId: 'p1',
+  storyId,
+  stageId,
+  transition,
+  at,
+});
+
+describe('US-166 AC-2/AC-6: stage runs through the scheduler', () => {
+  it('a requested stage launches an implementation run recording pass, stage, position and transition', async () => {
+    const { scheduler, store, launched } = setup();
+    await scheduler.post(stageRequested('US-001', 'build', 'advance', 't1'));
+    expect(launched).toEqual([
+      expect.objectContaining({
+        storyId: 'US-001',
+        startKind: 'implement',
+        trigger: 'StageRequested US-001',
+        stage: { passId: 'pass-US-001', stageId: 'build', seq: 2, transition: 'advance' },
+      }),
+    ]);
+    expect(store.runs.get(launched[0]!.runId)).toMatchObject({
+      kind: 'implement',
+      stage: { passId: 'pass-US-001', stageId: 'build', seq: 2, transition: 'advance' },
+    });
+    expect(store.subStates.get('US-001')).toBe('preparing');
+  });
+
+  it('stage runs take slots like implementation runs; a return to a stage is queued first, then FIFO', async () => {
+    const { scheduler, store, launched } = setup({ limit: 1 });
+    await scheduler.post(stageRequested('US-001', 'design', 'start', 't1'));
+    await scheduler.post(authorise('US-002', 't2'));
+    await scheduler.post(stageRequested('US-003', 'build', 'start', 't3'));
+    await scheduler.post(stageRequested('US-004', 'design', 'return', 't4'));
+    expect(launched.map((l) => l.storyId)).toEqual(['US-001']);
+    expect(store.queueRows.get('US-002')).toMatchObject({ reason: 'slot' });
+    expect(store.queueRows.get('US-004')).toMatchObject({ priority: 0, stageId: 'design', stageTransition: 'return' });
+    store.finish(launched[0]!.runId);
+    await scheduler.post({ type: 'RunFinished', projectId: 'p1', runId: launched[0]!.runId });
+    expect(launched.map((l) => l.storyId)).toEqual(['US-001', 'US-004']);
+    expect(launched[1]!.stage).toMatchObject({ stageId: 'design', transition: 'return' });
+  });
+});
+
+describe('US-167: automatic stage starts through the scheduler', () => {
+  it('AC-1: the start trigger of an automatic or overridden stage start is recorded on the run', async () => {
+    const { scheduler, store, launched } = setup();
+    await scheduler.post({ ...stageRequested('US-001', 'build', 'advance', 't1'), trigger: 'auto_gate' });
+    await scheduler.post({ ...stageRequested('US-002', 'build', 'advance', 't2'), trigger: 'continue_anyway' });
+    expect(launched.map((l) => l.trigger)).toEqual(['auto_gate', 'continue_anyway']);
+    expect(store.runs.get(launched[0]!.runId)).toMatchObject({ trigger: 'auto_gate' });
+  });
+
+  it('AC-1/AC-4: the next stage takes over the slot of its stage; corrections first, then FIFO by authorisation', async () => {
+    const { scheduler, store, launched } = setup({ limit: 1 });
+    await scheduler.post(stageRequested('US-001', 'design', 'start', 't1'));
+    await scheduler.post(authorise('US-002', 't2'));
+    expect(launched.map((l) => l.storyId)).toEqual(['US-001']);
+    // The design run ends; the gate queues Build with the story's authorisation time, then the slot is free.
+    store.finish(launched[0]!.runId);
+    await scheduler.post({ ...stageRequested('US-001', 'build', 'advance', 't1'), trigger: 'auto_gate' });
+    await scheduler.post({ type: 'RunFinished', projectId: 'p1', runId: launched[0]!.runId });
+    expect(launched.map((l) => `${l.storyId} ${l.stage?.stageId ?? ''}`.trim())).toEqual(['US-001 design', 'US-001 build']);
+    expect(store.queueRows.get('US-002')).toMatchObject({ reason: 'slot' });
+    // ADR-033: the next stage keeps the slot even ahead of a story authorised earlier that waits for a slot.
+    store.finish(launched[1]!.runId);
+    await scheduler.post({ type: 'RunFinished', projectId: 'p1', runId: launched[1]!.runId });
+    expect(launched.at(-1)).toMatchObject({ storyId: 'US-002' });
+    await scheduler.post(authorise('US-000', 't0'));
+    store.finish(launched.at(-1)!.runId);
+    await scheduler.post(stageRequested('US-001', 'test', 'advance', 't1'));
+    expect(launched.at(-1)).toMatchObject({ storyId: 'US-001', stage: expect.objectContaining({ stageId: 'test' }) });
+    expect(store.queueRows.get('US-000')).toMatchObject({ reason: 'slot' });
+    // A correction of another story still goes before the FIFO queue (FR-027).
+    await scheduler.post(stageRequested('US-003', 'design', 'return', 't3'));
+    store.finish(launched.at(-1)!.runId);
+    await scheduler.post({ type: 'RunFinished', projectId: 'p1', runId: launched.at(-1)!.runId });
+    expect(launched.at(-1)).toMatchObject({ storyId: 'US-003' });
+    expect(store.queueRows.get('US-000')).toMatchObject({ reason: 'slot' });
+  });
+});
+
+describe('US-170: corrections, retries and resumes in a stage', () => {
+  it('AC-1: a correction of a stage is a correction run of that stage, resuming the parent run, ahead of the FIFO queue', async () => {
+    const { scheduler, store, launched } = setup({ limit: 1 });
+    await scheduler.post(authorise('US-002', 't2'));
+    await scheduler.post(authorise('US-003', 't3'));
+    await scheduler.post({
+      type: 'CorrectionRequested',
+      projectId: 'p1',
+      storyId: 'US-001',
+      at: 't9',
+      parentRunId: 'r-build',
+      stage: { stageId: 'build', transition: 'return' },
+    });
+    store.finish(launched[0]!.runId);
+    await scheduler.post({ type: 'RunFinished', projectId: 'p1', runId: launched[0]!.runId });
+    expect(launched.map((l) => l.storyId)).toEqual(['US-002', 'US-001']);
+    expect(launched[1]).toMatchObject({
+      startKind: 'correct',
+      parentRunId: 'r-build',
+      stage: { passId: 'pass-US-001', stageId: 'build', seq: 2, transition: 'return' },
+    });
+    expect(store.runs.get(launched[1]!.runId)).toMatchObject({ kind: 'correct', stage: expect.objectContaining({ stageId: 'build' }) });
+    expect(store.queueRows.get('US-003')).toMatchObject({ reason: 'slot' });
+  });
+
+  it('AC-3: Retry and Resume of a stage run stay in its stage and pass', async () => {
+    const { scheduler, launched } = setup({ limit: 3 });
+    await scheduler.post({
+      type: 'RetryRequested',
+      projectId: 'p1',
+      storyId: 'US-001',
+      at: 't1',
+      parentRunId: 'r1',
+      stage: { stageId: 'test', transition: 'advance' },
+    });
+    await scheduler.post({
+      type: 'ResumeRequested',
+      projectId: 'p1',
+      storyId: 'US-002',
+      at: 't2',
+      parentRunId: 'r2',
+      stage: { stageId: 'design', transition: 'start' },
+    });
+    expect(launched.map((l) => [l.storyId, l.startKind, l.parentRunId, l.stage])).toEqual([
+      ['US-001', 'retry', 'r1', { passId: 'pass-US-001', stageId: 'test', seq: 3, transition: 'advance' }],
+      ['US-002', 'resume', 'r2', { passId: 'pass-US-002', stageId: 'design', seq: 1, transition: 'start' }],
+    ]);
   });
 });

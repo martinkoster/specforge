@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { GitClient, GitVersion } from './git-client.js';
+import { GitError, type GitClient, type GitVersion } from './git-client.js';
 
 /** `merge-tree`: checkout-free integration commit (Git ≥ 2.38); `worktree`: merge in a scratch worktree (Git 2.30–2.37). */
 export type IntegrationStrategy = 'merge-tree' | 'worktree';
@@ -64,6 +64,8 @@ export class WorktreeInUseError extends Error {
 
 const STORY_ID = /^[A-Za-z]+-\d+$/;
 const IDENTITY = ['-c', 'user.name=SpecForge', '-c', 'user.email=specforge@localhost'];
+/** Git refuses to commit without a configured (or detectable) identity. */
+const MISSING_IDENTITY = /tell me who you are|unable to auto-detect|empty ident|no email was given|useConfigOnly/i;
 
 type Integration = { ref: string } | { conflict: string[] };
 
@@ -125,6 +127,43 @@ export class ExecutionSpaceManager {
     const worktreePath = join(request.worktreeRoot, request.storyId + branch.slice(base.length));
     await this.git.run(repo, ['worktree', 'add', '-b', branch, worktreePath, baseRef]);
     return { kind: 'ready', branch, worktreePath, baseRef, stackedOn: unmerged, ...(integration ? { integration } : {}), warnings };
+  }
+
+  /** The commit a worktree is on (the base of a stage run, US-166). */
+  head(worktreePath: string): Promise<string> {
+    return this.git.run(worktreePath, ['rev-parse', 'HEAD']);
+  }
+
+  /**
+   * US-166 AC-5 (ADR-033): commits everything a completed stage changed on the story branch as `<story>: <stage>`
+   * with the summary as body; the user's identity, else SpecForge's. Hooks and signing are skipped (no prompts, the
+   * stage's checks already ran). Returns the commit id, or null when there was nothing to commit.
+   */
+  async commitStage(worktreePath: string, info: { storyId: string; stageName: string; summary: string }): Promise<string | null> {
+    await this.git.run(worktreePath, ['add', '-A']);
+    const commit = [
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-q',
+      '--no-verify',
+      '-m',
+      `${info.storyId}: ${info.stageName}`,
+      ...(info.summary.trim() ? ['-m', info.summary.trim()] : []),
+    ];
+    let result = await this.git.raw(worktreePath, commit);
+    if (result.code !== 0 && MISSING_IDENTITY.test(result.stderr)) result = await this.git.raw(worktreePath, [...IDENTITY, ...commit]);
+    if (result.code !== 0) {
+      if (/nothing (added )?to commit|no changes added/i.test(result.stdout + result.stderr)) return null;
+      throw new GitError(commit, result.code, result.stderr);
+    }
+    return this.head(worktreePath);
+  }
+
+  /** US-166 AC-4: undoes a stage's changes — tracked files back to `ref`, new files removed. */
+  async restore(worktreePath: string, ref: string): Promise<void> {
+    await this.git.run(worktreePath, ['reset', '-q', '--hard', ref]);
+    await this.git.run(worktreePath, ['clean', '-fdq']);
   }
 
   /** Startup cleanup of worktrees whose directories no longer exist. */
@@ -204,7 +243,8 @@ export class ExecutionSpaceManager {
   }
 
   private async uncommittedWarning(repo: string): Promise<string[]> {
-    const status = (await this.git.run(repo, ['status', '--porcelain'])).split('\n').filter(Boolean);
+    // The user's main working copy: no index refresh under index.lock, which their own Git commands would fail on.
+    const status = (await this.git.run(repo, ['--no-optional-locks', 'status', '--porcelain'])).split('\n').filter(Boolean);
     return status.length > 0
       ? [`The main working copy has ${status.length} uncommitted change(s); they are not part of this run's base.`]
       : [];

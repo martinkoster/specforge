@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared helpers for the Electron end-to-end tests (Playwright for Electron).
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
 
 export const ROOT = join(__dirname, '..', '..', '..');
-const ELECTRON = createRequire(import.meta.url)('electron') as unknown as string;
+export const ELECTRON = createRequire(import.meta.url)('electron') as unknown as string;
 const AXE = (createRequire(import.meta.url)('axe-core') as { source: string }).source;
 
 /** A fresh, isolated SpecForge profile (database, secrets) per test file. */
@@ -21,7 +21,7 @@ export function tempProfile(): string {
  */
 export async function launch(
   userData: string,
-  options: { setup?: 'skip' | 'keep'; mockAgent?: boolean } = {},
+  options: { setup?: 'skip' | 'keep'; mockAgent?: boolean; env?: Record<string, string> } = {},
 ): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     executablePath: ELECTRON,
@@ -31,6 +31,7 @@ export async function launch(
       SPECFORGE_TEST: '1',
       SPECFORGE_USER_DATA: userData,
       ...(options.mockAgent ? { SPECFORGE_MOCK_AGENT: '1' } : {}),
+      ...options.env,
     },
   });
   const page = await app.firstWindow();
@@ -59,16 +60,30 @@ export async function stubFolderPicker(app: ElectronApplication, folder: string)
   }, folder);
 }
 
+/** The Classic pipeline file (US-165): the board's single *In Progress* stage of Releases 1–3. */
+export const CLASSIC_PIPELINE_YAML = [
+  'version: 1',
+  'stages:',
+  '  - id: in_progress',
+  '    name: In Progress',
+  '    skill: implementation',
+  '    gate: human',
+  '    writeScope: code',
+  '',
+].join('\n');
+
 /**
  * Creates a project through the start wizard (Git optional) and waits for the Intent phase. The project folder is
- * `parent/<name in lower case, words joined by "-">`, picked folder-first (US-068).
+ * `parent/<name in lower case, words joined by "-">`, picked folder-first (US-068). New projects use the Default
+ * pipeline (FR-138); the journeys of Releases 1–3 pin the Classic pipeline (`pipeline: 'classic'`, the default here),
+ * so their board keeps the single *In Progress* column (US-168). The core picks the file up through its watcher.
  */
 export async function createProject(
   app: ElectronApplication,
   page: Page,
   parent: string,
   name: string,
-  options: { git?: boolean } = {},
+  options: { git?: boolean; pipeline?: 'classic' | 'default' } = {},
 ): Promise<void> {
   const folder = join(parent, name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
   mkdirSync(folder, { recursive: true });
@@ -79,6 +94,7 @@ export async function createProject(
   if (options.git === false && (await git.isChecked())) await git.uncheck();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('heading', { name: 'Intent' }).waitFor();
+  if ((options.pipeline ?? 'classic') === 'classic') writeFileSync(join(folder, '.specforge', 'pipeline.yaml'), CLASSIC_PIPELINE_YAML);
 }
 
 /** Answers every relayed permission request of the open project with "Always allow for this project". */
@@ -97,6 +113,8 @@ export async function allowPending(page: Page, options: { close?: boolean } = {}
   await counter.click();
   const panel = page.getByRole('dialog', { name: /^Pending decisions/ });
   const always = panel.getByRole('button', { name: 'Always allow for this project' });
+  // The panel reads the pending list after it opens: on a slow runner it can still be empty right after the click.
+  await always.first().waitFor({ timeout: 30_000 });
   // One prompt at a time: the answered prompt disappears when the pending list is re-read.
   for (let remaining = await always.count(); remaining > 0; remaining = await always.count()) {
     await always.first().click();
@@ -109,11 +127,29 @@ export async function allowPending(page: Page, options: { close?: boolean } = {}
   if (options.close ?? true) await closePendingPanel(page);
 }
 
-/** Closes the pending-decisions panel if it is open. */
+/**
+ * Closes the pending-decisions panel if it is open. The click is dispatched on the button: a dialog the answered run
+ * opens right away (a spec review) lies above the panel, and its overlay would take a pointer click.
+ */
 export async function closePendingPanel(page: Page): Promise<void> {
   const panel = page.getByRole('dialog', { name: /^Pending decisions/ });
-  if ((await panel.count()) > 0) await panel.getByRole('button', { name: 'Close' }).click();
+  if ((await panel.count()) > 0) {
+    await panel.getByRole('button', { name: 'Close' }).dispatchEvent('click');
+    await panel.waitFor({ state: 'detached' });
+  }
 }
+
+/**
+ * Caret keys in editable regions: on macOS, Home/End and Cmd+Home/End scroll instead of moving the caret; Cmd+arrows
+ * move it to the line or document start/end.
+ */
+const mac = process.platform === 'darwin';
+export const KEYS = {
+  documentStart: mac ? 'Meta+ArrowUp' : 'Control+Home',
+  documentEnd: mac ? 'Meta+ArrowDown' : 'Control+End',
+  lineStart: mac ? 'Meta+ArrowLeft' : 'Home',
+  lineEnd: mac ? 'Meta+ArrowRight' : 'End',
+} as const;
 
 /** Dismisses the toasts that stay until dismissed (warnings, errors); they can cover controls on smaller windows. */
 export async function dismissToasts(page: Page): Promise<void> {
@@ -160,19 +196,47 @@ export function storyFile(id: string, title: string): string {
   return `---\nkind: story\nid: ${id}\ntitle: ${title}\nstatus: backlog\napproval: approved\nsize: S\nrequirements: [FR-001]\n---\n## Description\nAs a user I want ${title.toLowerCase()}.\n## Acceptance criteria\n- [ ] ${title} works.\n`;
 }
 
-/** WCAG 2.1 AA colour-contrast violations of the current page (axe-core, NFR-020). */
-export async function contrastViolations(page: Page): Promise<string[]> {
+/** WCAG 2.1 AA colour-contrast violations of the current page (axe-core, NFR-020); `context` limits the check. */
+export async function contrastViolations(page: Page, context?: string): Promise<string[]> {
   // Evaluated through the DevTools protocol, so the renderer CSP does not apply.
   await page.evaluate(AXE);
-  return page.evaluate(async () => {
+  return page.evaluate(async (selector) => {
     const axe = (
       window as unknown as {
         axe: {
-          run(context: Document, options: object): Promise<{ violations: { nodes: { target: string[]; failureSummary?: string }[] }[] }>;
+          run(
+            context: Document | Element,
+            options: object,
+          ): Promise<{ violations: { nodes: { target: string[]; failureSummary?: string }[] }[] }>;
         };
       }
     ).axe;
-    const result = await axe.run(document, { runOnly: { type: 'rule', values: ['color-contrast'] }, resultTypes: ['violations'] });
+    const scope = selector ? (document.querySelector(selector) ?? document) : document;
+    const result = await axe.run(scope, { runOnly: { type: 'rule', values: ['color-contrast'] }, resultTypes: ['violations'] });
     return result.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary ?? ''}`));
-  });
+  }, context ?? null);
+}
+
+/** WCAG 2.1 A/AA violations (all axe-core rules of those levels) inside `context` (US-221 AC-4). */
+export async function axeViolations(page: Page, context: string): Promise<string[]> {
+  await page.evaluate(AXE);
+  return page.evaluate(async (selector) => {
+    const axe = (
+      window as unknown as {
+        axe: {
+          run(
+            context: Element,
+            options: object,
+          ): Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary?: string }[] }[] }>;
+        };
+      }
+    ).axe;
+    const scope = document.querySelector(selector);
+    if (!scope) return [`${selector} not found`];
+    const result = await axe.run(scope, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+      resultTypes: ['violations'],
+    });
+    return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}: ${n.failureSummary ?? ''}`));
+  }, context);
 }

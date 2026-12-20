@@ -41,7 +41,7 @@ describe('US-049 AC-2: close dialog', () => {
     const b = bridge();
     const interrupted: string[] = [];
     const session = await fakeCore({
-      'runs.active': async () => [{ runId: 'r1', projectId: 'p1', storyId: 'US-001', title: 'Login' }],
+      'runs.active': async () => [{ runId: 'r1', projectId: 'p1', storyId: 'US-001', title: 'Login', awaitingAnswer: false }],
       'runs.interruptAll': async () => {
         interrupted.push('all');
         return {};
@@ -60,7 +60,9 @@ describe('US-049 AC-2: close dialog', () => {
 
   it('"Keep running" cancels the close', async () => {
     const b = bridge();
-    const session = await fakeCore({ 'runs.active': async () => [{ runId: 'r1', projectId: 'p1', storyId: 'US-001', title: 'Login' }] });
+    const session = await fakeCore({
+      'runs.active': async () => [{ runId: 'r1', projectId: 'p1', storyId: 'US-001', title: 'Login', awaitingAnswer: false }],
+    });
     render(<CloseGuard session={session} bridge={b} />);
 
     await act(async () => b.request());
@@ -69,5 +71,34 @@ describe('US-049 AC-2: close dialog', () => {
     expect(b.cancel).toHaveBeenCalled();
     expect(b.confirm).not.toHaveBeenCalled();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('US-159 AC-4: a run awaiting an answer is listed like a running one, with a note that its questions stay open', async () => {
+    const b = bridge();
+    const session = await fakeCore({
+      'runs.active': async () => [
+        { runId: 'r1', projectId: 'p1', storyId: 'US-001', title: 'Login', awaitingAnswer: false },
+        { runId: 'r2', projectId: 'p1', storyId: 'US-002', title: 'Logout', awaitingAnswer: true },
+      ],
+    });
+    render(<CloseGuard session={session} bridge={b} />);
+
+    await act(async () => b.request());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Runs are still active' });
+    expect(within(dialog).getByText('US-001 Login')).toBeInTheDocument();
+    expect(within(dialog).getByText('US-002 Logout · awaiting your answer')).toBeInTheDocument();
+    expect(within(dialog).getByText(/open questions are kept: Resume asks them again/i)).toBeInTheDocument();
+  });
+
+  it('US-159 AC-4: without runs awaiting an answer the questions note is not shown', async () => {
+    const b = bridge();
+    const session = await fakeCore({
+      'runs.active': async () => [{ runId: 'r1', projectId: 'p1', storyId: 'US-001', title: 'Login', awaitingAnswer: false }],
+    });
+    render(<CloseGuard session={session} bridge={b} />);
+
+    await act(async () => b.request());
+    const dialog = await screen.findByRole('alertdialog', { name: 'Runs are still active' });
+    expect(within(dialog).queryByText(/open questions are kept/i)).not.toBeInTheDocument();
   });
 });

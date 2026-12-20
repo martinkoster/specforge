@@ -70,7 +70,7 @@ async function flow(page: Page, parent: string): Promise<void> {
   const workspace = join(parent, 'flow');
 
   // Intent from the template, approved.
-  await page.getByRole('button', { name: 'Start from the template' }).click();
+  await page.getByRole('button', { name: 'Write intent myself' }).click();
   const approveIntent = page.getByRole('button', { name: 'Approve', exact: true });
   await approveIntent.click();
   await approveIntent.waitFor({ state: 'detached' });

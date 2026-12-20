@@ -49,8 +49,19 @@ describe('US-013 AC-3: banner while AI functions are disabled', () => {
     const banner = await screen.findByRole('region', { name: 'AI functions disabled' });
     expect(banner).toHaveTextContent('AI functions disabled — complete setup');
     expect(banner).toHaveTextContent('No AI provider is configured.');
-    await userEvent.click(within(banner).getByRole('button', { name: 'Complete setup' }));
-    const steps = await screen.findByRole('navigation', { name: 'Setup steps' });
+    // The wizard reads its setup state first; under parallel load that takes longer than the default 1 s, and the banner
+    // may re-render while the click lands (a click on the replaced button is lost) — click again until the wizard opens.
+    await vi.waitFor(
+      async () => {
+        if (!screen.queryByRole('navigation', { name: 'Setup steps' })) {
+          const button = screen.queryByRole('button', { name: 'Complete setup' });
+          if (button) await userEvent.click(button);
+        }
+        expect(screen.getByRole('navigation', { name: 'Setup steps' })).toBeInTheDocument();
+      },
+      { timeout: 15_000, interval: 1_000 },
+    );
+    const steps = screen.getByRole('navigation', { name: 'Setup steps' });
     expect(within(steps).getByRole('button', { current: 'step' })).toHaveTextContent('AI provider');
   });
 

@@ -2,7 +2,7 @@
 // Projects area (US-115, UC-003, FR-003): every registered project with path, mode, phase, active runs and pending
 // decisions; switch, rename, close, locate and remove (unlink) — workspace files are never touched.
 import { Bell, FolderCode, FolderOpen, FolderPlus, FolderX, GitBranch, Play, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import { Dialog, EmptyState, Menu, PageHeader, Skeleton, StatusBadge } from '../components/index.js';
 import { Icon } from '../components/icons.js';
@@ -24,6 +24,8 @@ export interface ProjectsAreaProps {
   onOpenExisting?(): void;
   onCreateNew?(): void;
   onAdoptExisting?(): void;
+  /** US-132 AC-3: the current project's setup checklist entry (rendered below the list). */
+  currentProjectChecklist?: ReactNode;
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -272,6 +274,7 @@ export function ProjectsArea(props: ProjectsAreaProps) {
           </tbody>
         </table>
       )}
+      {props.currentProjectId && props.currentProjectChecklist}
       {removing && (
         <Dialog role="alertdialog" tone="danger" title={<>Remove {removing.name}?</>} onClose={() => setRemoving(undefined)}>
           <p>The project is removed from SpecForge; files in {removing.path} are not deleted.</p>

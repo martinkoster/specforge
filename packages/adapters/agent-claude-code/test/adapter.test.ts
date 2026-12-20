@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import type { AgentEvent, PermissionAnswer, PermissionAsk, RunRequest } from '@specforge/application';
+import type { AgentEvent, PermissionAnswer, PermissionAsk, QuestionAsk, RunRequest } from '@specforge/application';
 import { describe, expect, it, vi } from 'vitest';
-import { ClaudeCodeAdapter, agentEnvironment, mapSdkMessage, providerOf, type QueryFunction, type SdkMessage } from '../src/adapter.js';
+import {
+  ClaudeCodeAdapter,
+  agentEnvironment,
+  mapSdkMessage,
+  providerOf,
+  questionAskFromTool,
+  type QueryFunction,
+  type SdkMessage,
+} from '../src/adapter.js';
 
 type CanUseTool = (
   toolName: string,
@@ -329,13 +337,14 @@ describe('US-045 AC-3: credentials only in the agent environment; no bypass mode
 });
 
 describe('US-045: capabilities and runtime', () => {
-  it('reports resume, permission relay and structured results and needs a provider', () => {
+  it('reports resume, permission relay and structured results and needs a provider; asks through its own question tool (US-157)', () => {
     expect(adapter(fakeQuery(async function* () {}).query).capabilities()).toEqual({
       resume: true,
       permissionRelay: true,
       structuredResult: true,
       models: [],
       requiresProvider: true,
+      questionTool: true,
     });
   });
 });
@@ -355,5 +364,159 @@ describe('US-108 AC-2: provider and model of a run (FR-057)', () => {
     expect(providerOf({ CLAUDE_CODE_USE_FOUNDRY: '1' })).toBe('Microsoft Foundry');
     expect(providerOf({ ANTHROPIC_API_KEY: 'x' })).toBe('Anthropic API');
     expect(providerOf({})).toBeNull();
+  });
+});
+
+describe('US-157 AC-1: AskUserQuestion is relayed to onQuestion (ADR-034)', () => {
+  const askInput = {
+    questions: [
+      {
+        question: 'Which date library should we use?\nWhy: The story needs time zones. [IMP-3, IMP-5]',
+        header: 'Library',
+        multiSelect: false,
+        options: [
+          { label: 'Temporal', description: 'Standard API, needs a polyfill.' },
+          { label: 'date-fns (Recommended)', description: 'Small and tree-shakable.' },
+        ],
+      },
+      {
+        question: 'Keep the old format?',
+        header: 'Format',
+        multiSelect: false,
+        options: [
+          { label: 'Yes', description: '' },
+          { label: 'No', description: 'Migrate.' },
+        ],
+      },
+    ],
+  };
+
+  it('maps the questions and options, answers via updatedInput and shows no permission prompt', () => {
+    expect(questionAskFromTool(askInput)).toEqual({
+      questions: [
+        {
+          text: 'Which date library should we use?',
+          why: 'The story needs time zones.',
+          ruleIds: ['IMP-3', 'IMP-5'],
+          options: [
+            { id: '1', label: 'Temporal', tradeoffs: 'Standard API, needs a polyfill.' },
+            { id: '2', label: 'date-fns', tradeoffs: 'Small and tree-shakable.' },
+          ],
+          recommendedOptionId: '2',
+          allowOwn: true,
+        },
+        {
+          text: 'Keep the old format?',
+          ruleIds: [],
+          options: [
+            { id: '1', label: 'Yes' },
+            { id: '2', label: 'No', tradeoffs: 'Migrate.' },
+          ],
+          recommendedOptionId: '1',
+          allowOwn: true,
+        },
+      ],
+    });
+  });
+
+  it('routes canUseTool("AskUserQuestion") to onQuestion and returns the answers keyed by question text', async () => {
+    let result: unknown;
+    const { query } = fakeQuery(async function* (options) {
+      yield init;
+      result = await (options.canUseTool as CanUseTool)('AskUserQuestion', askInput, {
+        signal: new AbortController().signal,
+        toolUseID: 'tu-q',
+      });
+      yield success('ok');
+    });
+    const rec = hooks();
+    const asked: QuestionAsk[] = [];
+    const run = adapter(query).start(request(), {
+      ...rec,
+      onQuestion: async (ask) => {
+        asked.push(ask);
+        return [
+          { optionId: '2', text: 'date-fns' },
+          { optionId: null, text: 'Keep both for one release.' },
+        ];
+      },
+    });
+    await expect(run.done).resolves.toMatchObject({ status: 'completed' });
+    expect(rec.asks).toEqual([]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.questions.map((q) => q.text)).toEqual(['Which date library should we use?', 'Keep the old format?']);
+    expect(result).toEqual({
+      behavior: 'allow',
+      updatedInput: {
+        ...askInput,
+        answers: {
+          [askInput.questions[0]!.question]: 'date-fns',
+          'Keep the old format?': 'Keep both for one release.',
+        },
+      },
+    });
+  });
+
+  it('US-175 AC-3: answers the agent put into the tool input are ignored — the user is asked, their answers replace them', async () => {
+    let result: unknown;
+    const selfAnswered = { ...askInput, answers: { [askInput.questions[0]!.question]: 'Temporal', 'Keep the old format?': 'Yes' } };
+    const { query } = fakeQuery(async function* (options) {
+      yield init;
+      result = await (options.canUseTool as CanUseTool)('AskUserQuestion', selfAnswered, {
+        signal: new AbortController().signal,
+        toolUseID: 'tu-self',
+      });
+      yield success('ok');
+    });
+    const asked: QuestionAsk[] = [];
+    const run = adapter(query).start(request(), {
+      ...hooks(),
+      onQuestion: async (ask) => {
+        asked.push(ask);
+        return [
+          { optionId: '2', text: 'date-fns' },
+          { optionId: '2', text: 'No' },
+        ];
+      },
+    });
+    await expect(run.done).resolves.toMatchObject({ status: 'completed' });
+    expect(asked).toHaveLength(1);
+    expect(result).toMatchObject({
+      behavior: 'allow',
+      updatedInput: { answers: { [askInput.questions[0]!.question]: 'date-fns', 'Keep the old format?': 'No' } },
+    });
+  });
+
+  it('denies the question tool when the run cannot ask, the answer fails or the run is stopped', async () => {
+    const results: unknown[] = [];
+    const controller = new AbortController();
+    const { query } = fakeQuery(async function* (options) {
+      yield init;
+      const canUseTool = options.canUseTool as CanUseTool;
+      results.push(await canUseTool('AskUserQuestion', askInput, { signal: new AbortController().signal, toolUseID: 'a' }));
+      yield success('ok');
+    });
+    await adapter(query).start(request(), hooks()).done;
+
+    const failing = fakeQuery(async function* (options) {
+      yield init;
+      const canUseTool = options.canUseTool as CanUseTool;
+      results.push(await canUseTool('AskUserQuestion', askInput, { signal: new AbortController().signal, toolUseID: 'b' }));
+      const pending = canUseTool('AskUserQuestion', askInput, { signal: controller.signal, toolUseID: 'c' });
+      controller.abort();
+      results.push(await pending);
+      yield success('ok');
+    });
+    let calls = 0;
+    await adapter(failing.query).start(request(), {
+      ...hooks(),
+      onQuestion: () => (++calls === 1 ? Promise.reject(new Error('SpecForge was closed.')) : new Promise(() => undefined)),
+    }).done;
+
+    expect(results).toEqual([
+      { behavior: 'deny', message: 'SpecForge cannot relay questions for this run; continue with your best assumption.' },
+      { behavior: 'deny', message: 'SpecForge was closed.' },
+      { behavior: 'deny', message: 'The run was stopped.' },
+    ]);
   });
 });

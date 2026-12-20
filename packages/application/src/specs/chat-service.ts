@@ -15,6 +15,8 @@ export interface ChatThread {
   sessionId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** US-211 (FR-181): workspace files attached to the thread, named in the context of every message. */
+  contextPaths?: string[];
 }
 
 export interface ChatRecommendation {
@@ -128,6 +130,10 @@ export function splitChatAnswer(text: string): { content: string; recommendation
   }
 }
 
+/** US-211 AC-1: the thread's attached files, named before every message. */
+const attached = (paths: readonly string[] | undefined): string =>
+  paths?.length ? `Attached context: ${paths.join(', ')} — read these files before you answer.\n\n` : '';
+
 const context = (specRoot: string): string =>
   [
     `You are the SpecForge project assistant. The current directory is the project workspace: specifications in ${specRoot}/`,
@@ -153,7 +159,7 @@ export class ChatService {
 
   constructor(private readonly deps: ChatDeps) {}
 
-  createThread(projectId: string, title: string): ChatThread {
+  createThread(projectId: string, title: string, contextPaths: readonly string[] = []): ChatThread {
     const now = this.deps.now();
     const thread: ChatThread = {
       id: this.deps.newId(),
@@ -162,6 +168,7 @@ export class ChatService {
       sessionId: null,
       createdAt: now,
       updatedAt: now,
+      ...(contextPaths.length > 0 ? { contextPaths: [...contextPaths] } : {}),
     };
     this.deps.store.saveThread(thread);
     return thread;
@@ -291,7 +298,7 @@ export class ChatService {
         kind: 'chat',
         cwd: space.root,
         nonGit: space.nonGit,
-        prompt: resume ? text : `${context(specLayout(space.specRoot).root)}\n\n${text}`,
+        prompt: `${resume ? '' : `${context(specLayout(space.specRoot).root)}\n\n`}${attached(thread.contextPaths)}${text}`,
         ...(resume ? { resumeSessionId: resume } : {}),
       },
     );

@@ -14,7 +14,13 @@ export interface QueueEntry {
   parentRunId?: string;
   /** *Blocked (conflict)*: waits for a re-check and is not considered until then (FR-067). */
   blockedByConflict?: boolean;
+  /** A pipeline stage to launch (US-166, ADR-033) and how the story got there. */
+  stageId?: string;
+  stageTransition?: StageTransition;
 }
+
+/** How a stage run was reached: the first stage of a pass, the next stage, or back to an earlier one. */
+export type StageTransition = 'start' | 'advance' | 'return';
 
 export interface SchedulingInput {
   queue: readonly QueueEntry[];

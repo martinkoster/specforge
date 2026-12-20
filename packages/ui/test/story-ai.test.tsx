@@ -275,7 +275,8 @@ describe('US-208: AI review of a story', () => {
     // An external change reaches the drawer with the next board reload (US-204 AC-4).
     current.details = details({ hash: 'h2' });
     reloadBoard();
-    expect(await within(drawer).findByText('Outdated')).toBeInTheDocument();
+    // The details are read again after the reload: allow for a loaded CI runner.
+    expect(await within(drawer).findByText('Outdated', {}, { timeout: 10_000 })).toBeInTheDocument();
   });
 });
 

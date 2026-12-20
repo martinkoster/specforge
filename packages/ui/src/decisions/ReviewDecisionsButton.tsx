@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // *Review decisions (n open)* (US-111 AC-2): shown on the dashboard, the phase screens and with the pending decisions
 // whenever open or deferred decision items exist; opens the decision review (US-112).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { LoadBoundary } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
-import { DecisionReview } from './DecisionReview.js';
+
+// Opened on demand: not part of the start chunk (US-147).
+const DecisionReview = lazy(() => import('./DecisionReview.js').then((m) => ({ default: m.DecisionReview })));
 
 export interface ReviewDecisionsButtonProps {
   session: CoreSession;
@@ -53,15 +56,19 @@ export function ReviewDecisionsButton({
         </button>
       )}
       {open && (
-        <DecisionReview
-          session={session}
-          projectId={projectId}
-          onClose={() => {
-            setOpen(false);
-            void load().catch(() => undefined);
-          }}
-          {...(onApplied ? { onApplied } : {})}
-        />
+        <LoadBoundary onDismiss={() => setOpen(false)}>
+          <Suspense fallback={null}>
+            <DecisionReview
+              session={session}
+              projectId={projectId}
+              onClose={() => {
+                setOpen(false);
+                void load().catch(() => undefined);
+              }}
+              {...(onApplied ? { onApplied } : {})}
+            />
+          </Suspense>
+        </LoadBoundary>
       )}
     </>
   );

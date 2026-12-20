@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Renderer root: connects the shell and its areas to the core session (US-017, US-018, US-019, US-022).
 import { ReviewDecisionsButton } from './decisions/ReviewDecisionsButton.js';
-import { Callout, PageHeader, Skeleton } from './components/index.js';
+import { Callout, LoadBoundary, PageHeader, Skeleton } from './components/index.js';
 import { specLayout } from '@specforge/domain';
 import {
   Suspense,
@@ -977,188 +977,210 @@ export function App({
             />
           )}
           {/* US-147 AC-2: an area whose chunk is still loading shows a skeleton. */}
-          <Suspense fallback={<Skeleton label={`Loading ${label ?? 'the page'}`} lines={4} />}>{content}</Suspense>
+          <LoadBoundary resetKey={active}>
+            <Suspense fallback={<Skeleton label={`Loading ${label ?? 'the page'}`} lines={4} />}>{content}</Suspense>
+          </LoadBoundary>
           <Suspense fallback={null}>
             {createFolder !== null && pickFolder && (
-              <CreateProjectDialog
-                key={createFolder}
-                folder={createFolder}
-                gitAvailable={gitAvailable}
-                onChangeFolder={pickCreateFolder}
-                onCreate={(input) => opened(() => session.client().command('projects.create', input), 'intent')}
-                onCancel={() => setCreateFolder(null)}
-              />
+              <LoadBoundary onDismiss={() => setCreateFolder(null)}>
+                <CreateProjectDialog
+                  key={createFolder}
+                  folder={createFolder}
+                  gitAvailable={gitAvailable}
+                  onChangeFolder={pickCreateFolder}
+                  onCreate={(input) => opened(() => session.client().command('projects.create', input), 'intent')}
+                  onCancel={() => setCreateFolder(null)}
+                />
+              </LoadBoundary>
             )}
             {adoptFolder !== null && pickFolder && (
-              <AdoptProjectDialog
-                key={adoptFolder.path}
-                folder={adoptFolder}
-                gitAvailable={gitAvailable}
-                aiDisabledReason={aiDisabledReason}
-                checkSpecRoot={checkSpecRoot}
-                importer={importer}
-                onChangeFolder={pickAdoptFolder}
-                onAdopt={async (input, { analyze }) => {
-                  const project = await session.client().command('projects.adopt', input);
-                  // US-080: the analysis starts right away; the Intent screen shows its progress and review.
-                  if (analyze) {
-                    const started = await session.client().command('specs.analyze', { projectId: project.id });
-                    if (!started.ok) setError(started.reason);
-                  }
-                  await opened(async () => project, 'intent');
-                }}
-                onCancel={() => setAdoptFolder(null)}
-              />
+              <LoadBoundary onDismiss={() => setAdoptFolder(null)}>
+                <AdoptProjectDialog
+                  key={adoptFolder.path}
+                  folder={adoptFolder}
+                  gitAvailable={gitAvailable}
+                  aiDisabledReason={aiDisabledReason}
+                  checkSpecRoot={checkSpecRoot}
+                  importer={importer}
+                  onChangeFolder={pickAdoptFolder}
+                  onAdopt={async (input, { analyze }) => {
+                    const project = await session.client().command('projects.adopt', input);
+                    // US-080: the analysis starts right away; the Intent screen shows its progress and review.
+                    if (analyze) {
+                      const started = await session.client().command('specs.analyze', { projectId: project.id });
+                      if (!started.ok) setError(started.reason);
+                    }
+                    await opened(async () => project, 'intent');
+                  }}
+                  onCancel={() => setAdoptFolder(null)}
+                />
+              </LoadBoundary>
             )}
             {importSummary && (
-              <ImportSummaryDialog
-                summary={importSummary}
-                {...(state.currentProjectId
-                  ? { notice: <RunBaseNotice session={session} projectId={state.currentProjectId} onCommitted={() => void refresh()} /> }
-                  : {})}
-                onCreateEpics={() => {
-                  setImportSummary(null);
-                  setEpicNames(true);
-                }}
-                onClose={(next) => {
-                  setImportSummary(null);
-                  if (next === 'board') {
-                    setBoardView('board');
-                    setActive('kanban');
-                  }
-                }}
-              />
+              <LoadBoundary onDismiss={() => setImportSummary(null)}>
+                <ImportSummaryDialog
+                  summary={importSummary}
+                  {...(state.currentProjectId
+                    ? { notice: <RunBaseNotice session={session} projectId={state.currentProjectId} onCommitted={() => void refresh()} /> }
+                    : {})}
+                  onCreateEpics={() => {
+                    setImportSummary(null);
+                    setEpicNames(true);
+                  }}
+                  onClose={(next) => {
+                    setImportSummary(null);
+                    if (next === 'board') {
+                      setBoardView('board');
+                      setActive('kanban');
+                    }
+                  }}
+                />
+              </LoadBoundary>
             )}
             {epicNames && state.currentProjectId !== null && (
-              <EpicNamesDialog
-                session={session}
-                projectId={state.currentProjectId}
-                onClose={(created) => {
-                  setEpicNames(false);
-                  if (created) void refresh();
-                }}
-              />
+              <LoadBoundary onDismiss={() => setEpicNames(false)}>
+                <EpicNamesDialog
+                  session={session}
+                  projectId={state.currentProjectId}
+                  onClose={(created) => {
+                    setEpicNames(false);
+                    if (created) void refresh();
+                  }}
+                />
+              </LoadBoundary>
             )}
             {baselineOpen && state.currentProjectId !== null && (
-              <BaselineDialog
-                session={session}
-                projectId={state.currentProjectId}
-                onClose={() => setBaselineOpen(false)}
-                onCreated={() => {
-                  setBaselineOpen(false);
-                  void refresh();
-                }}
-                onCommitSpecChanges={() => {
-                  setBaselineOpen(false);
-                  setCommitting(true);
-                }}
-              />
+              <LoadBoundary onDismiss={() => setBaselineOpen(false)}>
+                <BaselineDialog
+                  session={session}
+                  projectId={state.currentProjectId}
+                  onClose={() => setBaselineOpen(false)}
+                  onCreated={() => {
+                    setBaselineOpen(false);
+                    void refresh();
+                  }}
+                  onCommitSpecChanges={() => {
+                    setBaselineOpen(false);
+                    setCommitting(true);
+                  }}
+                />
+              </LoadBoundary>
             )}
             {capture && state.currentProjectId !== null && (
-              <CaptureIdeaDialog
-                session={session}
-                projectId={state.currentProjectId}
-                source={capture.source}
-                {...(capture.text ? { initialText: capture.text } : {})}
-                onClose={() => {
-                  setCapture(null);
-                  void refresh();
-                }}
-              />
+              <LoadBoundary onDismiss={() => setCapture(null)}>
+                <CaptureIdeaDialog
+                  session={session}
+                  projectId={state.currentProjectId}
+                  source={capture.source}
+                  {...(capture.text ? { initialText: capture.text } : {})}
+                  onClose={() => {
+                    setCapture(null);
+                    void refresh();
+                  }}
+                />
+              </LoadBoundary>
             )}
             {wizard && state.currentProjectId !== null && (
-              <FeatureWizard
-                key={wizard.resumeId ?? wizard.idea?.id ?? 'new'}
-                session={session}
-                projectId={state.currentProjectId}
-                resumeId={wizard.resumeId}
-                {...(wizard.idea ? { idea: wizard.idea } : {})}
-                {...(wizard.text ? { initialText: wizard.text } : {})}
-                aiDisabledReason={aiDisabledReason}
-                onView={(ref) => {
-                  const projectId = state.currentProjectId!;
-                  void session
-                    .client()
-                    .query('trace.get', { projectId, target: { kind: 'element', id: ref } })
-                    .then((t) => t.node.path && openArtifactPath(t.node.path))
-                    .catch(() => undefined);
-                }}
-                onMerged={(path) => {
-                  setWizard(null);
-                  openArtifactPath(path);
-                }}
-                onSaved={() => void refresh().catch(() => undefined)}
-                onClose={() => {
-                  setWizard(null);
-                  void refresh().catch(() => undefined);
-                }}
-                onContinue={(featureId) => {
-                  // US-084: the feature page (its Impact tab follows with US-085).
-                  setWizard(null);
-                  setFeatureView(featureId);
-                }}
-              />
+              <LoadBoundary onDismiss={() => setWizard(null)}>
+                <FeatureWizard
+                  key={wizard.resumeId ?? wizard.idea?.id ?? 'new'}
+                  session={session}
+                  projectId={state.currentProjectId}
+                  resumeId={wizard.resumeId}
+                  {...(wizard.idea ? { idea: wizard.idea } : {})}
+                  {...(wizard.text ? { initialText: wizard.text } : {})}
+                  aiDisabledReason={aiDisabledReason}
+                  onView={(ref) => {
+                    const projectId = state.currentProjectId!;
+                    void session
+                      .client()
+                      .query('trace.get', { projectId, target: { kind: 'element', id: ref } })
+                      .then((t) => t.node.path && openArtifactPath(t.node.path))
+                      .catch(() => undefined);
+                  }}
+                  onMerged={(path) => {
+                    setWizard(null);
+                    openArtifactPath(path);
+                  }}
+                  onSaved={() => void refresh().catch(() => undefined)}
+                  onClose={() => {
+                    setWizard(null);
+                    void refresh().catch(() => undefined);
+                  }}
+                  onContinue={(featureId) => {
+                    // US-084: the feature page (its Impact tab follows with US-085).
+                    setWizard(null);
+                    setFeatureView(featureId);
+                  }}
+                />
+              </LoadBoundary>
             )}
             {committing && state.currentProjectId !== null && (
-              <CommitSpecDialog
-                session={session}
-                projectId={state.currentProjectId}
-                onDone={() => {
-                  setCommitting(false);
-                  void refresh().catch(() => undefined);
-                }}
-                onCancel={() => setCommitting(false)}
-              />
+              <LoadBoundary onDismiss={() => setCommitting(false)}>
+                <CommitSpecDialog
+                  session={session}
+                  projectId={state.currentProjectId}
+                  onDone={() => {
+                    setCommitting(false);
+                    void refresh().catch(() => undefined);
+                  }}
+                  onCancel={() => setCommitting(false)}
+                />
+              </LoadBoundary>
             )}
             {pendingOpen && (
-              <PendingDecisionsPanel
-                groups={pending}
-                impacts={impacts}
-                onClearImpact={async (elementId) => {
-                  await session.client().command('impact.clear', { projectId: state.currentProjectId!, elementId });
-                  await loadPending();
-                  await refresh();
-                }}
-                onDecide={async (id, decision) => {
-                  const result = await session.client().command('permission.decide', { id, ...decision });
-                  await loadPending();
-                  await refresh();
-                  return result;
-                }}
-                onOpenBoard={() => {
-                  setPendingOpen(false);
-                  setActive('kanban');
-                }}
-                {...(state.currentProjectId
-                  ? {
-                      decisions: (
-                        <ReviewDecisionsButton
-                          session={session}
-                          projectId={state.currentProjectId}
-                          onApplied={() => void refresh().catch(() => undefined)}
-                        />
-                      ),
-                    }
-                  : {})}
-                onAnswerQuestions={(batchId) => {
-                  setPendingOpen(false);
-                  questionsApi.current?.openBatch(batchId);
-                }}
-                onReviewEpic={(epicId) => {
-                  setPendingOpen(false);
-                  setReviewEpic(epicId);
-                  setActive('kanban');
-                }}
-                onClose={() => setPendingOpen(false)}
-              />
+              <LoadBoundary onDismiss={() => setPendingOpen(false)}>
+                <PendingDecisionsPanel
+                  groups={pending}
+                  impacts={impacts}
+                  onClearImpact={async (elementId) => {
+                    await session.client().command('impact.clear', { projectId: state.currentProjectId!, elementId });
+                    await loadPending();
+                    await refresh();
+                  }}
+                  onDecide={async (id, decision) => {
+                    const result = await session.client().command('permission.decide', { id, ...decision });
+                    await loadPending();
+                    await refresh();
+                    return result;
+                  }}
+                  onOpenBoard={() => {
+                    setPendingOpen(false);
+                    setActive('kanban');
+                  }}
+                  {...(state.currentProjectId
+                    ? {
+                        decisions: (
+                          <ReviewDecisionsButton
+                            session={session}
+                            projectId={state.currentProjectId}
+                            onApplied={() => void refresh().catch(() => undefined)}
+                          />
+                        ),
+                      }
+                    : {})}
+                  onAnswerQuestions={(batchId) => {
+                    setPendingOpen(false);
+                    questionsApi.current?.openBatch(batchId);
+                  }}
+                  onReviewEpic={(epicId) => {
+                    setPendingOpen(false);
+                    setReviewEpic(epicId);
+                    setActive('kanban');
+                  }}
+                  onClose={() => setPendingOpen(false)}
+                />
+              </LoadBoundary>
             )}
             {decisionReview && state.currentProjectId && (
-              <DecisionReview
-                session={session}
-                projectId={state.currentProjectId}
-                onClose={() => setDecisionReview(false)}
-                onApplied={() => void refresh().catch(() => undefined)}
-              />
+              <LoadBoundary onDismiss={() => setDecisionReview(false)}>
+                <DecisionReview
+                  session={session}
+                  projectId={state.currentProjectId}
+                  onClose={() => setDecisionReview(false)}
+                  onApplied={() => void refresh().catch(() => undefined)}
+                />
+              </LoadBoundary>
             )}
           </Suspense>
           {closeBridge && <CloseGuard session={session} bridge={closeBridge} />}

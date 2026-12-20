@@ -11,6 +11,7 @@ export { Tooltip } from './Tooltip.js';
 export { PageHeader, type PageHeaderProps } from './PageHeader.js';
 export { EmptyState, type EmptyStateProps } from './EmptyState.js';
 export { Skeleton } from './Skeleton.js';
+export { LoadBoundary, isChunkLoadError, type LoadBoundaryProps } from './LoadBoundary.js';
 export { StartCard, type StartCardProps } from './StartCard.js';
 export { DecisionLog, RunDecisionLog, groupDecisions, type DecisionGroup, type DecisionLogData } from './DecisionLog.js';
 export {

@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setNonce } from 'get-nonce';
 import { App } from './App.js';
+import { LoadBoundary } from './components/index.js';
 import { CoreSession, type CoreStatus } from './core/core-session.js';
 import type { Theme, ThemeBridge } from './settings/AppearanceSettings.js';
 import './styles/index.css';
@@ -72,23 +73,26 @@ const theme: ThemeBridge | undefined =
     : undefined;
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App
-      session={session}
-      testMode={testMode}
-      {...(window.specforgeShell ? { pickFolder: (title: string) => window.specforgeShell!.pickFolder(title) } : {})}
-      {...(window.specforgeShell?.openConsole ? { openConsole: (page: string) => window.specforgeShell!.openConsole!(page) } : {})}
-      {...(theme ? { theme } : {})}
-      {...(window.specforgeShell?.notify ? { notify: (title: string, body: string) => window.specforgeShell!.notify!(title, body) } : {})}
-      {...(window.specforgeShell?.onCloseRequested
-        ? {
-            closeBridge: {
-              onCloseRequested: (listener: () => void) => window.specforgeShell!.onCloseRequested!(listener),
-              acknowledge: () => window.specforgeShell!.acknowledgeClose!(),
-              confirm: () => window.specforgeShell!.confirmClose!(),
-              cancel: () => window.specforgeShell!.cancelClose!(),
-            },
-          }
-        : {})}
-    />
+    {/* The last line of defence: a render error shows an explanation instead of an empty window. */}
+    <LoadBoundary>
+      <App
+        session={session}
+        testMode={testMode}
+        {...(window.specforgeShell ? { pickFolder: (title: string) => window.specforgeShell!.pickFolder(title) } : {})}
+        {...(window.specforgeShell?.openConsole ? { openConsole: (page: string) => window.specforgeShell!.openConsole!(page) } : {})}
+        {...(theme ? { theme } : {})}
+        {...(window.specforgeShell?.notify ? { notify: (title: string, body: string) => window.specforgeShell!.notify!(title, body) } : {})}
+        {...(window.specforgeShell?.onCloseRequested
+          ? {
+              closeBridge: {
+                onCloseRequested: (listener: () => void) => window.specforgeShell!.onCloseRequested!(listener),
+                acknowledge: () => window.specforgeShell!.acknowledgeClose!(),
+                confirm: () => window.specforgeShell!.confirmClose!(),
+                cancel: () => window.specforgeShell!.cancelClose!(),
+              },
+            }
+          : {})}
+      />
+    </LoadBoundary>
   </StrictMode>,
 );

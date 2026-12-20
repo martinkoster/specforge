@@ -126,18 +126,25 @@ export function useStoryAi({ session, projectId, storyId, details, onChanged, on
     setAwaitingPermission(false);
     if (!session || !projectId || !runId) return;
     const client = session.client();
+    let active = true;
     const check = () =>
       void client
         .query('pending.list', { projectId })
-        .then((groups) =>
-          setAwaitingPermission(groups.some((g) => g.items.some((i) => i.kind === 'permission' && i.permission.runId === runId))),
-        )
+        .then((groups) => {
+          if (!active) return;
+          setAwaitingPermission(groups.some((g) => g.items.some((i) => i.kind === 'permission' && i.permission.runId === runId)));
+        })
         .catch(() => undefined);
     const offs = [
       client.subscribe('pending.changed', (e) => e.projectId === projectId && check()),
       client.subscribe('permission.requested', (e) => e.projectId === projectId && check()),
     ];
-    return () => offs.forEach((off) => off());
+    // The run may have asked before its id was known here (the start command answers after the run began).
+    check();
+    return () => {
+      active = false;
+      offs.forEach((off) => off());
+    };
   }, [session, projectId, runId]);
 
   const started = (kind: Run['kind']) => (result: { ok: true; runId: string } | { ok: false; reason: string }) => {

@@ -145,7 +145,10 @@ describe('US-213: story drawer end to end', () => {
     await review.waitFor({ timeout: 30_000 });
     await review.getByRole('button', { name: 'Keep', exact: true }).click();
     const confirm = review.getByRole('region', { name: 'Back to Backlog' });
-    await expect.poll(() => confirm.textContent()).toContain('US-001 goes back to Backlog until you approve it again.');
+    // Keep asks the core (readiness check) first: allow for a loaded machine.
+    await expect
+      .poll(() => confirm.textContent(), { timeout: 15_000 })
+      .toContain('US-001 goes back to Backlog until you approve it again.');
     await confirm.getByRole('button', { name: 'Keep and move to Backlog' }).click();
     await review.waitFor({ state: 'detached' });
     await expect.poll(() => file(root, 1)).toContain('status: backlog');

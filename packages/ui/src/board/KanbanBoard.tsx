@@ -644,7 +644,12 @@ export function KanbanBoard({
     void onReorderLanes?.(ids);
   };
 
-  const openCard = open ? board.columns.flatMap((c) => c.cards).find((c) => c.storyId === open) : undefined;
+  // A story that leaves the board while its drawer is open (split → superseded, US-210 AC-3) keeps its last card, so the
+  // drawer stays open with the links to the new stories until it is closed.
+  const lastOpenCard = useRef<Card | undefined>(undefined);
+  const boardCard = open ? board.columns.flatMap((c) => c.cards).find((c) => c.storyId === open) : undefined;
+  if (boardCard || !open) lastOpenCard.current = boardCard;
+  const openCard = boardCard ?? (lastOpenCard.current?.storyId === open ? lastOpenCard.current : undefined);
   // The card may have left the board (reload) while the drop menu was open.
   const choiceCard = stageChoice ? board.columns.flatMap((c) => c.cards).find((c) => c.storyId === stageChoice.storyId) : undefined;
 

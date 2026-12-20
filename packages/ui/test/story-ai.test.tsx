@@ -324,6 +324,39 @@ describe('US-210: split a story from the drawer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Split US-001/ })).toBeNull());
   });
 
+  it('AC-3: the drawer stays open with the links to the parts when the board reload drops the split story', async () => {
+    const current = { details: details() };
+    const core = await fakeCoreWithEvents({
+      'stories.details': async () => current.details,
+      'quality.findings': async () => [],
+      'specs.split': async () => ({ ok: true as const, runId: 's1' }),
+      'specs.splitProposal': async () => proposal(),
+      'specs.keepSplit': async () => {
+        current.details = details({ supersededBy: ['US-006', 'US-007'], editable: 'Split into US-006, US-007 — edit the new stories.' });
+        return { ok: true as const, storyIds: ['US-006', 'US-007'] };
+      },
+    } as never);
+    const view = render(<KanbanBoard board={board} onMove={vi.fn()} session={core.session} projectId="p1" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open US-001' }));
+    const drawer = await screen.findByRole('dialog', { name: /^US-001 / });
+    await within(drawer).findByRole('region', { name: 'Description' });
+    await openAiMenu(drawer);
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Split story…' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Start' }));
+    act(() => core.server.emit('spec.reviewReady', { projectId: 'p1', runId: 's1', state: 'open' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Split US-001 into 2 stories' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
+
+    // The board no longer lists the superseded story (US-209 AC-3).
+    const withoutOriginal: BoardData = {
+      ...board,
+      columns: board.columns.map((c) => ({ ...c, cards: c.cards.filter((k) => k.storyId !== 'US-001') })),
+    };
+    view.rerender(<KanbanBoard board={withoutOriginal} onMove={vi.fn()} session={core.session} projectId="p1" />);
+    const open = await screen.findByRole('dialog', { name: /^US-001 / });
+    await waitFor(() => expect(open).toHaveTextContent('Split into US-006, US-007'));
+  });
+
   it('AC-2: Discard changes nothing; a failed proposal shows the reason', async () => {
     const discardSplit = vi.fn(async () => ({ ok: true as const }));
     const keepSplit = vi.fn();
@@ -440,5 +473,38 @@ describe('US-207 AC-2: a permission request of the drawer run is reachable from 
     act(() => core.server.emit('pending.changed', { projectId: 'p1' }));
     await userEvent.click(await within(row).findByRole('button', { name: 'Awaiting permission — review' }));
     expect(onOpenPending).toHaveBeenCalled();
+  });
+
+  it('shows a request the run raised before the drawer knew its run id (no later event)', async () => {
+    const permission = {
+      kind: 'permission',
+      permission: {
+        id: 'p',
+        runId: 'r1',
+        projectId: 'p1',
+        runKind: 'refine',
+        toolName: 'Edit',
+        input: {},
+        cwd: '/',
+        outsideWorkspace: false,
+        requestedAt: 't',
+      },
+    };
+    const core = await fakeCoreWithEvents({
+      'stories.details': async () => details(),
+      'quality.findings': async () => [],
+      'specs.refine': async () => ({ ok: true as const, runId: 'r1' }),
+      'pending.list': async () => [{ storyId: null, runId: 'r1', title: 'Refine', items: [permission] }],
+    } as never);
+    render(<KanbanBoard board={board} onMove={vi.fn()} session={core.session} projectId="p1" onOpenPending={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open US-001' }));
+    const drawer = await screen.findByRole('dialog', { name: /^US-001 / });
+    await within(drawer).findByRole('region', { name: 'Description' });
+    await openAiMenu(drawer);
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Refine with AI…' }));
+    await userEvent.type(within(drawer).getByRole('textbox', { name: 'Instruction' }), 'Tighten.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Start' }));
+    const row = await within(drawer).findByRole('status', { name: 'AI run' });
+    expect(await within(row).findByRole('button', { name: 'Awaiting permission — review' })).toBeInTheDocument();
   });
 });

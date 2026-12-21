@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Settings area (UF-08): agent defaults, project overrides, execution defaults and effective approval rules
 // (US-014 AC-3, US-015); environment status with re-run health check and setup wizard (US-110); project skills (US-119);
-// the project pipeline editor (US-173).
-import { PageHeader } from '../components/index.js';
+// the project pipeline editor (US-173). US-244 (D53): the sections are tabs, one visible at a time.
+import { Dialog, PageHeader } from '../components/index.js';
+// Imported directly (not through the barrel): keeps it out of the start chunk (US-147).
+import { AreaTabs } from '../components/AreaTabs.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
@@ -33,20 +35,11 @@ export interface SettingsAreaProps {
   onOpenStory?(storyId: string): void;
 }
 
-/** In-page navigation of the settings sections (US-076 AC-4). */
-export function SettingsNav({ sections, onSelect }: { sections: readonly { id: string; label: string }[]; onSelect(id: string): void }) {
-  return (
-    <nav aria-label="Settings sections" className="settings-nav">
-      {sections.map((s) => (
-        <button key={s.id} type="button" className="settings-nav-item" onClick={() => onSelect(s.id)}>
-          {s.label}
-        </button>
-      ))}
-    </nav>
-  );
-}
+const SECTION_PREFIX = 'settings-';
 
-const scrollToSection = (id: string): void => document.getElementById(`settings-${id}`)?.scrollIntoView?.({ block: 'start' });
+/** The section named by the URL fragment (`#settings-pipeline`), if any. */
+const fragmentSection = (): string | null =>
+  window.location.hash.startsWith(`#${SECTION_PREFIX}`) ? window.location.hash.slice(SECTION_PREFIX.length + 1) : null;
 
 export function SettingsArea({
   session,
@@ -95,14 +88,40 @@ export function SettingsArea({
       .then(setProject, () => undefined);
   }, [session, projectId]);
 
-  // US-132: the section is scrolled to once the settings (and so the section) are rendered.
+  const sections = [
+    { id: 'environment', label: 'Environment' },
+    ...(theme ? [{ id: 'appearance', label: 'Appearance' }] : []),
+    { id: 'agent', label: 'Agent' },
+    ...(projectId ? [{ id: 'project', label: 'Project' }] : []),
+    ...(projectId ? [{ id: 'mapping', label: 'Specification mapping' }] : []),
+    ...(projectId ? [{ id: 'skills', label: 'Skills' }] : []),
+    ...(projectId ? [{ id: 'pipeline', label: 'Pipeline' }] : []),
+    { id: 'execution', label: 'Execution' },
+    ...(projectId ? [{ id: 'rules', label: 'Approval rules' }] : []),
+  ];
+  // US-244: one section at a time; a deep link (initialSection, the fragment) picks the tab.
+  const [section, setSectionState] = useState(() => initialSection ?? fragmentSection() ?? 'environment');
+  const current = sections.some((s) => s.id === section) ? section : 'environment';
+  const showSection = useCallback((id: string) => {
+    setSectionState(id);
+    window.history.replaceState(window.history.state, '', `#${SECTION_PREFIX}${id}`);
+  }, []);
+  /** US-244 AC-3: an editor with unsaved changes, and the tab waiting for *Discard changes?*. */
+  const dirty = useRef(false);
+  const [guard, setGuard] = useState<string | null>(null);
+  const trackDirty = (d: boolean) => {
+    dirty.current = d;
+  };
+  const choose = (id: string) => (dirty.current ? setGuard(id) : showSection(id));
+
+  // US-132: a link opens its section (tab).
   const shown = useRef(onSectionShown);
   shown.current = onSectionShown;
   useEffect(() => {
-    if (!initialSection || !data || !document.getElementById(`settings-${initialSection}`)) return;
-    scrollToSection(initialSection);
+    if (!initialSection) return;
+    showSection(initialSection);
     shown.current?.();
-  }, [initialSection, data, project]);
+  }, [initialSection, showSection]);
 
   const saved = async <T extends { ok: boolean }>(result: T): Promise<T> => {
     // The forms keep the values just saved; the reload refreshes the effective settings.
@@ -124,108 +143,132 @@ export function SettingsArea({
             }
           : {})}
       />
-      <SettingsNav
-        sections={[
-          { id: 'environment', label: 'Environment' },
-          ...(theme ? [{ id: 'appearance', label: 'Appearance' }] : []),
-          { id: 'agent', label: 'Agent' },
-          ...(projectId ? [{ id: 'project', label: 'Project' }] : []),
-          ...(projectId ? [{ id: 'mapping', label: 'Specification mapping' }] : []),
-          ...(projectId ? [{ id: 'skills', label: 'Skills' }] : []),
-          ...(projectId ? [{ id: 'pipeline', label: 'Pipeline' }] : []),
-          { id: 'execution', label: 'Execution' },
-          ...(projectId ? [{ id: 'rules', label: 'Approval rules' }] : []),
-        ]}
-        onSelect={scrollToSection}
-      />
-      <div id="settings-environment" className="settings-card">
-        <EnvironmentStatus session={session} {...(onOpenSetup ? { onOpenSetup } : {})} />
-      </div>
-      {theme && (
-        <div id="settings-appearance" className="settings-card">
-          <AppearanceSettings theme={theme} />
-        </div>
-      )}
       {error && <p role="alert">{error}</p>}
-      {data && (
-        <div className="settings-sections">
-          <div id="settings-agent" className="settings-card">
-            <AgentSettingsForm
-              title="Agent defaults (all projects)"
-              settings={data.global}
-              modelSuggestions={data.modelSuggestions}
-              onSave={async (settings) =>
-                saved(await session.client().command('settings.saveAgent', { scope: { kind: 'global' }, settings }))
+      <AreaTabs label="Settings sections" idPrefix="settings" tabs={sections} selected={current} onSelect={choose}>
+        {current === 'environment' && (
+          <div id="settings-environment" className="settings-card">
+            <EnvironmentStatus session={session} {...(onOpenSetup ? { onOpenSetup } : {})} />
+          </div>
+        )}
+        {current === 'appearance' && theme && (
+          <div id="settings-appearance" className="settings-card">
+            <AppearanceSettings theme={theme} />
+          </div>
+        )}
+        {current === 'agent' && (
+          <div className="settings-sections">
+            <div id="settings-agent" className="settings-card">
+              {data && (
+                <AgentSettingsForm
+                  title="Agent defaults (all projects)"
+                  settings={data.global}
+                  modelSuggestions={data.modelSuggestions}
+                  onSave={async (settings) =>
+                    saved(await session.client().command('settings.saveAgent', { scope: { kind: 'global' }, settings }))
+                  }
+                />
+              )}
+            </div>
+            {data && projectId && (
+              <div className="settings-card">
+                <AgentSettingsForm
+                  title="Agent settings for this project (override the defaults)"
+                  settings={data.project ?? { env: [] }}
+                  modelSuggestions={data.modelSuggestions}
+                  onSave={async (settings) =>
+                    saved(await session.client().command('settings.saveAgent', { scope: { kind: 'project', projectId }, settings }))
+                  }
+                />
+              </div>
+            )}
+          </div>
+        )}
+        {current === 'project' && projectId && project && (
+          <div id="settings-project" className="settings-card">
+            <p className="field-hint">
+              Specification folder: <code>{layout.root}/</code> (set when the project was created or adopted)
+            </p>
+            <ProjectSettingsForm
+              view={project}
+              onSave={(settings) => session.client().command('projectSettings.save', { projectId, settings })}
+              onSaveInstructions={(content, expectedHash) =>
+                session.client().command('projectSettings.saveInstructions', { projectId, content, expectedHash })
               }
             />
           </div>
-          {projectId && (
-            <div className="settings-card">
-              <AgentSettingsForm
-                title="Agent settings for this project (override the defaults)"
-                settings={data.project ?? { env: [] }}
-                modelSuggestions={data.modelSuggestions}
-                onSave={async (settings) =>
-                  saved(await session.client().command('settings.saveAgent', { scope: { kind: 'project', projectId }, settings }))
-                }
-              />
-            </div>
-          )}
-          {projectId && project && (
-            <div id="settings-project" className="settings-card">
-              <p className="field-hint">
-                Specification folder: <code>{layout.root}/</code> (set when the project was created or adopted)
-              </p>
-              <ProjectSettingsForm
-                view={project}
-                onSave={(settings) => session.client().command('projectSettings.save', { projectId, settings })}
-                onSaveInstructions={(content, expectedHash) =>
-                  session.client().command('projectSettings.saveInstructions', { projectId, content, expectedHash })
-                }
-              />
-            </div>
-          )}
-          {projectId && (
-            <div id="settings-mapping" className="settings-card">
-              <MappingEditor session={session} projectId={projectId} />
-            </div>
-          )}
-          {projectId && (
-            <div id="settings-skills" className="settings-card">
-              <SkillsSettings session={session} projectId={projectId} openRequest={openSkill} />
-            </div>
-          )}
-          {projectId && (
-            <div id="settings-pipeline" className="settings-card">
-              <PipelineEditor
-                session={session}
-                projectId={projectId}
-                onOpenSkill={(skill) => {
-                  setOpenSkill((current) => ({ ...skill, key: (current?.key ?? 0) + 1 }));
-                  scrollToSection('skills');
-                }}
-                {...(onOpenStory ? { onOpenStory } : {})}
-              />
-            </div>
-          )}
-          <div id="settings-execution" className="settings-card">
-            <ExecDefaultsForm
-              defaults={data.exec}
-              onSave={async (defaults) => saved(await session.client().command('settings.saveExec', { defaults }))}
+        )}
+        {current === 'mapping' && projectId && (
+          <div id="settings-mapping" className="settings-card">
+            <MappingEditor session={session} projectId={projectId} onDirtyChange={trackDirty} />
+          </div>
+        )}
+        {current === 'skills' && projectId && (
+          <div id="settings-skills" className="settings-card">
+            <SkillsSettings session={session} projectId={projectId} openRequest={openSkill} />
+          </div>
+        )}
+        {current === 'pipeline' && projectId && (
+          <div id="settings-pipeline" className="settings-card">
+            <PipelineEditor
+              session={session}
+              projectId={projectId}
+              onDirtyChange={trackDirty}
+              onOpenSkill={(skill) => {
+                setOpenSkill((request) => ({ ...skill, key: (request?.key ?? 0) + 1 }));
+                choose('skills');
+              }}
+              {...(onOpenStory ? { onOpenStory } : {})}
             />
           </div>
-          {projectId && (
-            <section id="settings-rules" aria-label="Approval rules" className="settings-card">
-              <h2>Approval rules</h2>
-              <EffectiveRules
-                rules={rules}
-                onToggleGlobal={(ruleId, disabled) =>
-                  void session.client().command('rules.setGlobalDisabled', { projectId, ruleId, disabled }).then(load)
-                }
+        )}
+        {current === 'execution' && (
+          <div id="settings-execution" className="settings-card">
+            {data && (
+              <ExecDefaultsForm
+                defaults={data.exec}
+                onSave={async (defaults) => saved(await session.client().command('settings.saveExec', { defaults }))}
               />
-            </section>
-          )}
-        </div>
+            )}
+          </div>
+        )}
+        {current === 'rules' && projectId && (
+          <section id="settings-rules" aria-label="Approval rules" className="settings-card">
+            <h2>Approval rules</h2>
+            <EffectiveRules
+              rules={rules}
+              onToggleGlobal={(ruleId, disabled) =>
+                void session.client().command('rules.setGlobalDisabled', { projectId, ruleId, disabled }).then(load)
+              }
+            />
+          </section>
+        )}
+      </AreaTabs>
+      {guard && (
+        <Dialog
+          role="alertdialog"
+          title="Discard changes?"
+          description="This section has unsaved changes."
+          onClose={() => setGuard(null)}
+          footer={
+            <>
+              <button className="btn btn-secondary" type="button" onClick={() => setGuard(null)}>
+                Keep editing
+              </button>
+              <button
+                className="btn btn-danger"
+                type="button"
+                onClick={() => {
+                  const next = guard;
+                  setGuard(null);
+                  dirty.current = false;
+                  showSection(next);
+                }}
+              >
+                Discard
+              </button>
+            </>
+          }
+        />
       )}
     </div>
   );

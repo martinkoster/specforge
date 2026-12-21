@@ -18,10 +18,6 @@ const PIPELINE = { version: 1, stages: [{ id: 'build', name: 'Build', skill: 'im
 
 describe('US-173 AC-1: the Pipeline section of the settings', () => {
   it('is listed after Skills and opened by initialSection "pipeline"', async () => {
-    const scrolled: string[] = [];
-    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
-      scrolled.push(this.id);
-    });
     const session = await fakeCore({
       'settings.get': async () => ({
         global: { env: [] },
@@ -44,12 +40,12 @@ describe('US-173 AC-1: the Pipeline section of the settings', () => {
       }),
     });
     render(<SettingsArea session={session} projectId="p1" initialSection="pipeline" />);
-    const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
+    const nav = await screen.findByRole('tablist', { name: 'Settings sections' });
     const labels = within(nav)
-      .getAllByRole('button')
-      .map((b) => b.textContent);
+      .getAllByRole('tab')
+      .map((b) => b.childNodes[0]!.textContent);
     expect(labels.indexOf('Pipeline')).toBe(labels.indexOf('Skills') + 1);
     expect(await screen.findByRole('region', { name: 'Pipeline' })).toBeInTheDocument();
-    await waitFor(() => expect(scrolled).toContain('settings-pipeline'));
+    await waitFor(() => expect(within(nav).getByRole('tab', { name: 'Pipeline' })).toHaveAttribute('aria-selected', 'true'));
   });
 });

@@ -4,12 +4,12 @@
 // adds new scope suggests a feature intent first (US-137, FR-114).
 import { addedScope } from '@specforge/domain';
 import { Dialog, StatusBadge } from '../components/index.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { ConflictDialog } from '../documents/ConflictDialog.js';
 import { DiffView } from '../review/DiffView.js';
 import { ArtifactHistory, type ArtifactHistoryProps } from './ArtifactHistory.js';
-import { MarkdownDocumentEditor } from '../markdown/MarkdownDocumentEditor.js';
+import { MarkdownDocumentEditor, type MarkdownDocumentController } from '../markdown/MarkdownDocumentEditor.js';
 import type { RenderedEditor } from '../markdown/milkdown.js';
 import { useSpecLayout } from './spec-layout-context.js';
 
@@ -25,6 +25,12 @@ export interface ArtifactEditorProps {
   onApprove?(): Promise<void>;
   /** Jump target in the editor (US-029 AC-2). */
   focusLine?: { line: number; seq: number } | null;
+  /** US-249 AC-3: opens with this text unsaved (a new ADR inserted into `initial.content`). */
+  initialText?: string;
+  /** US-242: reports unsaved changes (the area asks *Discard changes?* before opening another file). */
+  onDirtyChange?(dirty: boolean): void;
+  /** US-243: extra controls at the end of the editor header (the assistance toggle). */
+  headerExtra?: ReactNode;
   /** Open quality findings (US-029 AC-4), shown as a header badge. */
   openFindings?: number;
   /** Notified on every edit (the AI panel works on the current content). */
@@ -58,37 +64,45 @@ export function ArtifactEditor({
   onCreateFeature,
   onOpenElement,
   onRenderedReady,
+  onDirtyChange,
+  headerExtra,
+  initialText,
 }: ArtifactEditorProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [compared, setCompared] = useState<{ tag: string; before: string } | null>(null);
   const layout = useSpecLayout();
-  const [content, setContentState] = useState(initial.content);
+  const [content, setContentState] = useState(initialText ?? initial.content);
   const setContent = (next: string) => {
     setContentState(next);
     onContentChange?.(next);
   };
   const [base, setBase] = useState(initial);
+  const documentEditor = useRef<MarkdownDocumentController>(null);
   const [conflict, setConflict] = useState<Conflict | undefined>();
   const [status, setStatus] = useState<'clean' | 'dirty' | 'saving' | 'saved'>('clean');
   const [error, setError] = useState<string | undefined>();
   /** US-137: the text a save would add as new scope, while the suggestion is open. */
   const [newScope, setNewScope] = useState<string | null>(null);
   const dirty = content !== base.content;
+  const reportDirty = useRef(onDirtyChange);
+  reportDirty.current = onDirtyChange;
+  useEffect(() => reportDirty.current?.(dirty), [dirty]);
+  useEffect(() => () => reportDirty.current?.(false), []);
 
   /** Save as the user asked: an approved artifact that gains new scope asks first (AC-1); corrections save at once (AC-3). */
-  const requestSave = (): void => {
+  const requestSave = (text = content): void => {
     const scope =
-      approval === 'approved' && onCreateFeature ? addedScope(base.content, content, { mainIntent: path === layout.intentPath }) : null;
+      approval === 'approved' && onCreateFeature ? addedScope(base.content, text, { mainIntent: path === layout.intentPath }) : null;
     if (scope) setNewScope(scope.added);
-    else void save(base.hash);
+    else void save(base.hash, text);
   };
 
-  const save = async (expectedHash: string | null): Promise<void> => {
+  const save = async (expectedHash: string | null, text = content): Promise<void> => {
     setStatus('saving');
     try {
-      const result = await onSave(content, expectedHash);
+      const result = await onSave(text, expectedHash);
       if (result.ok) {
-        setBase({ content, hash: result.hash });
+        setBase({ content: text, hash: result.hash });
         setConflict(undefined);
         setStatus('saved');
       } else {
@@ -106,7 +120,9 @@ export function ArtifactEditor({
     const onKey = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (dirty && status !== 'saving' && newScope === null) requestSave();
+        // The rendered editor reports edits debounced: an edit just before Ctrl+S is applied first.
+        const text = documentEditor.current?.flush() ?? content;
+        if (text !== base.content && status !== 'saving' && newScope === null) requestSave(text);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -134,7 +150,7 @@ export function ArtifactEditor({
         {openFindings > 0 && (
           <StatusBadge status="warning" label={openFindings === 1 ? '1 open finding' : `${openFindings} open findings`} />
         )}
-        <button className="btn btn-secondary" type="button" disabled={!dirty || status === 'saving'} onClick={requestSave}>
+        <button className="btn btn-secondary" type="button" disabled={!dirty || status === 'saving'} onClick={() => requestSave()}>
           Save
         </button>
         <span aria-live="polite">{dirty ? 'Unsaved changes' : status === 'saved' ? 'Saved' : ''}</span>
@@ -165,6 +181,7 @@ export function ArtifactEditor({
             ))}
           </select>
         )}
+        {headerExtra}
       </div>
       {compared && (
         <section aria-label={`Compared with ${compared.tag}`} className="baseline-compare">
@@ -193,7 +210,9 @@ export function ArtifactEditor({
         <MarkdownDocumentEditor
           value={content}
           onChange={setContent}
+          controller={documentEditor}
           label={`Edit ${path}`}
+          path={path}
           focusLine={focusLine}
           {...(onOpenElement ? { onOpenElement } : {})}
           {...(onRenderedReady ? { onRenderedReady } : {})}

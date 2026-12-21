@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { launch, openSpecFile, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 const apps: ElectronApplication[] = [];
 afterEach(async () => {
@@ -49,7 +49,7 @@ describe('US-025 end-to-end: edit and save an artifact', () => {
     await page.getByRole('button', { name: 'Open existing project' }).click();
     await page.getByRole('button', { name: 'Close project' }).waitFor();
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
-    await page.getByRole('button', { name: 'intent.md' }).click();
+    await openSpecFile(page, 'Intent & other', 'intent.md');
 
     // US-219: the artifact opens rendered; the source is one tab away.
     await page.getByRole('tab', { name: 'Source' }).click();

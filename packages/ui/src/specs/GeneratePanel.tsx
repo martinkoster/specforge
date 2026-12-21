@@ -24,11 +24,24 @@ export interface GeneratePanelProps {
   onChanged(): void;
   /** Why AI generation is disabled (US-013), or null. */
   aiDisabledReason?: string | null;
+  /** US-241: the targets of the tab the panel sits in (all by default); one target hides the select. */
+  targets?: readonly GenerationTarget[];
+  /** US-241: collapsed to its heading while nothing runs or waits for review (the tab has files). */
+  collapsible?: boolean;
 }
 
-export function GeneratePanel({ session, projectId, onChanged, aiDisabledReason = null }: GeneratePanelProps) {
-  const [target, setTarget] = useState<GenerationTarget>('requirements');
-  const [instruction, setInstruction] = useState(TARGETS[0]!.instruction);
+export function GeneratePanel({
+  session,
+  projectId,
+  onChanged,
+  aiDisabledReason = null,
+  targets: allowed,
+  collapsible = false,
+}: GeneratePanelProps) {
+  const choices = allowed ? TARGETS.filter((t) => allowed.includes(t.id)) : TARGETS;
+  const [target, setTarget] = useState<GenerationTarget>(choices[0]!.id);
+  const [instruction, setInstruction] = useState(choices[0]!.instruction);
+  const [expanded, setExpanded] = useState(!collapsible);
   const [check, setCheck] = useState<QueryOutput<'artifacts.generationCheck'> | null>(null);
   /** US-036: approved epics to generate stories for (all by default). */
   const [epics, setEpics] = useState<{ id: string; title: string }[]>([]);
@@ -139,31 +152,48 @@ export function GeneratePanel({ session, projectId, onChanged, aiDisabledReason 
 
   const running = review?.state === 'running';
   const pending = review !== null && !running;
+  const open = expanded || running || pending || check !== null || error !== null;
+
+  if (!open)
+    return (
+      <section className="generate-panel generate-panel-collapsed" aria-label="Generate with AI">
+        <button className="btn btn-ghost btn-sm" type="button" aria-expanded="false" onClick={() => setExpanded(true)}>
+          Generate with AI…
+        </button>
+      </section>
+    );
 
   return (
     <section className="generate-panel" aria-label="Generate with AI">
       <h2>Generate with AI</h2>
+      {collapsible && (
+        <button className="btn btn-ghost btn-sm generate-collapse" type="button" aria-expanded="true" onClick={() => setExpanded(false)}>
+          Hide
+        </button>
+      )}
       {error && <p role="alert">{error}</p>}
-      <label>
-        Target{' '}
-        <select
-          className="select"
-          aria-label="Target"
-          value={target}
-          onChange={(e) => {
-            const next = TARGETS.find((t) => t.id === e.target.value)!;
-            setTarget(next.id);
-            setInstruction(next.instruction);
-            setError(null);
-          }}
-        >
-          {TARGETS.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {choices.length > 1 && (
+        <label>
+          Target{' '}
+          <select
+            className="select"
+            aria-label="Target"
+            value={target}
+            onChange={(e) => {
+              const next = choices.find((t) => t.id === e.target.value)!;
+              setTarget(next.id);
+              setInstruction(next.instruction);
+              setError(null);
+            }}
+          >
+            {choices.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Instruction
         <textarea
@@ -203,7 +233,7 @@ export function GeneratePanel({ session, projectId, onChanged, aiDisabledReason 
             .then(setCheck, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
         }}
       >
-        Generate
+        {choices.length === 1 ? `Generate ${choices[0]!.label.toLowerCase()}` : 'Generate'}
       </button>
       {running && (
         <p role="status">

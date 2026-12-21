@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // First-start setup wizard (US-012, UC-028, UF-01): step list with status, one panel per step, "Skip setup" always visible.
-import { Circle, CircleCheck, CircleDot, TriangleAlert } from 'lucide-react';
+import { Check, Circle, CircleCheck, TriangleAlert } from 'lucide-react';
 import { Icon } from '../components/icons.js';
-import { Callout, Dialog, Skeleton, StatusBadge } from '../components/index.js';
+import { Callout, Dialog, Skeleton, StatusBadge, Tooltip } from '../components/index.js';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { CommandInput, CommandOutput, QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
@@ -25,7 +25,7 @@ function stepKind(step: Step, current: string): 'current' | 'done' | 'warning' |
   return step.status === 'warning' ? 'warning' : 'open';
 }
 
-const STEP_ICON = { current: CircleDot, done: CircleCheck, warning: TriangleAlert, open: Circle } as const;
+const STEP_ICON = { done: Check, warning: TriangleAlert } as const;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -459,23 +459,40 @@ export function SetupWizard({ session, onDone, startAtFirstIncomplete = false, i
           </button>
         )}
       </header>
-      <div className="setup-layout">
-        <nav aria-label="Setup steps">
-          {data.steps.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              aria-current={s.id === current ? 'step' : undefined}
-              className={`setup-step setup-step-${stepKind(s, current)}`}
-              onClick={() => setCurrent(s.id)}
-            >
-              <Icon icon={STEP_ICON[stepKind(s, current)]} />
-              <span>
-                {s.label} — {STATUS_TEXT[s.status]}
-              </span>
-            </button>
-          ))}
-        </nav>
+      {/* US-246 (D53, FR-199): a horizontal stepper above the content; below 1280 px only the current step keeps its
+          label, the others show their number with a tooltip. */}
+      <nav aria-label="Setup steps" className="setup-steps">
+        <ol className="setup-stepper">
+          {data.steps.map((s, i) => {
+            const kind = stepKind(s, current);
+            const label = `${s.label} — ${STATUS_TEXT[s.status]}`;
+            return (
+              <li key={s.id}>
+                <Tooltip content={label}>
+                  <button
+                    type="button"
+                    aria-label={label}
+                    aria-current={s.id === current ? 'step' : undefined}
+                    className={`setup-step setup-step-${kind}`}
+                    onClick={() => setCurrent(s.id)}
+                  >
+                    {/* The number is drawn by CSS (attr()): as text it would not match the button's name (axe). */}
+                    <span
+                      className="setup-step-marker"
+                      aria-hidden="true"
+                      data-step={kind === 'done' || kind === 'warning' ? undefined : i + 1}
+                    >
+                      {kind === 'done' || kind === 'warning' ? <Icon icon={STEP_ICON[kind]} size={16} /> : null}
+                    </span>
+                    <span className="setup-step-label">{s.label}</span>
+                  </button>
+                </Tooltip>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+      <div className="setup-body">
         <section aria-label={step.label} className="setup-panel">
           <h2>{step.label}</h2>
           {error && <p role="alert">{error}</p>}

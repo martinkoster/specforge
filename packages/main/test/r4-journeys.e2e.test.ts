@@ -204,7 +204,7 @@ describe('US-176: Release 4 journeys', () => {
 
     // Switch the template in the editor (no story is between Ready and Review now).
     await page.keyboard.press('Control+8');
-    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Pipeline' }).click();
+    await page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Pipeline' }).click();
     const editor = page.getByRole('region', { name: 'Pipeline' });
     await editor.getByRole('list', { name: 'Pipeline flow' }).waitFor({ timeout: 30_000 });
     await editor.getByRole('button', { name: 'Templates' }).click();

@@ -7,7 +7,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { allowPending, closePendingPanel, launch, moveTo, storyFile, stubFolderPicker, tempProfile, waitForColumn } from './e2e-support.js';
+import {
+  allowPending,
+  closePendingPanel,
+  generateSpec,
+  launch,
+  moveTo,
+  storyFile,
+  stubFolderPicker,
+  tempProfile,
+  waitForColumn,
+} from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -51,8 +61,7 @@ describe('US-078 AC-4: specification root docs/spec end to end', () => {
 
     // Requirements generated into docs/spec/02_requirements.
     await primary.getByRole('button', { name: 'Specifications' }).click();
-    await page.getByRole('combobox', { name: 'Target' }).selectOption({ label: 'Requirements' });
-    await page.getByRole('button', { name: 'Generate', exact: true }).click();
+    await generateSpec(page, 'Requirements');
     await allowPending(page, { close: false });
     const review = page.getByRole('dialog', { name: 'Review changes in docs/spec/02_requirements' });
     await review.waitFor({ timeout: 60_000 });

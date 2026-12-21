@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { launch, openSpecFile, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -37,7 +37,7 @@ describe('US-137 end-to-end: a scope-adding direct edit suggests a feature inten
     await page.getByRole('button', { name: 'Open existing project' }).click();
     await page.getByRole('button', { name: 'Close project' }).waitFor({ timeout: 30_000 });
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
-    await page.getByRole('button', { name: 'functional_requirements.md' }).click();
+    await openSpecFile(page, 'Requirements', 'functional_requirements.md');
 
     // US-219: the artifact opens rendered; the source is one tab away.
     await page.getByRole('tab', { name: 'Source' }).click();

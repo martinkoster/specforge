@@ -26,6 +26,8 @@ export interface IndexedFeature {
 }
 import {
   SPEC_PHASES,
+  decisionRegister,
+  type DecisionElementRow,
   type BoardStatus,
   type ExecSubState,
   type PhaseInputs,
@@ -76,8 +78,9 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       insertIdea:
         prepare(`insert or replace into idea (project_id, idea_id, artifact_path, text, note, source, created_at, state, feature_id,
           dismiss_reason) values (@projectId, @id, @path, @text, @note, @source, @createdAt, @state, @featureId, @dismissReason)`),
-      insertElement: prepare(`insert or replace into element (project_id, element_id, type, title, artifact_path, anchor, content_hash)
-        values (?, ?, ?, ?, ?, ?, ?)`),
+      insertElement: prepare(`insert or replace into element (project_id, element_id, type, title, artifact_path, anchor, content_hash,
+          line, decision_status, decision_date)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
       elementState: prepare(`select e.element_id, e.type, e.content_hash, a.approval_state from element e
         join artifact a on a.project_id = e.project_id and a.path = e.artifact_path
         where e.project_id = ? and e.artifact_path = ?`),
@@ -163,7 +166,19 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
       now: new Date().toISOString(),
     });
     const hashes = artifact.elementHashes ?? {};
-    for (const e of artifact.elements) this.s.insertElement!.run(projectId, e.id, e.type, e.title, path, e.anchor, hashes[e.id] ?? null);
+    for (const e of artifact.elements)
+      this.s.insertElement!.run(
+        projectId,
+        e.id,
+        e.type,
+        e.title,
+        path,
+        e.anchor,
+        hashes[e.id] ?? null,
+        e.line ?? null,
+        e.decisionStatus ?? null,
+        e.decisionDate ?? null,
+      );
     const changes = before
       .filter((b) => b.content_hash !== null && hashes[b.element_id] !== undefined && hashes[b.element_id] !== b.content_hash)
       .map((b) => ({ elementId: b.element_id, type: b.type, wasApproved: b.approval_state === 'approved' }));
@@ -419,11 +434,22 @@ export class IndexRepository implements IndexStore, DependencyIndex, StoryStatus
     ).map((r) => r.artifact_path);
   }
 
-  /** All elements with their artifact (delta generation, US-089). */
-  elementPaths(projectId: string): { id: string; path: string; title: string }[] {
+  /** All elements with their artifact (delta generation, US-089); type and heading line for navigation (US-247). */
+  elementPaths(projectId: string): { id: string; path: string; title: string; type: string; line: number | null }[] {
     return this.sqlite
-      .prepare('select element_id as id, artifact_path as path, title from element where project_id = ? order by element_id')
-      .all(projectId) as { id: string; path: string; title: string }[];
+      .prepare('select element_id as id, artifact_path as path, title, type, line from element where project_id = ? order by element_id')
+      .all(projectId) as { id: string; path: string; title: string; type: string; line: number | null }[];
+  }
+
+  /** US-247 (D53): ADRs and intent decisions with status, date and heading line, ordered by register. */
+  decisionElements(projectId: string): DecisionElementRow[] {
+    const rows = this.sqlite
+      .prepare(
+        `select element_id as id, type, title, artifact_path as path, line, decision_status as status, decision_date as date
+         from element where project_id = ? and type in ('adr', 'decision')`,
+      )
+      .all(projectId) as DecisionElementRow[];
+    return decisionRegister(rows).map((e) => rows.find((r) => r.id === e.id)!);
   }
 
   /** Stories that depend on `storyId` (FR-071, US-086). */

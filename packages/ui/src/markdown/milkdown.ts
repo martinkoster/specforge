@@ -19,6 +19,9 @@ import { getMarkdown } from '@milkdown/utils';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/prose/view';
 import type { StringifyStyle } from './block-splice.js';
+import type { FormatCommandId } from './format-commands.js';
+import { imagePlugin } from './images.js';
+import { renderedFormatState, runRenderedCommand, sectionHasContent, type FormatState, type RenderedArgs } from './rendered-commands.js';
 import { protectedRemark, protectedSchema } from './protected-blocks.js';
 import { tableToolbarPlugin, taskCheckboxPlugin } from './rendered-tools.js';
 
@@ -32,6 +35,10 @@ export interface RenderedEditorOptions {
   style: StringifyStyle;
   /** Called with the whole serialised body after an edit — never on load. */
   onChange(markdown: string): void;
+  /** Called after every state change (selection or document): the toolbar re-reads `formatState()` (D51). */
+  onUpdate?(): void;
+  /** Image `src` → displayable URL (`specs.asset`, US-232 AC-4); null shows the muted placeholder with the path. */
+  resolveImage?(src: string): Promise<string | null>;
 }
 
 export interface RenderedEditor {
@@ -42,6 +49,16 @@ export interface RenderedEditor {
   /** Moves the cursor to the top-level block with this index, scrolls to it and highlights it for a while. */
   focusBlock(index: number): boolean;
   view(): EditorView;
+  /** Toolbar state at the cursor (D51, US-228 AC-3). */
+  formatState(): FormatState;
+  /** Runs a toolbar action as one undo step (US-228 AC-5). */
+  run(id: FormatCommandId, args?: RenderedArgs): boolean;
+  /** Whether the section at the cursor has content besides its heading (US-234 AC-3). */
+  sectionHasContent(): boolean;
+  /** Texts of the text blocks before the cursor, the cursor's block included (ID prefixes, US-235 AC-2). */
+  textBefore(): string[];
+  /** The document's text, blocks separated by line breaks. */
+  text(): string;
   destroy(): Promise<void>;
 }
 
@@ -64,6 +81,11 @@ const highlightPlugin = new Plugin<DecorationSet>({
   },
   props: { decorations: (state) => highlightKey.getState(state) },
 });
+
+/** Notifies after every view update (the formatting toolbar follows the cursor). */
+function updatePlugin(notify: () => void): Plugin {
+  return new Plugin({ view: () => ({ update: notify }) });
+}
 
 /** Mounted editors by their root element (tests, like CodeMirror's `EditorView.findFromDOM`). */
 const mounted = new WeakMap<Element, RenderedEditor>();
@@ -97,7 +119,14 @@ export async function createRenderedEditor(root: HTMLElement, options: RenderedE
         editable: () => !options.readOnly,
         attributes: { class: 'rendered-editor-content', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label },
       }));
-      ctx.update(prosePluginsCtx, (plugins) => [...plugins, highlightPlugin, taskCheckboxPlugin, tableToolbarPlugin(root)]);
+      ctx.update(prosePluginsCtx, (plugins) => [
+        ...plugins,
+        highlightPlugin,
+        taskCheckboxPlugin,
+        tableToolbarPlugin(root),
+        imagePlugin(options.resolveImage),
+        updatePlugin(() => options.onUpdate?.()),
+      ]);
       ctx.get(listenerCtx).markdownUpdated((current, markdown, previous) => {
         reported = current.get(editorViewCtx).state.doc;
         if (markdown !== previous) options.onChange(markdown);
@@ -121,6 +150,23 @@ export async function createRenderedEditor(root: HTMLElement, options: RenderedE
     },
     hasPendingChanges: () => view().state.doc !== reported,
     view,
+    formatState: () => renderedFormatState(view()),
+    run: (id, args) => editor.action((ctx) => runRenderedCommand(ctx, id, args)),
+    sectionHasContent: () => sectionHasContent(view()),
+    textBefore: () => {
+      const { state } = view();
+      const texts: string[] = [];
+      state.doc.descendants((node, pos) => {
+        if (pos > state.selection.from) return false;
+        if (node.isTextblock) texts.push(node.textContent);
+        return true;
+      });
+      return texts;
+    },
+    text: () => {
+      const { doc } = view().state;
+      return doc.textBetween(0, doc.content.size, '\n', '\n');
+    },
     focusBlock(index) {
       const v = view();
       let target: { from: number; to: number } | undefined;

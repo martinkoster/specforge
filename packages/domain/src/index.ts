@@ -32,3 +32,4 @@ export * from './feature/added-scope.js';
 export * from './planning/plan.js';
 export * from './execution/usage.js';
 export * from './project/decision-items.js';
+export * from './project/decision-register.js';

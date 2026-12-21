@@ -54,6 +54,31 @@ describe('US-069 AC-3: token check', () => {
     ]);
   });
 
+  it('US-238 AC-3: border radii are one of the three radius tokens or 0; removed radius tokens are rejected', () => {
+    const ok = `
+      .a { border-radius: var(--radius-box); }
+      .b { border-radius: var(--radius-control); border-top-left-radius: 0; }
+      .c { border-radius: var(--radius-round); }
+      .d { border-radius: 0 0 var(--radius-control) var(--radius-control); }
+    `;
+    expect(findTokenViolations(ok, 'ok.css')).toEqual([]);
+
+    const css = [
+      '.a { border-radius: 4px; }',
+      '.b { border-radius: var(--radius-md); }',
+      '.c { border-top-right-radius: 50%; }',
+      '.d { border-radius: 9999px; }',
+      '.e { padding: var(--radius-lg); }',
+    ].join('\n');
+    expect(findTokenViolations(css, 'bad.css').map((v) => `${v.line}: ${v.reason}`)).toEqual([
+      '1: border-radius must be a radius token or 0',
+      '2: border-radius must be a radius token or 0',
+      '3: border-radius must be a radius token or 0',
+      '4: border-radius must be a radius token or 0',
+      '5: removed radius token "--radius-lg"',
+    ]);
+  });
+
   it('the repository stylesheets pass', () => {
     expect(findTokenViolationsIn([join(ROOT, 'packages')])).toEqual([]);
   });

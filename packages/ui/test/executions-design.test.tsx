@@ -7,7 +7,6 @@ import { render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AnsiText, parseAnsi } from '../src/executions/ansi.js';
 import { PermissionPrompt } from '../src/pending/PermissionPrompt.js';
-import { SettingsNav } from '../src/settings/SettingsArea.js';
 import { cleanupChecked } from './styled-controls.js';
 
 afterEach(cleanupChecked);
@@ -99,24 +98,5 @@ describe('US-076 AC-3: permission prompts', () => {
     const risk = screen.getByRole('note');
     expect(risk).toHaveClass('callout', 'callout-warning');
     expect(risk).toHaveTextContent('Outside the workspace');
-  });
-});
-
-describe('US-076 AC-4: settings navigation', () => {
-  it('lists the settings sections as an in-page navigation', () => {
-    const onSelect = vi.fn();
-    render(
-      <SettingsNav
-        sections={[
-          { id: 'appearance', label: 'Appearance' },
-          { id: 'agent', label: 'Agent defaults' },
-        ]}
-        onSelect={onSelect}
-      />,
-    );
-    const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    within(nav).getByRole('button', { name: 'Agent defaults' }).click();
-    expect(onSelect).toHaveBeenCalledWith('agent');
-    expect(within(nav).getByRole('button', { name: 'Appearance' })).toHaveClass('settings-nav-item');
   });
 });

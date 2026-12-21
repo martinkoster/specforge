@@ -883,6 +883,13 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Release**: R1
 **Acceptance**: With the OS in dark mode and *System* selected, the app starts dark; switching to *Light* turns every area light without restart; after a restart the app opens light with no dark flash; *System* follows a later OS change.
 
+### FR-188: Colour that marks importance in the light theme
+**Description**: The light theme uses a blue accent and a light-blue tinted application shell (top bar, sidebar, content canvas, board columns) on which white cards, dialogs and drawers stand out. Blue is reserved for importance: what waits for the user (the dashboard's *Waiting for you* zone and its chips, the pending-decisions counter, the board's *Awaiting answer* / *Awaiting permission* entry points), where the user is (active sidebar area, current phase step, active tab) and the board's structure (column counts, the selected card, drop targets, gate columns). The dark theme takes the same blue accent and keeps neutral surfaces. The informational status (*Ready / Queued / Running*) is teal, so it is not confused with the accent; status is still shown with icon and text.
+**Source**: D50 (2026-12-20).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In the light theme the sidebar, top bar, canvas and board columns are light blue and cards are white; the primary button, the active sidebar item, the current phase step, the active tab, column counts, the selected card and every *Waiting for you* chip use the blue accent; a running story shows a teal *Running* badge; no indigo accent remains in either theme; the automated contrast check passes in both themes for all primary areas.
+
 ---
 
 ## 14. Guided project start and artifact skills (Release 3)
@@ -1386,6 +1393,118 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Priority**: Should Have
 **Release**: R4
 **Acceptance**: A base skill containing `{{folders.stories}}` and an HTML comment opens with both as protected blocks; editing a paragraph elsewhere and saving leaves the placeholder line and the comment byte-identical.
+
+### FR-189: Formatting toolbar in the Markdown editor
+**Description**: Every Markdown editor (FR-183) shows a fixed toolbar at its top as soon as it has focus. Small icon buttons, each with a tooltip naming the function and its shortcut, offer: block type (Normal, Heading 1–4), bold, italic, strikethrough, inline code, link (insert / edit / remove), clear formatting, bullet / numbered / task list, indent / outdent, quote, code block (with language), horizontal rule, undo / redo. Buttons show the state at the cursor (active format highlighted, unavailable functions disabled). The toolbar works in the *Rendered* view (ProseMirror commands) and in the *Source* view (Markdown syntax inserted around the selection or at the line start); it is reachable by keyboard (Alt+F10 or Tab from the editor's frame, arrow keys between buttons) and wraps into an overflow menu when the editor is narrow (story drawer section).
+**Source**: D51 (1), (2).
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Clicking into a requirements file shows the toolbar; selecting a word and pressing the *Bold* button makes it bold and the button shows as active; *Heading 2* turns the paragraph into `## …`; in *Source* the same buttons wrap the selection in `**` and prefix `## `; hovering a button shows e.g. *Bold (Ctrl+B)*; saving writes only the changed block (FR-185).
+
+### FR-190: Table tools
+**Description**: The toolbar's *Table* button inserts a table with a chosen size (rows × columns picker, header row included). While the cursor is in a table a context toolbar offers: insert row above / below, insert column left / right, delete row, delete column, column alignment (left / centre / right — the only alignment Markdown supports) and delete table; every button has an icon and a tooltip.
+**Source**: D51 (3).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: *Table* → 3 × 2 inserts a GFM table with a header row; with the cursor in column 2, *Insert column right* adds a column and *Align centre* writes `:---:` for that column only; *Delete table* removes the whole table; the saved file contains a valid GFM table.
+
+### FR-191: Images in the specification
+**Description**: The toolbar's *Image* button opens a file chooser (PNG, JPEG, GIF, SVG, WebP; at most 10 MB); pasting or dropping an image file does the same. SpecForge copies the image into `<spec root>/assets/` (the file name is kept; on a name clash a numeric suffix is added) and inserts `![alt text](relative path)` with an alt text the user is asked for. The rendered view shows images stored in the project; images outside the project or other files are refused with an explanation.
+**Source**: D51 (4).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Choosing `diagram.png` in a design file copies it to `spec/assets/diagram.png`, inserts `![Login flow](../assets/diagram.png)` (path relative to the document) and shows the image in the rendered view; a second `diagram.png` becomes `diagram-2.png`; a 20 MB file is refused with the size limit.
+
+### FR-192: Section tools
+**Description**: For documents with a known kind (intent, requirements, design, epic, story, test concept, skill text excluded) the toolbar offers *Section +*: a menu of the required sections of the effective skill for that kind (FR-125), missing sections first and marked, which inserts the heading with a placeholder line at the position the skill's order implies; and, for the section at the cursor (heading plus content up to the next heading of the same or higher level), *Move section up*, *Move section down* and *Delete section* (with confirmation when it is not empty).
+**Source**: D51 (5).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In a story without *Business Value*, *Section +* lists it first as missing and inserts `## Business Value` before *Description*; *Move section down* on *Description* swaps it with the next section including all its content; spec validation (FR-125) no longer reports the inserted section as missing.
+
+### FR-193: Element IDs and references
+**Description**: *Next ID* inserts the next free element ID of the scheme used at the cursor (`AC-n` in a story's acceptance criteria, `FR-nnn` / `NFR-nnn` in requirements, `UC-nnn` in use cases, …), computed across the whole specification so IDs are never reused (deprecated IDs included). *Reference* opens a search over all element IDs and titles of the project and inserts the chosen ID at the cursor.
+**Source**: D51 (5).
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: In a requirements file whose highest ID is FR-188, *Next ID* inserts `FR-189` even if FR-188 is marked deprecated; in a story with AC-1 – AC-3, *Next ID* in the criteria list inserts `AC-4`; *Reference* → typing `login` lists `UC-001 Log in` and inserts `UC-001`.
+
+### FR-194: Specification types as tabs
+**Description**: The Specifications area shows one **tab per specification type** above the document instead of the artifact list on the left: *Requirements* · *Design* · *Epics & Stories* · *Test concepts* · *Decisions* (FR-200) · *Supporting files* (imported projects, FR-158). The tab label carries the number of files and a marker when files are in Draft. The *Generate* panel shows in the tab of the phase it produces, the *Epics* panel in *Epics & Stories*. A type without files is shown greyed out (still focusable) with the reason and, where one exists, the action that creates it (e.g. *No test concepts yet — Generate test concepts*). The tablist is operable with ←/→/Home/End; the chosen tab and file are remembered per project; links from the dashboard, trace, search and the phase stepper open the right tab and file. The editor gets the full content width (reading width 860 px, centred).
+**Source**: D53 (1).
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: In a project with requirements, design and stories but no test concepts, the area shows the six tabs with *Test concepts* greyed out and the reason in its tooltip; opening *Design* shows the design files and no list on the left; at 1280 × 800 the document column is at least 860 px wide; a trace link to `UC-004` opens the *Design* tab with `use_cases.md`.
+
+### FR-195: File choice within a specification tab
+**Description**: Within a tab, a type with **up to 8 files** shows them as a second row of **file chips** (file title, a Draft/Approved status dot with text in the tooltip, the open file selected); a type with **more files** (typically stories) shows a **searchable picker** — a button with the open file's ID and title that opens a list filtered as the user types (ID, title, status), operated with ↑/↓/Enter and Esc. Unsaved changes in the open file ask *Discard changes?* before another file opens (as before).
+**Source**: D53 (1) "file chips … searchable picker".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: *Requirements* with four files shows four chips, the Draft file with an outlined dot; *Epics & Stories* with 120 stories shows the picker; typing `login` and pressing Enter opens the first matching story; with unsaved edits the confirmation appears first.
+
+### FR-196: Collapsible assistance panel
+**Description**: The panel beside the document (quality check, refine with AI, trace) in the Specifications and Intent areas is **collapsible**. Collapsed — the default — it is a narrow rail of icon buttons with counts (open quality findings, trace links) and tooltips; a toggle in the editor header (and each rail icon) opens the panel at its section. The open/closed state is remembered per user (not per project). Starting a quality check or a refinement from elsewhere (e.g. the next-step card) opens the panel.
+**Source**: D53 (2).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: On first use the panel is collapsed and the rail shows *Quality check* with the finding count; clicking it opens the panel at the quality section; after a restart the panel is open again; in the Intent area the same toggle works.
+
+### FR-197: Settings as tabs
+**Description**: Settings shows its sections as **tabs** (Environment · Appearance · Agent · Approval rules · Project · Skills · Pipeline · Mapping …, only the sections that exist for the current project) instead of one long page with an anchor navigation; one section is visible at a time. Deep links (`#settings-pipeline`, `SettingsArea.initialSection`, the setup checklist's links) open the matching tab; unsaved changes in a section ask before switching tabs.
+**Source**: D53 (3).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Opening Settings shows the tab bar and the first section only; the setup checklist item *Review the pipeline* opens the *Pipeline* tab; the URL fragment changes with the tab; ←/→ move between tabs.
+
+### FR-198: Collapsible chat thread list and thread switcher
+**Description**: The thread list of the chat area is **collapsible** (state remembered per user); the chat header shows a **thread switcher** (current thread title with a searchable list of threads and *New thread*) that works with the list collapsed.
+**Source**: D53 (3).
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: Collapsing the thread list widens the conversation; the header switcher lists the threads and opens the chosen one; *New thread* starts a thread.
+
+### FR-199: Setup wizard steps on top
+**Description**: The setup wizard shows its steps as a **horizontal stepper above the content** (done / current / later, numbered, labelled) instead of the step list on the left; the content uses the full width (forms keep their 560 px). Below 1280 px the stepper shows the labels of the current step only, the others as numbers with tooltips.
+**Source**: D53 (3).
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: The wizard shows *1 Runtime · 2 Provider · …* on top with the current step highlighted; finished steps can be revisited by clicking them; keyboard and screen readers get the step state (`aria-current="step"`).
+
+### FR-200: Decision register
+**Description**: The *Decisions* tab of the Specifications area lists every **architecture decision** (`ADR-n` headings in design files) and every **intent decision** (`Dn` rows of the intent's decisions table) as a register: ID, title, status (*Proposed*, *Accepted*, *Deprecated*, *Superseded* — from the `**Status**` line or the row's text; unknown otherwise), date when present, and file. Filter chips select the type (*ADR* / *Intent*) and status (with counts); a search filters by ID and title. Choosing an entry opens its file in the editor scrolled to and highlighting its heading (or table row). *Proposed* ADRs show *Review in decision review*, which opens the decision review (FR-083) at that item — accepting or rejecting stays a human decision there. The register follows the index (external edits appear after re-indexing).
+**Source**: D53 (4) "a Decisions tab … register … opens the file at the heading".
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: In SpecForge's own specification the register lists ADR-001 – ADR-040 and D1 – D53; the chip *Proposed* shows only proposed ADRs; searching `pipeline` lists ADR-032 and D36; choosing ADR-039 opens `c4_architecture.md` at `### ADR-039`; a proposed ADR's *Review in decision review* opens that item.
+
+### FR-201: New ADR from the register
+**Description**: *New ADR* in the register asks for a title (and, with several design files containing ADRs, the target file — default: the file with the most ADRs) and inserts at the end of that file's ADR section a template `### ADR-<next>: <title>` with `**Status**: Proposed (<date>)`, *Context*, *Decision*, *Alternatives*, *Consequences*; the number is the highest ADR number across the specification plus one (deprecated included, FR-193). The file opens in the editor at the new heading with the change unsaved, so the user writes and saves it; the ADR decision-log table, if the file has one, gets a row as well. Approving the file follows the normal artifact approval.
+**Source**: D53 (4) "*New ADR* inserts a template with the next ADR number".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: With ADR-040 as the highest number, *New ADR* "Tabbed layouts" inserts `### ADR-041: Tabbed layouts` with the four sections and status Proposed into `c4_architecture.md`, adds the log row, and opens the editor there unsaved; *Discard* leaves the file unchanged.
+
+### FR-202: Architecture decisions on the dashboard
+**Description**: The dashboard shows a card *Architecture decisions* (context column) with the number of decisions per status, the three most recently added or changed ADRs (by file position or date) and — highlighted — the proposed ADRs waiting for a decision with *Review* (decision review) and *Open register*. Without ADRs the card offers *Open register* only for projects with a design phase; it is hidden before the design phase.
+**Source**: D53 (4) "a dashboard card *Architecture decisions*".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: A project with 40 accepted and 1 proposed ADR shows *40 accepted · 1 proposed*, the proposed ADR with *Review*, and the latest three; *Open register* opens the *Decisions* tab.
+
+### FR-203: Go to element
+**Description**: **Ctrl/Cmd+P** (and a search button in the top bar) opens *Go to element*: a search over every element ID and title of the project (requirements, use cases, ADRs, intent decisions, epics, stories, test concepts) with ID, title, kind and file; Enter opens the element where it lives — artifacts in their Specifications tab or the Intent area scrolled to the heading, stories in the board's story drawer. Ctrl/Cmd+K stays *Link* inside the editor. The dialog is keyboard-only operable and shows recent elements when empty.
+**Source**: D53 (4) "quick search *Go to element*".
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Ctrl+P, typing `ADR-03` lists ADR-030 – ADR-039; Enter on ADR-034 opens the *Decisions*/design file at that heading; `US-005` opens the story drawer; Esc closes the dialog and returns focus.
+
+### FR-204: Decisions in the story drawer
+**Description**: The story drawer lists the **decisions that apply to the story**: ADRs and intent decisions referenced in the story file, in its epic, or in the requirements and design elements it links (one trace hop); each with ID, title and status, *via* what it applies (e.g. *via UC-004*), and a link that opens it (FR-200). A *Proposed* decision is marked.
+**Source**: D53 (4) "ADRs in the story drawer".
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: A story linking `FR-143` whose requirement cites ADR-032 shows *ADR-032 Project pipeline · Accepted · via FR-143*; clicking it opens the register entry's heading.
 
 ---
 

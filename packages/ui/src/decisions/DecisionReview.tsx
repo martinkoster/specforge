@@ -17,6 +17,8 @@ export interface DecisionReviewProps {
   onClose(): void;
   /** Decisions were applied (artifacts changed). */
   onApplied?(): void;
+  /** US-248: start at the item of this element (e.g. `ADR-012`) when it is open. */
+  startAt?: string;
 }
 
 const TYPE_LABEL: Record<Item['type'], string> = {
@@ -27,7 +29,7 @@ const TYPE_LABEL: Record<Item['type'], string> = {
 };
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function DecisionReview({ session, projectId, onClose, onApplied }: DecisionReviewProps) {
+export function DecisionReview({ session, projectId, onClose, onApplied, startAt }: DecisionReviewProps) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [index, setIndex] = useState(0);
   const [outcomes, setOutcomes] = useState<Record<string, 'decided' | 'deferred'>>({});
@@ -51,7 +53,13 @@ export function DecisionReview({ session, projectId, onClose, onApplied }: Decis
   }, [session, projectId]);
 
   useEffect(() => {
-    void load().catch((e: unknown) => setError(message(e)));
+    void load()
+      .then((list) => {
+        // US-248: *Review in decision review* opens the walkthrough at the chosen ADR.
+        const at = startAt ? list.findIndex((i) => i.sourceRef.endsWith(`#${startAt}`)) : -1;
+        if (at > 0) setIndex(at);
+      })
+      .catch((e: unknown) => setError(message(e)));
     return session.client().subscribe('decisions.changed', (e) => {
       if (e.projectId === projectId)
         void load().then(

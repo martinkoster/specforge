@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // @vitest-environment happy-dom
 import { EditorView } from '@codemirror/view';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
 import { ArtifactEditor } from '../src/specs/ArtifactEditor.js';
-import { ArtifactList } from '../src/specs/ArtifactList.js';
+import { FileChoice } from '../src/specs/FileChoice.js';
 import type { RenderedEditor } from '../src/markdown/milkdown.js';
 
 afterEach(cleanupChecked);
@@ -85,6 +85,18 @@ describe('US-025 AC-1 / US-219 AC-1: the rendered editor with a Source tab; Save
     expect(onSave).toHaveBeenCalledOnce();
   });
 
+  it('US-237: Ctrl+S right after a rendered edit (before the change is reported) saves it', async () => {
+    let editor: RenderedEditor | undefined;
+    const onSave = vi.fn(async () => ({ ok: true as const, hash: 'h2' }));
+    render(<ArtifactEditor path="a.md" initial={doc} onSave={onSave} onRenderedReady={(e) => (editor = e)} />);
+    await waitFor(() => expect(editor).toBeDefined(), { timeout: 15_000 });
+    const view = editor!.view();
+    act(() => view.dispatch(view.state.tr.insertText('New ', 1)));
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(doc.content.replace('# Task', '# New Task'), 'h1'));
+    expect(await screen.findByText('Saved')).toBeDefined();
+  });
+
   it('does not render raw HTML from the document (shown as protected source)', async () => {
     render(<ArtifactEditor path="a.md" initial={{ content: '<img src=x onerror="alert(1)"> text\n', hash: 'h' }} onSave={vi.fn()} />);
     const rendered = await screen.findByRole('textbox', { name: 'Edit a.md' }, { timeout: 15_000 });
@@ -130,37 +142,25 @@ describe('US-025 AC-3: saving over an externally changed file shows the conflict
   });
 });
 
-describe('US-025 AC-2: artifacts by type with approval state', () => {
-  it('lists groups and artifacts and selects one', async () => {
+describe('US-025 AC-2 / US-242: files of a type with their approval state', () => {
+  it('lists the files as chips with approval and parse state and selects one', async () => {
     const onSelect = vi.fn();
     render(
-      <ArtifactList
-        groups={[
-          { kind: 'intent', label: 'Intent', artifacts: [{ path: 'spec/01_intent/intent.md', approval: 'approved', invalid: null }] },
-          {
-            kind: 'requirements',
-            label: 'Requirements',
-            artifacts: [{ path: 'spec/02_requirements/fr.md', approval: 'draft', invalid: null }],
-          },
-          { kind: 'other', label: 'Other', artifacts: [{ path: 'spec/x.md', approval: 'draft', invalid: 'bad yaml' }] },
+      <FileChoice
+        files={[
+          { path: 'spec/02_requirements/fr.md', approval: 'draft', invalid: null },
+          { path: 'spec/02_requirements/nfr.md', approval: 'approved', invalid: null },
+          { path: 'spec/02_requirements/x.md', approval: 'draft', invalid: 'bad yaml' },
         ]}
-        selected="spec/01_intent/intent.md"
+        selected="spec/02_requirements/nfr.md"
         onSelect={onSelect}
       />,
     );
-
-    const requirements = screen.getByRole('group', { name: 'Requirements' });
-    expect(within(requirements).getByText('Draft')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'Intent' })).getByText('Approved')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /intent\.md/ })).toHaveAttribute('aria-current', 'true');
-    expect(within(screen.getByRole('group', { name: 'Other' })).getByText('Invalid: bad yaml')).toBeInTheDocument();
-    await userEvent.click(within(requirements).getByRole('button', { name: /fr\.md/ }));
+    expect(screen.getByRole('tab', { name: 'fr.md' })).toHaveAttribute('aria-description', 'Draft');
+    expect(screen.getByRole('tab', { name: 'nfr.md' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Invalid: bad yaml')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'fr.md' }));
     expect(onSelect).toHaveBeenCalledWith('spec/02_requirements/fr.md');
-  });
-
-  it('explains an empty specification', () => {
-    render(<ArtifactList groups={[]} selected={null} onSelect={vi.fn()} />);
-    expect(screen.getByText(/No specifications yet/)).toBeInTheDocument();
   });
 });
 

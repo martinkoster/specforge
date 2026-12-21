@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Area tabs (US-240, D53, ui_design_concept.md §8.11): tabs that choose what an area shows; the underline of the active
+   tab comes from `.tab` (D50). Overflowing tabs scroll horizontally. */
+@layer components {
+  .area-tabs-frame {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .area-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .area-tab {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-1);
+    white-space: nowrap;
+  }
+
+  .area-tab-muted {
+    color: var(--text-subtle);
+  }
+
+  .area-tab[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .area-tab[aria-disabled='true']:hover {
+    background: transparent;
+    color: var(--text-subtle);
+  }
+
+  .tab-pill {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-control);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tab-draft-dot {
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--warning);
+    border-radius: var(--radius-round);
+  }
+
+  .area-tab-panel {
+    min-width: 0;
+  }
+}

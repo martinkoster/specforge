@@ -38,6 +38,8 @@ export interface PipelineEditorProps {
   onOpenSkill?(skill: { artifact: 'stage' | 'implementation'; name: string }): void;
   /** US-174 AC-3: a story named in a refusal (opens it on the board). */
   onOpenStory?(storyId: string): void;
+  /** US-244 AC-3: unsaved edits (Settings asks before another tab opens). */
+  onDirtyChange?(dirty: boolean): void;
 }
 
 /** US-174 AC-3: what the refused change does to a story in flight. */
@@ -204,7 +206,7 @@ function FieldErrors({ messages }: { messages: readonly string[] | undefined }) 
   );
 }
 
-export function PipelineEditor({ session, projectId, onOpenSkill, onOpenStory }: PipelineEditorProps) {
+export function PipelineEditor({ session, projectId, onOpenSkill, onOpenStory, onDirtyChange }: PipelineEditorProps) {
   const [view, setView] = useState<View | null>(null);
   const [stages, setStages] = useState<DraftStage[]>([]);
   const [skills, setSkills] = useState<SkillRow[]>([]);
@@ -247,6 +249,10 @@ export function PipelineEditor({ session, projectId, onOpenSkill, onOpenStory }:
   const dirty = JSON.stringify(saved) !== JSON.stringify(stages);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const reportDirty = useRef(onDirtyChange);
+  reportDirty.current = onDirtyChange;
+  useEffect(() => reportDirty.current?.(dirty), [dirty]);
+  useEffect(() => () => reportDirty.current?.(false), []);
 
   // External edits and skill changes: reload unless the user has unsaved edits
   // (saving those later fails on the changed hash and says so).

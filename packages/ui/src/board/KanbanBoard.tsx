@@ -3,6 +3,7 @@
 // "Move to" control; dependency badges, highlighting with connector lines, queue reasons, early-queue warning, story
 // drawer. Moves are decided by the core — rejected moves snap back with the explanation. US-168 (FR-143): one column
 // per pipeline stage, drag feedback from the cards' allowed targets, narrow columns collapse to strips.
+import type { DecisionTarget } from './StoryDetailsTab.js';
 import { Callout, Dialog } from '../components/index.js';
 import {
   DndContext,
@@ -218,7 +219,7 @@ function BoardColumn({
             <Icon icon={column.gate.kind === 'auto' ? Zap : Hand} />
           </span>
         )}
-        {column.label} <span className="count pill pill-neutral">{column.cards.length}</span>
+        {column.label} <span className={column.cards.length === 0 ? 'count pill pill-neutral' : 'count pill'}>{column.cards.length}</span>
         {/* US-181 AC-1: Backlog shows how many of its stories carry the Blocked marker. */}
         {blockedCount > 0 && <span className="count pill pill-danger">{blockedCount} blocked</span>}
       </h2>
@@ -363,6 +364,8 @@ export interface KanbanBoardProps {
   projectId?: string;
   /** Opens a file in the Specifications area (unreadable story file). */
   onOpenArtifact?(path: string): void;
+  /** US-252: opens a decision (ADR / intent decision) at its heading. */
+  onOpenElement?(target: DecisionTarget): void;
   /** Opens the feature wizard pre-filled (rework story, new scope). */
   onCreateFeature?(text: string): void;
   /** US-211: *Ask in chat* from the drawer's AI menu. */
@@ -397,6 +400,7 @@ export function KanbanBoard({
   session,
   projectId,
   onOpenArtifact,
+  onOpenElement,
   onCreateFeature,
   onAskInChat,
   onOpenPending,
@@ -592,6 +596,7 @@ export function KanbanBoard({
       card={card}
       board={board}
       highlight={highlightOf(card.storyId)}
+      open={open === card.storyId}
       register={register}
       onMove={(to, stageId) => requestMove(card.storyId, to, null, stageId)}
       {...(moveOptionsOf(card) ? { moveOptions: moveOptionsOf(card)! } : {})}
@@ -644,7 +649,12 @@ export function KanbanBoard({
     void onReorderLanes?.(ids);
   };
 
-  const openCard = open ? board.columns.flatMap((c) => c.cards).find((c) => c.storyId === open) : undefined;
+  // A story that leaves the board while its drawer is open (split → superseded, US-210 AC-3) keeps its last card, so the
+  // drawer stays open with the links to the new stories until it is closed.
+  const lastOpenCard = useRef<Card | undefined>(undefined);
+  const boardCard = open ? board.columns.flatMap((c) => c.cards).find((c) => c.storyId === open) : undefined;
+  if (boardCard || !open) lastOpenCard.current = boardCard;
+  const openCard = boardCard ?? (lastOpenCard.current?.storyId === open ? lastOpenCard.current : undefined);
   // The card may have left the board (reload) while the drop menu was open.
   const choiceCard = stageChoice ? board.columns.flatMap((c) => c.cards).find((c) => c.storyId === stageChoice.storyId) : undefined;
 
@@ -921,6 +931,7 @@ export function KanbanBoard({
           onOpenStory={(storyId) => setOpen(storyId)}
           {...(session && projectId ? { session, projectId } : {})}
           {...(onOpenArtifact ? { onOpenArtifact } : {})}
+          {...(onOpenElement ? { onOpenElement } : {})}
           {...(onCreateFeature ? { onCreateFeature } : {})}
           {...(onAskInChat ? { onAskInChat } : {})}
           {...(onOpenPending ? { onOpenPending } : {})}

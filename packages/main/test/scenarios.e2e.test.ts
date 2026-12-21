@@ -110,7 +110,7 @@ describe('US-063 AC-2: end-to-end scenarios', () => {
     expect(await banner.textContent()).toContain('No agent runtime is available.');
 
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
-    await expect.poll(() => page.getByRole('button', { name: 'Generate', exact: true }).isDisabled()).toBe(true);
+    await expect.poll(() => page.getByRole('button', { name: 'Generate requirements', exact: true }).isDisabled()).toBe(true);
 
     // US-139 AC-5: the chat area opens in limited mode, and its input is disabled.
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Chat' }).click();

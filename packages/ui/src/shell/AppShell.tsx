@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Application shell: primary navigation, top bar with project/VCS/run status, keyboard access (US-022, UC-049);
 // redesigned per ui_design_concept.md §4.1 (US-072): icon sidebar (collapsible), app mark, status badges, bell.
-import { Bell, GitBranch, Hexagon, PanelLeftClose, PanelLeftOpen, TriangleAlert } from 'lucide-react';
+import { Bell, GitBranch, Hexagon, PanelLeftClose, PanelLeftOpen, Search, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AREA_ICONS, Icon } from '../components/icons.js';
 import { Tooltip } from '../components/Tooltip.js';
@@ -38,6 +38,8 @@ export interface AppShellProps {
   /** Uncommitted spec files (git mode, US-023); the indicator opens the commit dialog. */
   specChanges?: number;
   onOpenSpecCommit?(): void;
+  /** US-251: *Go to element* (Ctrl/Cmd+P and the top bar's search button) while a project is open. */
+  onGoToElement?(): void;
   /** Full-width callouts under the top bar (limited mode, non-git warning). */
   banners?: ReactNode;
   children?: ReactNode;
@@ -115,6 +117,7 @@ export function AppShell({
   onCloseProject,
   specChanges = 0,
   onOpenSpecCommit,
+  onGoToElement,
   banners,
   children,
 }: AppShellProps) {
@@ -130,6 +133,18 @@ export function AppShell({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [state, onNavigate]);
+  // US-251 AC-1: Ctrl/Cmd+P opens *Go to element* (the Markdown editors keep Ctrl/Cmd+K for links).
+  useEffect(() => {
+    if (!onGoToElement) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'p') return;
+      event.preventDefault();
+      onGoToElement();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onGoToElement]);
+  const goToShortcut = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent) ? '⌘P' : 'Ctrl+P';
 
   const vcs = vcsLabel(state.vcs);
 
@@ -187,6 +202,13 @@ export function AppShell({
           {runLabel(state.runs)}
         </span>
         <div className="top-bar-actions">
+          {onGoToElement && state.currentProjectId !== null && (
+            <Tooltip content={`Go to element (${goToShortcut})`}>
+              <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Go to element" onClick={onGoToElement}>
+                <Icon icon={Search} />
+              </button>
+            </Tooltip>
+          )}
           {specChanges > 0 && onOpenSpecCommit && (
             <button type="button" className="btn btn-ghost btn-sm spec-changes" onClick={onOpenSpecCommit}>
               {specChanges === 1 ? '1 spec file changed' : `${specChanges} spec files changed`}

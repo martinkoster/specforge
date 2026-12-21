@@ -16,7 +16,7 @@
     min-height: var(--control-md);
     padding: 0 var(--space-3);
     border: 1px solid var(--btn-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-control);
     background: var(--btn-bg);
     color: var(--btn-fg);
     font-size: var(--text-md);
@@ -63,6 +63,14 @@
   .btn-secondary {
     --btn-bg: var(--surface);
     --btn-fg: var(--text);
+  }
+
+  /* D50 (US-224 AC-3): entry points to something waiting for the user — accent outline. */
+  .btn-attention {
+    --btn-bg: var(--surface);
+    --btn-bg-hover: var(--accent-subtle);
+    --btn-fg: var(--accent-text);
+    --btn-border: var(--accent);
   }
 
   .btn-ghost {
@@ -121,7 +129,7 @@
     height: 1em;
     border: 2px solid var(--btn-fg);
     border-right-color: transparent;
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-round);
     animation: spin 0.7s linear infinite;
   }
 

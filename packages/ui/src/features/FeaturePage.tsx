@@ -200,13 +200,13 @@ export function FeaturePage({
           {gate}
         </p>
       )}
-      <div role="tablist" aria-label="Feature" className="feature-tabs">
+      <div role="tablist" aria-label="Feature" className="tabs feature-tabs">
         {TABS.map(([id, label]) => (
           <button
             key={id}
             role="tab"
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="tab"
             aria-selected={shown === id}
             onClick={() => {
               setGate(null);

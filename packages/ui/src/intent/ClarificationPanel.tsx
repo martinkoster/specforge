@@ -134,7 +134,7 @@ export function ClarificationPanel({ session, projectId, path, onChanged, aiDisa
   const unsaved = (record?.items ?? []).some((i) => (answers[i.id] ?? null) !== i.answer && (answers[i.id] ?? '') !== '');
   const editable = record && ['awaiting_answers', 'complete', 'cancelled', 'failed'].includes(record.state);
   return (
-    <section className="clarification" aria-label="Clarify the intent">
+    <section className="clarification" aria-label="Clarify the intent" data-assist="clarify">
       <h2>Clarify with AI</h2>
       {error && <p role="alert">{error}</p>}
       {(!record || record.state === 'finished' || record.state === 'failed') && (

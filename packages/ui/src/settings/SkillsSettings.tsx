@@ -829,7 +829,7 @@ function SkillFormEditor({ artifact, path, form, onSave }: SkillFormEditorProps)
       {/* US-220: rendered and editable by default; placeholders such as {{intentPath}} stay protected source. */}
       <div className="field skill-body">
         <span className="field-label">Skill text</span>
-        <MarkdownDocumentEditor value={body} onChange={setBody} label="Skill text" />
+        <MarkdownDocumentEditor value={body} onChange={setBody} label="Skill text" path={path} />
       </div>
       <div className="skill-form-actions">
         <button className="btn btn-primary" type="submit">

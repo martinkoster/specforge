@@ -26,7 +26,7 @@
     min-height: 12rem;
     padding: var(--space-2);
     border: 1px solid transparent;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
     transition:
       background var(--duration-fast) var(--ease-standard),
@@ -51,7 +51,7 @@
   .column-reason {
     margin: 0 0 var(--space-2);
     padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-control);
     background: var(--surface);
     color: var(--text-muted);
     font-size: var(--text-sm);
@@ -59,7 +59,7 @@
 
   .column-gate {
     display: inline-flex;
-    color: var(--text-subtle);
+    color: var(--accent-text);
   }
 
   /* A column narrower than its minimum width collapses to a strip with name and count (click expands). */
@@ -70,7 +70,7 @@
     min-height: 12rem;
     padding: var(--space-2) 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
     color: var(--text-muted);
     font-size: var(--text-sm);
@@ -107,7 +107,7 @@
     margin-bottom: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
     transition:
@@ -142,7 +142,7 @@
     margin-left: calc(-1 * var(--space-1));
     padding: 2px;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-control);
     background: none;
     color: var(--text-subtle);
     cursor: grab;
@@ -218,7 +218,7 @@
     margin: 0;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
   }
 
   .clear-then legend {
@@ -238,7 +238,7 @@
     margin: var(--space-2) 0;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     white-space: pre-wrap;
@@ -275,7 +275,7 @@
   .stage-bar-segment {
     width: 12px;
     height: 4px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-control);
     background: var(--border);
   }
 
@@ -331,7 +331,8 @@
     stroke-dasharray: 4 4;
   }
 
-  .card-selected {
+  .card-selected,
+  .card-open {
     outline: 2px solid var(--accent);
   }
 
@@ -415,7 +416,7 @@
   /* Epic review (US-104/US-105) */
   .lane-header-review {
     padding-left: var(--space-2);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--accent-subtle);
   }
 
@@ -464,7 +465,7 @@
     flex: none;
     padding: 0 var(--space-2);
     border: 1px solid var(--accent);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-control);
     background: var(--accent-subtle);
     color: var(--accent-text);
     font-size: var(--text-xs);
@@ -484,7 +485,7 @@
     gap: var(--space-1);
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-control);
     background: var(--bg);
     color: var(--text-muted);
     font-size: var(--text-xs);
@@ -515,7 +516,7 @@
     align-items: flex-start;
     padding: var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-control);
     background: var(--bg);
     text-align: left;
     cursor: pointer;
@@ -628,7 +629,7 @@
   .story-section {
     padding: var(--space-2) var(--space-3);
     border: 1px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
   }
 
   .story-section:hover,
@@ -675,7 +676,7 @@
     gap: var(--space-2);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--surface);
     box-shadow: var(--shadow-md);
   }
@@ -690,7 +691,7 @@
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
     font-size: var(--text-sm);
   }
@@ -711,7 +712,7 @@
   .tab-count {
     margin-left: var(--space-1);
     padding: 0 var(--space-1);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-control);
     background: var(--warning-subtle);
     color: var(--text);
     font-size: var(--text-xs);
@@ -720,7 +721,7 @@
   .unsaved-dot {
     width: 8px;
     height: 8px;
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-round);
     background: var(--warning);
   }
 
@@ -740,7 +741,7 @@
   .split-part {
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
   }
 
   .split-part-title {
@@ -755,5 +756,40 @@
     margin: 0 0 var(--space-2);
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+
+  /* US-252 (D53): decisions that apply to the story, as chips in the drawer. */
+  .decision-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .decision-chip {
+    padding: 2px var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .decision-chip:hover {
+    background: var(--surface-hover);
+  }
+
+  .decision-chip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .decision-chip-proposed {
+    border-color: var(--warning);
+    background: var(--warning-subtle);
+    color: var(--warning);
   }
 }

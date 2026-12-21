@@ -245,9 +245,9 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 
 ### NFR-033: Consistent modern visual design
 **Category**: Usability
-**Description**: The UI follows one visual design system — the UI design concept (D25, `ui_design_concept.md`): modern developer-tool style, design tokens for all colours, type sizes, spacing, radii and shadows, a shared component set (buttons, fields, badges, callouts, cards, dialogs, menus, toasts) and icons with text for status. Light and dark themes are equally complete.
+**Description**: The UI follows one visual design system — the UI design concept (D25, `ui_design_concept.md`): modern developer-tool style (with D50's blue accent and light-blue tinted shell in the light theme, and D52's square boxes and pop-ups), design tokens for all colours, type sizes, spacing, radii and shadows, a shared component set (buttons, fields, badges, callouts, cards, dialogs, menus, toasts) and icons with text for status. Light and dark themes are equally complete.
 **Source**: D25; §6 "modern, responsive desktop application … usability of modern development tools".
-**Measure**: No colour, shadow or font-size literal outside the token file (automated check); every primary area and dialog uses only the shared components (no unstyled native buttons, inputs or plain-text status); the automated WCAG 2.1 AA contrast check (NFR-020) passes in both themes for all primary areas; in a usability check, ≥ 4 of 5 developers rate the UI as "modern" and "easy to scan" (≥ 4 on a 5-point scale).
+**Measure**: No colour, shadow or font-size literal outside the token file and no corner radius other than the three radius tokens (automated check); every primary area and dialog uses only the shared components (no unstyled native buttons, inputs or plain-text status); the automated WCAG 2.1 AA contrast check (NFR-020) passes in both themes for all primary areas; in a usability check, ≥ 4 of 5 developers rate the UI as "modern" and "easy to scan" (≥ 4 on a 5-point scale).
 **Priority**: Should Have
 **Release**: R1
 
@@ -350,6 +350,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Source**: D49 (3) "unchanged blocks keep their original bytes, so diffs stay small and imported files keep their format"; NFR-041.
 **Measure**: Opening and saving every Markdown file of this repository's `spec/` and `.claude/skills/` and of the pmd import fixture without edits changes 0 bytes (automated test); after editing one block, only that block's lines differ (property tests over generated documents: CRLF/LF, `*`/`-`/`+` bullets, loose/tight lists, tables with alignment, nested lists, code fences); a specification file of up to 50 KB is editable in the rendered view within 500 ms after selection and one of up to 200 KB within 2 s (95th percentile, renderer marks; budget split on 2026-12-17 after measuring ≈ 0.27 s for 50 KB and ≈ 1.5 s for 200 KB); Milkdown loads as a lazy chunk and the renderer's start chunk stays within the US-147 budget.
 **Priority**: Must Have
+**Release**: R4
+
+### NFR-044: Editor space and tab navigation
+**Category**: Usability
+**Description**: Tabbed layouts (D53) give the document the space and stay fast and keyboard-operable.
+**Source**: D53 (1)–(3) "the markdown editor … is very small".
+**Measure**: At a 1280 × 800 window with the sidebar expanded and the assistance panel collapsed, the document column of the Specifications and Intent areas is at least 860 px wide (E2E layout check); switching a specification tab or a file chip shows the document within 300 ms (95th percentile, renderer marks, NFR-013 project); every tablist, file picker, rail and *Go to element* is operable by keyboard only (arrow keys, Home/End, Enter, Esc) with visible focus; axe-core reports no violations (incl. `color-contrast`, light and dark).
+**Priority**: Should Have
 **Release**: R4
 ---
 

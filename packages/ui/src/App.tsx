@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Renderer root: connects the shell and its areas to the core session (US-017, US-018, US-019, US-022).
+import type { DecisionsRequest } from './dashboard/DecisionsCard.js';
+import type { ElementHit } from './shell/GoToElement.js';
+import type { ElementRequest } from './specs/SpecificationsArea.js';
 import { ReviewDecisionsButton } from './decisions/ReviewDecisionsButton.js';
-import { Callout, PageHeader, Skeleton } from './components/index.js';
+import { Callout, LoadBoundary, PageHeader, Skeleton } from './components/index.js';
 import { specLayout } from '@specforge/domain';
 import {
   Suspense,
@@ -31,10 +34,11 @@ import type { ImportPreview } from './projects/import-format.js';
 import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.js';
 import { StartWizard, type RecentProject } from './projects/StartWizard.js';
 import type { ThemeBridge } from './settings/AppearanceSettings.js';
-import { SetupWizard, type OpenConsole } from './setup/SetupWizard.js';
+import type { OpenConsole } from './setup/SetupWizard.js';
 import { AppShell, AREAS, type Area, type ShellState } from './shell/AppShell.js';
 import { SetupChecklist, type SetupTarget } from './dashboard/SetupChecklist.js';
 import { SpecLayoutContext } from './specs/spec-layout-context.js';
+import { EditorToolsProvider } from './markdown/editor-tools.js';
 import { QuestionsProvider, type QuestionsApi } from './questions/QuestionsHost.js';
 
 // US-147 (NFR-036): areas and dialogs other than the first screens load on demand (own chunks).
@@ -70,6 +74,9 @@ function CaptureIdeaDialog(props: ComponentProps<typeof LazyCaptureIdeaDialog>) 
   return <Loaded {...props} />;
 }
 const ChatArea = lazy(() => import('./chat/ChatArea.js').then((m) => ({ default: m.ChatArea })));
+// The setup wizard is only needed on a first start or from Settings: its own chunk (US-147 start-chunk budget).
+const SetupWizard = lazy(() => import('./setup/SetupWizard.js').then((m) => ({ default: m.SetupWizard })));
+const GoToElement = lazy(() => import('./shell/GoToElement.js').then((m) => ({ default: m.GoToElement })));
 
 const EMPTY_STATE: ShellState = {
   projects: [],
@@ -176,6 +183,12 @@ export function App({
   /** US-033: phase stepper of the open project and the phase chosen in it. */
   const [phases, setPhases] = useState<PhaseStatus | null>(null);
   const [specPhase, setSpecPhase] = useState<'requirements' | 'design' | 'stories' | null>(null);
+  /** US-251: *Go to element* and the element it opens (Specifications file at a line, or the intent). */
+  const [goToOpen, setGoToOpen] = useState(false);
+  const [elementRequest, setElementRequest] = useState<ElementRequest | null>(null);
+  const [intentFocus, setIntentFocus] = useState<ElementRequest | null>(null);
+  /** US-250: the decision register / review requested from the dashboard. */
+  const [decisionRequest, setDecisionRequest] = useState<DecisionsRequest | null>(null);
   /** US-061: navigation targets from the dashboard. */
   const [openArtifact, setOpenArtifact] = useState<string | null>(null);
   const [boardEpic, setBoardEpic] = useState<string | null>(null);
@@ -549,6 +562,28 @@ export function App({
     },
     [layout],
   );
+  const openGoTo = useCallback(() => setGoToOpen(true), []);
+  /** US-251 AC-3: an element opens where it lives — a story in the board's drawer, the intent in its area, else Specifications. */
+  const openElement = useCallback(
+    (hit: ElementHit) => {
+      setGoToOpen(false);
+      setFeatureView(null);
+      const target = { path: hit.path, id: hit.id, line: hit.line };
+      if (hit.type === 'story') {
+        setBoardStory(hit.id);
+        setActive('kanban');
+      } else if (hit.path === layout.intentPath) {
+        setIntentFocus(target);
+        setActive('intent');
+      } else {
+        setSpecPhase(null);
+        setOpenArtifact(null);
+        setElementRequest(target);
+        setActive('specifications');
+      }
+    },
+    [layout],
+  );
   const intentApproved = phases?.phases.some((p) => p.phase === 'intent' && (p.state === 'approved' || p.state === 'impacted')) ?? false;
   const openProjectId = state.currentProjectId;
   // US-082 AC-1: Ctrl/Cmd+Shift+F opens the feature wizard from any screen of an open project.
@@ -590,36 +625,40 @@ export function App({
 
   if (showSetup && status === 'connected') {
     return (
-      <SetupWizard
-        session={session}
-        {...(openConsole ? { openConsole } : {})}
-        startAtFirstIncomplete={setupAtFirstIncomplete}
-        {...(setupFromSettings?.step ? { initialStep: setupFromSettings.step } : {})}
-        {...(setupFromSettings
-          ? {
-              onClose: () => {
-                setShowSetup(false);
-                setSetupFromSettings(null);
-                void session
-                  .client()
-                  .command('capabilities.refresh', {})
-                  .then(setCapabilities, () => undefined);
-                void refresh().catch(() => undefined);
-              },
-            }
-          : {})}
-        onDone={() => {
-          setShowSetup(false);
-          setSetupAtFirstIncomplete(false);
-          setSetupFromSettings(null);
-          void session
-            .client()
-            .command('capabilities.refresh', {})
-            .then(setCapabilities, () => undefined);
-          setActive(setupFromSettings ? 'settings' : 'dashboard');
-          void refresh().catch(() => undefined);
-        }}
-      />
+      <LoadBoundary>
+        <Suspense fallback={<Skeleton label="Loading the setup" lines={4} />}>
+          <SetupWizard
+            session={session}
+            {...(openConsole ? { openConsole } : {})}
+            startAtFirstIncomplete={setupAtFirstIncomplete}
+            {...(setupFromSettings?.step ? { initialStep: setupFromSettings.step } : {})}
+            {...(setupFromSettings
+              ? {
+                  onClose: () => {
+                    setShowSetup(false);
+                    setSetupFromSettings(null);
+                    void session
+                      .client()
+                      .command('capabilities.refresh', {})
+                      .then(setCapabilities, () => undefined);
+                    void refresh().catch(() => undefined);
+                  },
+                }
+              : {})}
+            onDone={() => {
+              setShowSetup(false);
+              setSetupAtFirstIncomplete(false);
+              setSetupFromSettings(null);
+              void session
+                .client()
+                .command('capabilities.refresh', {})
+                .then(setCapabilities, () => undefined);
+              setActive(setupFromSettings ? 'settings' : 'dashboard');
+              void refresh().catch(() => undefined);
+            }}
+          />
+        </Suspense>
+      </LoadBoundary>
     );
   }
 
@@ -722,6 +761,12 @@ export function App({
         onCreateBaseline={() => setBaselineOpen(true)}
         onTurnIdeaIntoFeature={(idea) => setWizard({ resumeId: null, idea: { id: idea.id, text: idea.text, note: idea.note } })}
         onOpenFeature={setFeatureView}
+        onOpenDecisions={(request) => {
+          setSpecPhase(null);
+          setOpenArtifact(null);
+          setDecisionRequest(request);
+          navigate('specifications');
+        }}
         onResumeWorkshop={() => {
           setResumeWorkshop(true);
           navigate('intent');
@@ -791,6 +836,8 @@ export function App({
         onDashboard={() => navigate('dashboard')}
         resumeWorkshop={resumeWorkshop}
         onResumed={() => setResumeWorkshop(false)}
+        focusElement={intentFocus}
+        onFocusShown={() => setIntentFocus(null)}
       />
     );
   } else if (active === 'kanban' && state.currentProjectId !== null) {
@@ -808,6 +855,7 @@ export function App({
         refreshKey={state}
         onChanged={() => void refresh().catch(() => undefined)}
         onOpenArtifact={openArtifactPath}
+        onOpenElement={(target) => openElement({ ...target, title: target.id, kind: target.type })}
         onCreateFeature={(text) => setWizard({ resumeId: null, text })}
         onAskInChat={(story) => {
           // US-211 AC-2: a new thread "US-xxx: <title>" with the story attached; nothing is sent.
@@ -850,6 +898,10 @@ export function App({
         aiDisabledReason={aiDisabledReason}
         phase={specPhase}
         initialPath={openArtifact}
+        decisionRequest={decisionRequest}
+        onDecisionRequestDone={() => setDecisionRequest(null)}
+        elementRequest={elementRequest}
+        onElementRequestDone={() => setElementRequest(null)}
         onCreateFeature={(text) => setWizard({ resumeId: null, text })}
       />
     );
@@ -906,267 +958,306 @@ export function App({
 
   return (
     <SpecLayoutContext.Provider value={layout}>
-      <QuestionsProvider
-        session={session}
-        projectId={status === 'connected' ? state.currentProjectId : null}
-        apiRef={questionsApi}
-        onOpenRule={() => {
-          // US-158 AC-2: a cited rule opens the skills in the settings.
-          setSettingsSection('skills');
-          navigate('settings');
-        }}
-        onAsked={(batch, open) =>
-          // US-158 AC-4: one toast and, with the window in the background, one OS notification per batch.
-          alert(
-            `${batch.storyId ?? 'A specification run'} has ${batch.count === 1 ? 'a question' : `${batch.count} questions`} for you`,
-            'warning',
-            batch.notify,
-            undefined,
-            { label: 'Answer', onClick: open },
-          )
-        }
-      >
-        <AppShell
-          state={state}
-          coreStatus={status}
-          active={active}
-          onNavigate={navigate}
-          onSwitchProject={openById}
-          onOpenPendingDecisions={() => {
-            setPendingOpen(true);
-            void loadPending().catch(() => undefined);
+      <EditorToolsProvider session={session} projectId={status === 'connected' ? state.currentProjectId : null}>
+        <QuestionsProvider
+          session={session}
+          projectId={status === 'connected' ? state.currentProjectId : null}
+          apiRef={questionsApi}
+          onOpenRule={() => {
+            // US-158 AC-2: a cited rule opens the skills in the settings.
+            setSettingsSection('skills');
+            navigate('settings');
           }}
-          onCloseProject={closeProject}
-          specChanges={specChanges}
-          onOpenSpecCommit={() => setCommitting(true)}
-          banners={banners}
+          onAsked={(batch, open) =>
+            // US-158 AC-4: one toast and, with the window in the background, one OS notification per batch.
+            alert(
+              `${batch.storyId ?? 'A specification run'} has ${batch.count === 1 ? 'a question' : `${batch.count} questions`} for you`,
+              'warning',
+              batch.notify,
+              undefined,
+              { label: 'Answer', onClick: open },
+            )
+          }
         >
-          {error && <p role="alert">{error}</p>}
-          {emptyFolder !== null && (state.currentProjectId === null || active === 'projects') && (
-            <Callout
-              tone="info"
-              role="region"
-              label="Empty folder"
-              action={{ label: 'Create new project here', onClick: guarded(() => showCreateDialog(emptyFolder)) }}
-            >
-              {emptyFolder} is empty — it has no SpecForge project yet.
-            </Callout>
-          )}
-          {codeFolder !== null && (state.currentProjectId === null || active === 'projects') && (
-            <Callout
-              tone="info"
-              role="region"
-              label="Folder with existing code"
-              action={{ label: 'Adopt this folder', onClick: guarded(() => showAdoptDialog(codeFolder)) }}
-            >
-              {codeFolder.path} has no SpecForge metadata. Adopt it to bring its code under SpecForge, or choose another folder.
-            </Callout>
-          )}
-          {phases && state.currentProjectId !== null && (active === 'intent' || active === 'specifications' || active === 'kanban') && (
-            <PhaseStepper
-              status={phases}
-              current={active === 'intent' ? 'intent' : active === 'kanban' ? 'kanban' : specPhase}
-              onOpen={(phase) => {
-                if (phase === 'intent' || phase === 'kanban') {
-                  setActive(phase);
-                } else {
-                  setSpecPhase(phase);
-                  setActive('specifications');
-                }
-              }}
-            />
-          )}
-          {/* US-147 AC-2: an area whose chunk is still loading shows a skeleton. */}
-          <Suspense fallback={<Skeleton label={`Loading ${label ?? 'the page'}`} lines={4} />}>{content}</Suspense>
-          <Suspense fallback={null}>
-            {createFolder !== null && pickFolder && (
-              <CreateProjectDialog
-                key={createFolder}
-                folder={createFolder}
-                gitAvailable={gitAvailable}
-                onChangeFolder={pickCreateFolder}
-                onCreate={(input) => opened(() => session.client().command('projects.create', input), 'intent')}
-                onCancel={() => setCreateFolder(null)}
-              />
+          <AppShell
+            state={state}
+            coreStatus={status}
+            active={active}
+            onNavigate={navigate}
+            onSwitchProject={openById}
+            onOpenPendingDecisions={() => {
+              setPendingOpen(true);
+              void loadPending().catch(() => undefined);
+            }}
+            onCloseProject={closeProject}
+            specChanges={specChanges}
+            onOpenSpecCommit={() => setCommitting(true)}
+            onGoToElement={openGoTo}
+            banners={banners}
+          >
+            {goToOpen && state.currentProjectId !== null && (
+              <LoadBoundary onDismiss={() => setGoToOpen(false)}>
+                <Suspense fallback={null}>
+                  <GoToElement
+                    session={session}
+                    projectId={state.currentProjectId}
+                    onOpen={openElement}
+                    onClose={() => setGoToOpen(false)}
+                  />
+                </Suspense>
+              </LoadBoundary>
             )}
-            {adoptFolder !== null && pickFolder && (
-              <AdoptProjectDialog
-                key={adoptFolder.path}
-                folder={adoptFolder}
-                gitAvailable={gitAvailable}
-                aiDisabledReason={aiDisabledReason}
-                checkSpecRoot={checkSpecRoot}
-                importer={importer}
-                onChangeFolder={pickAdoptFolder}
-                onAdopt={async (input, { analyze }) => {
-                  const project = await session.client().command('projects.adopt', input);
-                  // US-080: the analysis starts right away; the Intent screen shows its progress and review.
-                  if (analyze) {
-                    const started = await session.client().command('specs.analyze', { projectId: project.id });
-                    if (!started.ok) setError(started.reason);
-                  }
-                  await opened(async () => project, 'intent');
-                }}
-                onCancel={() => setAdoptFolder(null)}
-              />
+            {error && <p role="alert">{error}</p>}
+            {emptyFolder !== null && (state.currentProjectId === null || active === 'projects') && (
+              <Callout
+                tone="info"
+                role="region"
+                label="Empty folder"
+                action={{ label: 'Create new project here', onClick: guarded(() => showCreateDialog(emptyFolder)) }}
+              >
+                {emptyFolder} is empty — it has no SpecForge project yet.
+              </Callout>
             )}
-            {importSummary && (
-              <ImportSummaryDialog
-                summary={importSummary}
-                {...(state.currentProjectId
-                  ? { notice: <RunBaseNotice session={session} projectId={state.currentProjectId} onCommitted={() => void refresh()} /> }
-                  : {})}
-                onCreateEpics={() => {
-                  setImportSummary(null);
-                  setEpicNames(true);
-                }}
-                onClose={(next) => {
-                  setImportSummary(null);
-                  if (next === 'board') {
-                    setBoardView('board');
-                    setActive('kanban');
+            {codeFolder !== null && (state.currentProjectId === null || active === 'projects') && (
+              <Callout
+                tone="info"
+                role="region"
+                label="Folder with existing code"
+                action={{ label: 'Adopt this folder', onClick: guarded(() => showAdoptDialog(codeFolder)) }}
+              >
+                {codeFolder.path} has no SpecForge metadata. Adopt it to bring its code under SpecForge, or choose another folder.
+              </Callout>
+            )}
+            {phases && state.currentProjectId !== null && (active === 'intent' || active === 'specifications' || active === 'kanban') && (
+              <PhaseStepper
+                status={phases}
+                current={active === 'intent' ? 'intent' : active === 'kanban' ? 'kanban' : specPhase}
+                onOpen={(phase) => {
+                  if (phase === 'intent' || phase === 'kanban') {
+                    setActive(phase);
+                  } else {
+                    setSpecPhase(phase);
+                    setActive('specifications');
                   }
                 }}
               />
             )}
-            {epicNames && state.currentProjectId !== null && (
-              <EpicNamesDialog
-                session={session}
-                projectId={state.currentProjectId}
-                onClose={(created) => {
-                  setEpicNames(false);
-                  if (created) void refresh();
-                }}
-              />
-            )}
-            {baselineOpen && state.currentProjectId !== null && (
-              <BaselineDialog
-                session={session}
-                projectId={state.currentProjectId}
-                onClose={() => setBaselineOpen(false)}
-                onCreated={() => {
-                  setBaselineOpen(false);
-                  void refresh();
-                }}
-                onCommitSpecChanges={() => {
-                  setBaselineOpen(false);
-                  setCommitting(true);
-                }}
-              />
-            )}
-            {capture && state.currentProjectId !== null && (
-              <CaptureIdeaDialog
-                session={session}
-                projectId={state.currentProjectId}
-                source={capture.source}
-                {...(capture.text ? { initialText: capture.text } : {})}
-                onClose={() => {
-                  setCapture(null);
-                  void refresh();
-                }}
-              />
-            )}
-            {wizard && state.currentProjectId !== null && (
-              <FeatureWizard
-                key={wizard.resumeId ?? wizard.idea?.id ?? 'new'}
-                session={session}
-                projectId={state.currentProjectId}
-                resumeId={wizard.resumeId}
-                {...(wizard.idea ? { idea: wizard.idea } : {})}
-                {...(wizard.text ? { initialText: wizard.text } : {})}
-                aiDisabledReason={aiDisabledReason}
-                onView={(ref) => {
-                  const projectId = state.currentProjectId!;
-                  void session
-                    .client()
-                    .query('trace.get', { projectId, target: { kind: 'element', id: ref } })
-                    .then((t) => t.node.path && openArtifactPath(t.node.path))
-                    .catch(() => undefined);
-                }}
-                onMerged={(path) => {
-                  setWizard(null);
-                  openArtifactPath(path);
-                }}
-                onSaved={() => void refresh().catch(() => undefined)}
-                onClose={() => {
-                  setWizard(null);
-                  void refresh().catch(() => undefined);
-                }}
-                onContinue={(featureId) => {
-                  // US-084: the feature page (its Impact tab follows with US-085).
-                  setWizard(null);
-                  setFeatureView(featureId);
-                }}
-              />
-            )}
-            {committing && state.currentProjectId !== null && (
-              <CommitSpecDialog
-                session={session}
-                projectId={state.currentProjectId}
-                onDone={() => {
-                  setCommitting(false);
-                  void refresh().catch(() => undefined);
-                }}
-                onCancel={() => setCommitting(false)}
-              />
-            )}
-            {pendingOpen && (
-              <PendingDecisionsPanel
-                groups={pending}
-                impacts={impacts}
-                onClearImpact={async (elementId) => {
-                  await session.client().command('impact.clear', { projectId: state.currentProjectId!, elementId });
-                  await loadPending();
-                  await refresh();
-                }}
-                onDecide={async (id, decision) => {
-                  const result = await session.client().command('permission.decide', { id, ...decision });
-                  await loadPending();
-                  await refresh();
-                  return result;
-                }}
-                onOpenBoard={() => {
-                  setPendingOpen(false);
-                  setActive('kanban');
-                }}
-                {...(state.currentProjectId
-                  ? {
-                      decisions: (
-                        <ReviewDecisionsButton
-                          session={session}
-                          projectId={state.currentProjectId}
-                          onApplied={() => void refresh().catch(() => undefined)}
-                        />
-                      ),
-                    }
-                  : {})}
-                onAnswerQuestions={(batchId) => {
-                  setPendingOpen(false);
-                  questionsApi.current?.openBatch(batchId);
-                }}
-                onReviewEpic={(epicId) => {
-                  setPendingOpen(false);
-                  setReviewEpic(epicId);
-                  setActive('kanban');
-                }}
-                onClose={() => setPendingOpen(false)}
-              />
-            )}
-            {decisionReview && state.currentProjectId && (
-              <DecisionReview
-                session={session}
-                projectId={state.currentProjectId}
-                onClose={() => setDecisionReview(false)}
-                onApplied={() => void refresh().catch(() => undefined)}
-              />
-            )}
-          </Suspense>
-          {closeBridge && <CloseGuard session={session} bridge={closeBridge} />}
-          <Toasts toasts={toasts} onDismiss={dismissToast} />
-          {status === 'failed' && session.lastError && <p role="alert">{session.lastError}</p>}
-          {testMode && <Diagnostics session={session} />}
-        </AppShell>
-      </QuestionsProvider>
+            {/* US-147 AC-2: an area whose chunk is still loading shows a skeleton. */}
+            <LoadBoundary resetKey={active}>
+              <Suspense fallback={<Skeleton label={`Loading ${label ?? 'the page'}`} lines={4} />}>{content}</Suspense>
+            </LoadBoundary>
+            <Suspense fallback={null}>
+              {createFolder !== null && pickFolder && (
+                <LoadBoundary onDismiss={() => setCreateFolder(null)}>
+                  <CreateProjectDialog
+                    key={createFolder}
+                    folder={createFolder}
+                    gitAvailable={gitAvailable}
+                    onChangeFolder={pickCreateFolder}
+                    onCreate={(input) => opened(() => session.client().command('projects.create', input), 'intent')}
+                    onCancel={() => setCreateFolder(null)}
+                  />
+                </LoadBoundary>
+              )}
+              {adoptFolder !== null && pickFolder && (
+                <LoadBoundary onDismiss={() => setAdoptFolder(null)}>
+                  <AdoptProjectDialog
+                    key={adoptFolder.path}
+                    folder={adoptFolder}
+                    gitAvailable={gitAvailable}
+                    aiDisabledReason={aiDisabledReason}
+                    checkSpecRoot={checkSpecRoot}
+                    importer={importer}
+                    onChangeFolder={pickAdoptFolder}
+                    onAdopt={async (input, { analyze }) => {
+                      const project = await session.client().command('projects.adopt', input);
+                      // US-080: the analysis starts right away; the Intent screen shows its progress and review.
+                      if (analyze) {
+                        const started = await session.client().command('specs.analyze', { projectId: project.id });
+                        if (!started.ok) setError(started.reason);
+                      }
+                      await opened(async () => project, 'intent');
+                    }}
+                    onCancel={() => setAdoptFolder(null)}
+                  />
+                </LoadBoundary>
+              )}
+              {importSummary && (
+                <LoadBoundary onDismiss={() => setImportSummary(null)}>
+                  <ImportSummaryDialog
+                    summary={importSummary}
+                    {...(state.currentProjectId
+                      ? {
+                          notice: <RunBaseNotice session={session} projectId={state.currentProjectId} onCommitted={() => void refresh()} />,
+                        }
+                      : {})}
+                    onCreateEpics={() => {
+                      setImportSummary(null);
+                      setEpicNames(true);
+                    }}
+                    onClose={(next) => {
+                      setImportSummary(null);
+                      if (next === 'board') {
+                        setBoardView('board');
+                        setActive('kanban');
+                      }
+                    }}
+                  />
+                </LoadBoundary>
+              )}
+              {epicNames && state.currentProjectId !== null && (
+                <LoadBoundary onDismiss={() => setEpicNames(false)}>
+                  <EpicNamesDialog
+                    session={session}
+                    projectId={state.currentProjectId}
+                    onClose={(created) => {
+                      setEpicNames(false);
+                      if (created) void refresh();
+                    }}
+                  />
+                </LoadBoundary>
+              )}
+              {baselineOpen && state.currentProjectId !== null && (
+                <LoadBoundary onDismiss={() => setBaselineOpen(false)}>
+                  <BaselineDialog
+                    session={session}
+                    projectId={state.currentProjectId}
+                    onClose={() => setBaselineOpen(false)}
+                    onCreated={() => {
+                      setBaselineOpen(false);
+                      void refresh();
+                    }}
+                    onCommitSpecChanges={() => {
+                      setBaselineOpen(false);
+                      setCommitting(true);
+                    }}
+                  />
+                </LoadBoundary>
+              )}
+              {capture && state.currentProjectId !== null && (
+                <LoadBoundary onDismiss={() => setCapture(null)}>
+                  <CaptureIdeaDialog
+                    session={session}
+                    projectId={state.currentProjectId}
+                    source={capture.source}
+                    {...(capture.text ? { initialText: capture.text } : {})}
+                    onClose={() => {
+                      setCapture(null);
+                      void refresh();
+                    }}
+                  />
+                </LoadBoundary>
+              )}
+              {wizard && state.currentProjectId !== null && (
+                <LoadBoundary onDismiss={() => setWizard(null)}>
+                  <FeatureWizard
+                    key={wizard.resumeId ?? wizard.idea?.id ?? 'new'}
+                    session={session}
+                    projectId={state.currentProjectId}
+                    resumeId={wizard.resumeId}
+                    {...(wizard.idea ? { idea: wizard.idea } : {})}
+                    {...(wizard.text ? { initialText: wizard.text } : {})}
+                    aiDisabledReason={aiDisabledReason}
+                    onView={(ref) => {
+                      const projectId = state.currentProjectId!;
+                      void session
+                        .client()
+                        .query('trace.get', { projectId, target: { kind: 'element', id: ref } })
+                        .then((t) => t.node.path && openArtifactPath(t.node.path))
+                        .catch(() => undefined);
+                    }}
+                    onMerged={(path) => {
+                      setWizard(null);
+                      openArtifactPath(path);
+                    }}
+                    onSaved={() => void refresh().catch(() => undefined)}
+                    onClose={() => {
+                      setWizard(null);
+                      void refresh().catch(() => undefined);
+                    }}
+                    onContinue={(featureId) => {
+                      // US-084: the feature page (its Impact tab follows with US-085).
+                      setWizard(null);
+                      setFeatureView(featureId);
+                    }}
+                  />
+                </LoadBoundary>
+              )}
+              {committing && state.currentProjectId !== null && (
+                <LoadBoundary onDismiss={() => setCommitting(false)}>
+                  <CommitSpecDialog
+                    session={session}
+                    projectId={state.currentProjectId}
+                    onDone={() => {
+                      setCommitting(false);
+                      void refresh().catch(() => undefined);
+                    }}
+                    onCancel={() => setCommitting(false)}
+                  />
+                </LoadBoundary>
+              )}
+              {pendingOpen && (
+                <LoadBoundary onDismiss={() => setPendingOpen(false)}>
+                  <PendingDecisionsPanel
+                    groups={pending}
+                    impacts={impacts}
+                    onClearImpact={async (elementId) => {
+                      await session.client().command('impact.clear', { projectId: state.currentProjectId!, elementId });
+                      await loadPending();
+                      await refresh();
+                    }}
+                    onDecide={async (id, decision) => {
+                      const result = await session.client().command('permission.decide', { id, ...decision });
+                      await loadPending();
+                      await refresh();
+                      return result;
+                    }}
+                    onOpenBoard={() => {
+                      setPendingOpen(false);
+                      setActive('kanban');
+                    }}
+                    {...(state.currentProjectId
+                      ? {
+                          decisions: (
+                            <ReviewDecisionsButton
+                              session={session}
+                              projectId={state.currentProjectId}
+                              onApplied={() => void refresh().catch(() => undefined)}
+                            />
+                          ),
+                        }
+                      : {})}
+                    onAnswerQuestions={(batchId) => {
+                      setPendingOpen(false);
+                      questionsApi.current?.openBatch(batchId);
+                    }}
+                    onReviewEpic={(epicId) => {
+                      setPendingOpen(false);
+                      setReviewEpic(epicId);
+                      setActive('kanban');
+                    }}
+                    onClose={() => setPendingOpen(false)}
+                  />
+                </LoadBoundary>
+              )}
+              {decisionReview && state.currentProjectId && (
+                <LoadBoundary onDismiss={() => setDecisionReview(false)}>
+                  <DecisionReview
+                    session={session}
+                    projectId={state.currentProjectId}
+                    onClose={() => setDecisionReview(false)}
+                    onApplied={() => void refresh().catch(() => undefined)}
+                  />
+                </LoadBoundary>
+              )}
+            </Suspense>
+            {closeBridge && <CloseGuard session={session} bridge={closeBridge} />}
+            <Toasts toasts={toasts} onDismiss={dismissToast} />
+            {status === 'failed' && session.lastError && <p role="alert">{session.lastError}</p>}
+            {testMode && <Diagnostics session={session} />}
+          </AppShell>
+        </QuestionsProvider>
+      </EditorToolsProvider>
     </SpecLayoutContext.Provider>
   );
 }

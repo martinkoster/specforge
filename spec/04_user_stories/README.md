@@ -1,8 +1,8 @@
 # User Stories — SpecForge
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-21_
 
-Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-221, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195) and D46 (third pmd trial, US-196 – US-198) and D47 (fourth pmd trial, US-199 – US-202) and D48 (story details on the board, US-203 – US-213) and D49 (rendered Markdown editing, US-214 – US-221): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
+Scope: **Release 1 (MVP)** (US-001 – US-077, plus US-115 closing an FR-003 gap) and **Release 2** (US-078 – US-114, intent D26: all R2 requirements; delivery order brownfield onboarding → feature workflow → chat changes → remaining Should-haves) and **Release 3** (US-116 – US-148, intent D32: artifact skills incl. definition of done → intent workshop and setup checklist → guided provider setup) and **Release 4** (US-149 – US-221, intent D42 and D43 (import an existing specification, US-177 – US-184) and D44 (import refinements, US-185 – US-191) and D45 (second pmd trial, US-192 – US-195) and D46 (third pmd trial, US-196 – US-198) and D47 (fourth pmd trial, US-199 – US-202) and D48 (story details on the board, US-203 – US-213) and D49 (rendered Markdown editing, US-214 – US-221) and D50 – D52 (colour refresh, formatting toolbar, square corners, US-222 – US-239) and D53 (tabbed layouts and decisions, US-240 – US-253): skill rules, decision log and shipped skills → questions from the AI → pipeline model, stage runs and board → pipeline editor and default pipeline) per `spec/02_requirements/requirements_summary.md`.
 
 Status values: `ready for development`, `in progress`, `blocked`, `done`.
 
@@ -418,6 +418,58 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | [US-220](US-220-skill-text-rendered.md) | Skill text edited in the rendered view | XS | done |
 | [US-221](US-221-rendered-editing-e2e.md) | Rendered editing end to end, fidelity and speed | S | done |
 
+### Light theme colour refresh (Release 4, D50)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-222](US-222-blue-palette-tokens.md) | Blue accent palette and teal info status in the tokens | S | done |
+| [US-223](US-223-tinted-shell.md) | Light-blue tinted application shell | S | done |
+| [US-224](US-224-waiting-for-you-emphasis.md) | Blue emphasis on what waits for the user | S | done |
+| [US-225](US-225-where-you-are-emphasis.md) | Blue emphasis on where the user is | XS | done |
+| [US-226](US-226-board-structure-emphasis.md) | Blue emphasis in the board structure | XS | done |
+| [US-227](US-227-colour-refresh-e2e.md) | Colour refresh end to end in both themes | S | done |
+
+### Markdown formatting toolbar (Release 4, D51)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-228](US-228-formatting-toolbar.md) | Formatting toolbar with text formats | M | done |
+| [US-229](US-229-toolbar-lists-blocks-links.md) | Lists, blocks and links in the toolbar | S | done |
+| [US-230](US-230-toolbar-source-view.md) | The toolbar in the Source view | M | done |
+| [US-231](US-231-table-tools.md) | Table tools in the toolbar | S | done |
+| [US-232](US-232-project-image-assets.md) | Project images: store and show | M | done |
+| [US-233](US-233-insert-image.md) | Insert images from the toolbar, clipboard and drag and drop | S | done |
+| [US-234](US-234-section-tools.md) | Section tools: insert required sections, move and delete | M | done |
+| [US-235](US-235-element-ids-references.md) | Next element ID and element references | M | done |
+| [US-236](US-236-toolbar-in-every-editor.md) | Toolbar in every Markdown editor, also when narrow | S | done |
+| [US-237](US-237-formatting-toolbar-e2e.md) | Formatting toolbar end to end and accessibility | S | done |
+
+### Square corners (Release 4, D52)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-238](US-238-square-corner-tokens.md) | Square boxes and pop-ups through three radius tokens | M | done |
+| [US-239](US-239-square-corners-third-party-e2e.md) | Square corners in third-party views and end to end | S | done |
+
+### Tabbed layouts and decisions (Release 4, D53)
+
+| ID | Title | Size | Status |
+|----|-------|------|--------|
+| [US-240](US-240-area-tabs-component.md) | Shared area tabs with remembered selection | S | done |
+| [US-241](US-241-specifications-type-tabs.md) | Specifications: one tab per specification type | M | done |
+| [US-242](US-242-file-chips-and-picker.md) | File chips and a searchable file picker within a tab | M | done |
+| [US-243](US-243-collapsible-assistance-rail.md) | Collapsible assistance panel in Specifications and Intent | M | done |
+| [US-244](US-244-settings-tabs.md) | Settings as tabs | M | done |
+| [US-245](US-245-chat-thread-rail.md) | Collapsible chat thread list and thread switcher | S | done |
+| [US-246](US-246-setup-wizard-stepper.md) | Setup wizard steps as a stepper on top | S | done |
+| [US-247](US-247-decision-index.md) | Index decision status, intent decisions and heading lines | M | done |
+| [US-248](US-248-decision-register-tab.md) | Decisions tab: register with filters, search and open at heading | M | done |
+| [US-249](US-249-new-adr.md) | New ADR from the register | S | done |
+| [US-250](US-250-dashboard-decisions-card.md) | Dashboard card Architecture decisions | S | done |
+| [US-251](US-251-go-to-element.md) | Go to element with Ctrl/Cmd+P | M | done |
+| [US-252](US-252-story-drawer-decisions.md) | Decisions that apply to a story in the drawer | S | done |
+| [US-253](US-253-tabbed-layouts-e2e.md) | Tabbed layouts and decisions end to end | S | done |
+
 ## Dependency summary
 
 | Story | Depends on |
@@ -625,6 +677,32 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 | US-219 Intent and specifications edited in the rendered view | US-216, US-218 |
 | US-220 Skill text edited in the rendered view | US-217 |
 | US-221 Rendered editing end to end, fidelity and speed | US-219, US-220 |
+| US-223 Light-blue tinted application shell | US-222 |
+| US-224 Blue emphasis on what waits for the user | US-222 |
+| US-225 Blue emphasis on where the user is | US-222 |
+| US-226 Blue emphasis in the board structure | US-222 |
+| US-227 Colour refresh end to end in both themes | US-223, US-224, US-225, US-226 |
+| US-229 Lists, blocks and links in the toolbar | US-228 |
+| US-230 The toolbar in the Source view | US-229, US-231 |
+| US-231 Table tools in the toolbar | US-228 |
+| US-233 Insert images from the toolbar, clipboard and drag and drop | US-228, US-232 |
+| US-234 Section tools: insert required sections, move and delete | US-228 |
+| US-235 Next element ID and element references | US-228 |
+| US-236 Toolbar in every Markdown editor, also when narrow | US-228 |
+| US-237 Formatting toolbar end to end and accessibility | US-230, US-233, US-234, US-235, US-236 |
+| US-239 Square corners in third-party views and end to end | US-238 |
+| US-241 Specifications: one tab per specification type | US-240 |
+| US-242 File chips and a searchable file picker within a tab | US-241 |
+| US-243 Collapsible assistance panel in Specifications and Intent | US-241 |
+| US-244 Settings as tabs | US-240 |
+| US-245 Collapsible chat thread list and thread switcher | US-240 |
+| US-246 Setup wizard steps as a stepper on top | US-240 |
+| US-248 Decisions tab: register with filters, search and open at heading | US-241, US-247 |
+| US-249 New ADR from the register | US-248 |
+| US-250 Dashboard card Architecture decisions | US-247 |
+| US-251 Go to element with Ctrl/Cmd+P | US-241, US-247 |
+| US-252 Decisions that apply to a story in the drawer | US-247 |
+| US-253 Tabbed layouts and decisions end to end | US-242, US-243, US-244, US-245, US-246, US-249, US-250, US-251, US-252 |
 
 **Longest dependency chain (critical path, 11 stories):** US-004 → US-005 → US-006 → US-014 → US-052 → US-027 → US-035 → US-039 → US-061 → US-063 → US-066
 
@@ -637,6 +715,12 @@ Design for Release 4: intent D36–D42, ADR-032 – ADR-036 (`spec/03_design/tec
 **Rendered Markdown editing (D49) longest chain (6 stories):** US-214 → US-215 → US-216 → US-217 → US-220 → US-221 (US-221 also waits for US-219)
 
 **Story details on the board (D48) longest chain (8 stories, with D49):** US-214 → US-215 → US-216 → US-205 → US-206 → US-212 → US-213 (US-205 also waits for US-203 → US-204; US-213 also for US-208, US-210, US-211; US-209 can start at once)
+
+**Light theme colour refresh (D50) longest chain (3 stories):** US-222 → US-223 (or US-224, US-225, US-226 in parallel) → US-227
+
+**Markdown formatting toolbar (D51) longest chain (4 stories):** US-228 → US-229 → US-230 → US-237 (US-230 also waits for US-231; US-237 also for US-233 (after US-232), US-234, US-235, US-236; US-232 can start at once)
+
+**Tabbed layouts and decisions (D53) longest chain (4 stories):** US-240 → US-241 → US-242 → US-253 (US-253 also waits for US-243 – US-246, US-249 (after US-247 → US-248), US-250, US-251, US-252; US-247 can start at once)
 
 **Import of an existing specification (D43) longest chain (4 stories):** US-177 → US-178 → US-181 → US-184 (US-181 also waits for US-180; US-184 for US-179, US-182, US-183)
 
@@ -695,6 +779,10 @@ Skills come first because the workshop takes its key points from the intent skil
 | R4-9 | Fourth pmd trial (D47) | US-199; US-200; US-201; US-202 |
 | R4-10 | Rendered Markdown editing (D49) — before US-205 | US-214 → US-215 → US-216 → US-217 → US-220; US-216 → US-218 → US-219; US-221 |
 | R4-11 | Story details on the board (D48) | US-203 → US-204 → US-205 (after US-216) → US-206 → US-212; US-204 → US-207 → US-208; US-209 → US-210; US-211; US-213 |
+| R4-12 | Light theme colour refresh (D50) — before the manual acceptance US-066 | US-222 → US-223, US-224, US-225, US-226 → US-227 |
+| R4-13 | Markdown formatting toolbar (D51) — before the manual acceptance US-066 | US-228 → US-229, US-231 → US-230; US-232 → US-233; US-234; US-235; US-236; US-237 |
+| R4-14 | Square corners (D52) — before the manual acceptance US-066 | US-238 → US-239 |
+| R4-15 | Tabbed layouts and decisions (D53) — before the manual acceptance US-066 | US-240 → US-241 → US-242, US-243; US-240 → US-244, US-245, US-246; US-247 → US-248 → US-249; US-250; US-251; US-252; US-253 |
 
 The question channel (R4-2) improves the existing implementation and spec runs on its own and ships before the pipeline; US-164 needs its *awaiting answer* sub-state. US-166 is sized L (execution space reuse, handover and per-stage commit belong together; split candidate noted in the story).
 
@@ -702,17 +790,17 @@ The question channel (R4-2) improves the existing implementation and spec runs o
 
 | Size | Count |
 |---|---|
-| XS | 3 |
-| S | 85 |
-| M | 127 |
+| XS | 5 |
+| S | 102 |
+| M | 140 |
 | L | 6 |
 | XL | 0 |
-| **Total** | **221** |
+| **Total** | **253** |
 
 | Status | Count |
 |---|---|
 | blocked | 1 |
-| done | 219 |
+| done | 251 |
 | in progress | 0 |
 | ready for development | 1 |
 
@@ -789,7 +877,7 @@ All 20 Release 3 functional requirements (FR-114, FR-118 – FR-136) and all thr
 
 ## Requirement coverage (Release 4)
 
-All 51 Release 4 functional requirements (FR-137 – FR-187) and all seven Release 4 NFRs (NFR-037 – NFR-043) are referenced by at least one story.
+All 68 Release 4 functional requirements (FR-137 – FR-204) and all eight Release 4 NFRs (NFR-037 – NFR-044) are referenced by at least one story.
 
 | Requirement | Stories |
 |---|---|
@@ -844,6 +932,23 @@ All 51 Release 4 functional requirements (FR-137 – FR-187) and all seven Relea
 | FR-185 | US-214, US-215, US-221 |
 | FR-186 | US-218, US-221 |
 | FR-187 | US-217, US-220, US-221 |
+| FR-188 | US-222, US-223, US-224, US-225, US-226, US-227 |
+| FR-189 | US-228, US-229, US-230, US-236, US-237 |
+| FR-190 | US-231, US-237 |
+| FR-191 | US-232, US-233, US-237 |
+| FR-192 | US-234, US-237 |
+| FR-193 | US-235, US-237 |
+| FR-194 | US-240, US-241, US-253 |
+| FR-195 | US-242, US-253 |
+| FR-196 | US-243, US-253 |
+| FR-197 | US-240, US-244, US-253 |
+| FR-198 | US-245, US-253 |
+| FR-199 | US-246, US-253 |
+| FR-200 | US-247, US-248, US-253 |
+| FR-201 | US-249, US-253 |
+| FR-202 | US-247, US-250, US-253 |
+| FR-203 | US-247, US-251, US-253 |
+| FR-204 | US-247, US-252, US-253 |
 | NFR-037 | US-156, US-163, US-164, US-165, US-175 |
 | NFR-038 | US-158, US-176 |
 | NFR-039 | US-176 |
@@ -851,3 +956,5 @@ All 51 Release 4 functional requirements (FR-137 – FR-187) and all seven Relea
 | NFR-041 | US-177, US-178, US-179, US-180, US-184, US-191 |
 | NFR-042 | US-203, US-204, US-213 |
 | NFR-043 | US-214, US-215, US-217, US-221 |
+| NFR-044 | US-240, US-241, US-242, US-243, US-248, US-251, US-253 |
+| NFR-033 (D50, D52 refinements) | US-222, US-223, US-238, US-239 |

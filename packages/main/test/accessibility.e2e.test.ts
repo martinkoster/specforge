@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // US-065 AC-3 (NFR-020): the primary workflow is completable with the keyboard only (every control reached with Tab,
 // activated with Enter/Space or typed into), and every primary area passes the automated WCAG 2.1 AA contrast check
-// (axe-core `color-contrast`) in the light and the dark colour scheme (US-069 AC-4).
+// (axe-core `color-contrast`) in the light and the dark colour scheme (US-069 AC-4; D50 US-227 AC-1 adds Chat and the
+// Kanban board with the story drawer).
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +23,7 @@ afterAll(async () => {
   await app?.close();
 });
 
-const AREAS = ['Dashboard', 'Projects', 'Intent', 'Specifications', 'Kanban', 'Executions', 'Settings'];
+const AREAS = ['Dashboard', 'Projects', 'Intent', 'Specifications', 'Kanban', 'Executions', 'Chat', 'Settings'];
 
 /** Accessible name of the focused element (aria-label, associated label or text). */
 const focusedName = (page: Page) =>
@@ -125,6 +126,15 @@ describe('US-065 AC-3: keyboard and contrast', () => {
         await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: area }).click();
         await page.waitForTimeout(300);
         violations.push(...(await contrastViolations(page)).map((v) => `${colorScheme} ${area}: ${v}`));
+        if (area === 'Kanban') {
+          // US-227 AC-1: the board with the story drawer open.
+          await page.getByRole('button', { name: 'Open US-001' }).click();
+          await page.getByRole('dialog').waitFor();
+          await page.waitForTimeout(300);
+          violations.push(...(await contrastViolations(page)).map((v) => `${colorScheme} Kanban drawer: ${v}`));
+          await page.keyboard.press('Escape');
+          await page.getByRole('dialog').waitFor({ state: 'detached' });
+        }
       }
     }
     expect(violations).toEqual([]);

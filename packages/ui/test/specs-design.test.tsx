@@ -3,11 +3,12 @@
 // US-075 (UF-02, UF-06, NFR-033, ui_design_concept.md §3, §4.2): document layout, editor and diff themes, review cards.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DiffView } from '../src/review/DiffView.js';
 import { editorThemeSpec } from '../src/specs/editor-theme.js';
-import { ArtifactList } from '../src/specs/ArtifactList.js';
+import { FileChoice } from '../src/specs/FileChoice.js';
+import { specTabs } from '../src/specs/spec-tabs.js';
 import { MarkdownEditor } from '../src/specs/MarkdownEditor.js';
 import { cleanupChecked } from './styled-controls.js';
 
@@ -54,65 +55,45 @@ describe('US-075 AC-2/AC-3: CodeMirror theme from tokens', () => {
 });
 
 describe('US-075 AC-1: document layout', () => {
-  it('the artifact list uses list rows with status badges', () => {
+  it('the files of a type are chips with an approval dot and parse badges', () => {
     render(
-      <ArtifactList
-        groups={
-          [
-            {
-              kind: 'requirements',
-              label: 'Requirements',
-              artifacts: [
-                { path: 'spec/02_requirements/functional_requirements.md', approval: 'approved', invalid: null },
-                { path: 'spec/02_requirements/constraints.md', approval: 'draft', invalid: 'missing kind' },
-              ],
-            },
-          ] as never
-        }
+      <FileChoice
+        files={[
+          { path: 'spec/02_requirements/functional_requirements.md', approval: 'approved', invalid: null },
+          { path: 'spec/02_requirements/constraints.md', approval: 'draft', invalid: 'missing kind' },
+        ]}
         selected="spec/02_requirements/constraints.md"
         onSelect={() => undefined}
       />,
     );
-    const item = screen.getByRole('button', { name: 'functional_requirements.md' });
-    expect(item).toHaveClass('artifact-item');
-    expect(within(item.closest('li')!).getByText('Approved').closest('.badge')).toHaveClass('badge-success');
-    expect(screen.getByText('Draft').closest('.badge')).toHaveClass('badge-neutral');
+    const item = screen.getByRole('tab', { name: 'functional_requirements.md' });
+    expect(item).toHaveClass('file-chip');
+    expect(item.querySelector('.file-dot-approved')).not.toBeNull();
     expect(screen.getByText('Invalid: missing kind').closest('.badge')).toHaveClass('badge-danger');
-    expect(screen.getByRole('button', { name: 'constraints.md' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('tab', { name: 'constraints.md' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('US-190 AC-1: supporting files are a collapsed group without approval badges', async () => {
-    render(
-      <ArtifactList
-        groups={
-          [
-            {
-              kind: 'story',
-              label: 'Stories',
-              artifacts: [{ path: 'spec/04_user_stories/US-001.md', approval: 'approved', invalid: null }],
-            },
-            {
-              kind: 'supporting',
-              label: 'Supporting files',
-              artifacts: [
-                { path: 'spec/04_user_stories/README.md', approval: 'draft', invalid: null },
-                { path: 'spec/04_user_stories/backlog.md', approval: 'draft', invalid: null },
-              ],
-            },
-          ] as never
-        }
-        selected={null}
-        onSelect={() => undefined}
-      />,
+  it('US-190 AC-1: supporting files have their own tab and no approval marks', () => {
+    const tabs = specTabs(
+      [
+        { kind: 'story', label: 'Stories', artifacts: [{ path: 'spec/04_user_stories/US-001.md', approval: 'approved', invalid: null }] },
+        {
+          kind: 'supporting',
+          label: 'Supporting files',
+          artifacts: [
+            { path: 'spec/04_user_stories/README.md', approval: 'draft', invalid: null },
+            { path: 'spec/04_user_stories/backlog.md', approval: 'draft', invalid: null },
+          ],
+        },
+      ],
+      { decisionCount: 0 },
     );
-    const group = screen.getByRole('group', { name: 'Supporting files' });
-    const details = group.closest('details') ?? group.querySelector('details');
-    expect(details).not.toBeNull();
-    expect(details).not.toHaveAttribute('open');
-    expect(within(group).getByText('Supporting files (2)')).toBeInTheDocument();
-    expect(within(group).queryByText('Draft')).toBeNull();
-    expect(within(group).getByRole('button', { name: 'README.md', hidden: true })).toHaveClass('artifact-item');
-    expect(screen.getByText('Approved')).toBeInTheDocument();
+    const supporting = tabs.find((t) => t.id === 'supporting')!;
+    expect(supporting).toMatchObject({ label: 'Supporting files', count: 2, draft: false });
+    expect(tabs.at(-1)!.id).toBe('supporting');
+    render(<FileChoice files={supporting.files} selected={null} onSelect={() => undefined} approvals={false} />);
+    expect(screen.getByRole('tab', { name: 'README.md' })).not.toHaveAttribute('aria-description');
+    expect(document.querySelector('.file-dot')).toBeNull();
   });
 
   it('US-190 AC-3: the import dialog keeps its footer visible while the content scrolls', () => {
@@ -123,7 +104,7 @@ describe('US-075 AC-1: document layout', () => {
   it('the Markdown preview reads like a document; the specification styles define the readable column', () => {
     const specs = readFileSync(join(__dirname, '..', 'src', 'styles', 'areas', 'specs.css'), 'utf8');
     expect(specs).toMatch(/\.markdown-preview \{[^}]*max-width: 72ch/);
-    expect(specs).toMatch(/\.finding \{[^}]*border-radius: var\(--radius-lg\)/);
-    expect(specs).toMatch(/\.clarify-item \{[^}]*border-radius: var\(--radius-lg\)/);
+    expect(specs).toMatch(/\.finding \{[^}]*border-radius: var\(--radius-box\)/);
+    expect(specs).toMatch(/\.clarify-item \{[^}]*border-radius: var\(--radius-box\)/);
   });
 });

@@ -3,11 +3,16 @@
 // US-155 AC-4: Settings → Skills lists the stage skills and creates a new one from a template (FR-140, FR-152).
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CommandInput, QueryOutput } from '@specforge/ipc-contract';
 import { cleanupChecked } from './styled-controls.js';
 import { SkillsSettings } from '../src/settings/SkillsSettings.js';
 import { closeFakeCores, fakeCoreWithEvents } from './fake-core.js';
+
+// The rendered editor loads lazily; loading it up front keeps it from finishing after the environment is torn down.
+beforeAll(async () => {
+  await import('../src/markdown/milkdown.js');
+}, 60_000);
 
 afterEach(() => {
   cleanupChecked();

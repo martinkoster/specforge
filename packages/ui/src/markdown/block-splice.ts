@@ -143,8 +143,16 @@ function spliceParts(
       lastJ = j;
     }
   }
-  const gapAfter = (i: number) => (i + 1 < before.length ? original.slice(before[i]!.end, before[i + 1]!.start) : null);
-  const gapBefore = (i: number) => (i > 0 ? original.slice(before[i - 1]!.end, before[i]!.start) : null);
+  // Gap k lies between original parts k and k + 1. Each is copied at most once: the gap after a table's header row
+  // holds its delimiter row, which a new row right after the header must not duplicate.
+  const usedGaps = new Set<number>();
+  const gap = (k: number) => {
+    if (k < 0 || k + 1 >= before.length || usedGaps.has(k)) return null;
+    usedGaps.add(k);
+    return original.slice(before[k]!.end, before[k + 1]!.start);
+  };
+  const gapAfter = (i: number) => gap(i);
+  const gapBefore = (i: number) => gap(i - 1);
   let out = '';
   let previous: number | undefined | null = null; // null: nothing written yet; undefined: a changed/new part
   after.forEach((part, j) => {
@@ -156,8 +164,8 @@ function spliceParts(
       if (text !== null) i = candidate;
     }
     if (previous !== null) {
-      const gap = previous !== undefined ? gapAfter(previous) : i !== undefined ? gapBefore(i) : null;
-      out += gap ?? separatorOf(j);
+      const between = previous !== undefined ? gapAfter(previous) : i !== undefined ? gapBefore(i) : null;
+      out += between ?? separatorOf(j);
     }
     out += text ?? withLineEnding(edited.slice(part.start, part.end), eol);
     previous = i;

@@ -138,7 +138,10 @@ const IDEA_TABLE: IndexTable = {
     )`,
 };
 
-/** Release 2 element table (US-086): content hash per element; impact flags moved to `impact_flag` (ADR-025). */
+/**
+ * Release 2 element table (US-086): content hash per element; impact flags moved to `impact_flag` (ADR-025). US-247
+ * (migration 53, D53): heading line, and status/date of ADRs and intent decisions (`decision`) for the decision register.
+ */
 const ELEMENT_TABLE: IndexTable = {
   name: 'element',
   ddl: `create table element (
@@ -149,6 +152,9 @@ const ELEMENT_TABLE: IndexTable = {
       artifact_path text not null,
       anchor text,
       content_hash text,
+      line integer,
+      decision_status text,
+      decision_date text,
       primary key (project_id, element_id)
     );
     create index element_by_artifact on element (project_id, artifact_path)`,
@@ -1035,6 +1041,16 @@ export const MIGRATIONS: readonly Migration[] = [
     alter table story add column split_from text;
     alter table run_result add column split_proposal text check (split_proposal is null or json_valid(split_proposal));
     alter table chat_thread add column context_paths text not null default '[]' check (json_valid(context_paths));`,
+  },
+  {
+    version: 53,
+    name: 'decision_register',
+    // US-247 (D53, ADR-041): heading lines and decision status per element. Forgetting the file stamps makes the next
+    // open re-read every file once (US-146 fast path), so existing elements get their lines and intent decisions appear.
+    sql: `alter table element add column line integer;
+    alter table element add column decision_status text;
+    alter table element add column decision_date text;
+    update artifact set file_size = null, file_mtime_ms = null;`,
   },
 ];
 

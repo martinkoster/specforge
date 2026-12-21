@@ -5,7 +5,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EmptyState, Skeleton } from '../src/components/index.js';
-import { ArtifactList } from '../src/specs/ArtifactList.js';
+import { DecisionRegister } from '../src/specs/DecisionRegister.js';
 import { PendingDecisionsPanel } from '../src/pending/PendingDecisionsPanel.js';
 import { StartWizard, type RecentProject } from '../src/projects/StartWizard.js';
 import { cleanupChecked } from './styled-controls.js';
@@ -112,8 +112,8 @@ describe('US-073 AC-3: empty states', () => {
     expect(screen.getByText('No recent projects').closest('.empty-state')).not.toBeNull();
     cleanupChecked();
 
-    render(<ArtifactList groups={[]} selected={null} onSelect={() => undefined} />);
-    expect(screen.getByText(/No specifications yet/).closest('.empty-state')).not.toBeNull();
+    render(<DecisionRegister entries={[]} selectedId={null} onOpen={() => undefined} onReview={() => undefined} />);
+    expect(screen.getByText(/No decisions recorded yet/).closest('.empty-state')).not.toBeNull();
     cleanupChecked();
 
     render(

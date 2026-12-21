@@ -62,6 +62,21 @@ const Clarification = z.object({
 });
 const Answers = z.record(z.string(), z.string().max(5000));
 /** US-204 (FR-176): the drawer's view of a story file (`stories.details`). */
+/** US-247 / US-250: an ADR or intent decision of the register. */
+const DecisionStatusSchema = z.enum(['proposed', 'accepted', 'deprecated', 'superseded', 'unknown']);
+const DecisionEntrySchema = z.object({
+  id: z.string(),
+  kind: z.enum(['adr', 'intent']),
+  title: z.string(),
+  status: DecisionStatusSchema,
+  date: z.string().nullable(),
+  path: z.string(),
+  line: z.number().nullable(),
+});
+
+/** US-252: a decision that applies to a story; `via` = the epic or linked element, null = referenced directly. */
+const StoryDecisionSchema = DecisionEntrySchema.extend({ via: z.string().nullable() });
+
 const StoryDetails = z.object({
   path: z.string(),
   hash: z.string(),
@@ -91,6 +106,8 @@ const StoryDetails = z.object({
   }),
   /** The story file could not be read (no sections); the drawer offers *Open in Specifications* (US-204 AC-5). */
   readError: z.string().nullable(),
+  /** US-252 (FR-204): ADRs and intent decisions of the story, its epic and one trace hop. */
+  decisions: z.array(StoryDecisionSchema).optional(),
 });
 
 const TraceNode = z.object({
@@ -1029,6 +1046,20 @@ export const CONTRACT = {
       ]),
       output: SpecDecision,
     },
+    /** US-232 AC-1/AC-2 (FR-191, ADR-040 (2)): stores an image under `<spec root>/assets/`; the path relative to the document. */
+    'specs.addAsset': {
+      input: z.object({
+        projectId: z.string().min(1),
+        documentPath: z.string().min(1),
+        name: z.string().min(1),
+        bytes: z.custom<Uint8Array>((v) => v instanceof Uint8Array, 'Expected the image bytes'),
+        mimeType: z.string(),
+      }),
+      output: z.union([
+        z.object({ ok: z.literal(true), path: z.string(), assetPath: z.string() }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
     /** US-160 AC-4: refused while questions of the run are open, unless `withoutAnswers` (cancels them). */
     /** US-207 AC-3: keeping a change to a Ready story asks first (`confirm`); `backToBacklog` also writes Draft + Backlog. */
     'specs.keep': {
@@ -1893,6 +1924,15 @@ export const CONTRACT = {
           }),
         ),
         kanbanEnabled: z.boolean(),
+        /** US-250 (FR-202): ADRs per status, the proposed ones and the three latest; null before the design phase. */
+        decisions: z
+          .object({
+            byStatus: z.record(DecisionStatusSchema, z.number().int()),
+            proposed: z.array(DecisionEntrySchema),
+            latest: z.array(DecisionEntrySchema),
+          })
+          .nullable()
+          .optional(),
       }),
     },
     'chat.threads': {
@@ -2353,6 +2393,71 @@ export const CONTRACT = {
     'stories.details': {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
       output: StoryDetails,
+    },
+    /** US-234 AC-1 (FR-192, ADR-040 (3)): the required sections of the effective skill for a document kind, in order. */
+    'skills.sections': {
+      input: z.object({ projectId: z.string().min(1), kind: z.string().min(1) }),
+      output: z.object({ sections: z.array(z.object({ heading: z.string(), level: z.number().int().min(1).max(6) })) }),
+    },
+    /** US-235 AC-1 (FR-193): the next free ID of a prefix across all indexed artifacts (deprecated elements included). */
+    'elements.nextId': {
+      input: z.object({ projectId: z.string().min(1), prefix: z.string().regex(/^[A-Z]{1,6}$/) }),
+      output: z.object({ id: z.string() }),
+    },
+    /** US-235 AC-3 (FR-193): elements by id or title for the *Reference* search. */
+    /** US-235 / US-247: elements by id or title words; `kinds` limits the element types; `line` is the heading line. */
+    'elements.search': {
+      input: z.object({
+        projectId: z.string().min(1),
+        query: z.string(),
+        limit: z.number().int().positive().max(50).default(10),
+        kinds: z.array(z.string()).optional(),
+      }),
+      output: z.object({
+        results: z.array(
+          z.object({
+            id: z.string(),
+            title: z.string(),
+            kind: z.string(),
+            type: z.string(),
+            path: z.string(),
+            line: z.number().nullable(),
+          }),
+        ),
+      }),
+    },
+    /** US-247 (D53, FR-200): ADRs and intent decisions from the index; design files holding ADRs; the next ADR id. */
+    'decisions.register': {
+      input: z.object({ projectId: z.string().min(1) }),
+      output: z.object({
+        entries: z.array(DecisionEntrySchema),
+        files: z.array(z.object({ path: z.string(), adrCount: z.number().int() })),
+        nextAdrId: z.string(),
+      }),
+    },
+    /** US-252 (FR-204): ADRs and intent decisions of a story, its epic and one trace hop, with *via*. */
+    'decisions.forStory': {
+      input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
+      output: z.object({ decisions: z.array(StoryDecisionSchema) }),
+    },
+    /**
+     * US-249 (FR-201): the text of a design file with the next ADR inserted from the template (and a decision-log row);
+     * writes nothing — the editor opens it unsaved. `path` defaults to the file with the most ADRs.
+     */
+    'decisions.newAdr': {
+      input: z.object({ projectId: z.string().min(1), title: z.string().trim().min(1).max(200), path: z.string().min(1).optional() }),
+      output: z.discriminatedUnion('ok', [
+        z.object({ ok: z.literal(true), id: z.string(), path: z.string(), line: z.number().int(), text: z.string(), hash: z.string() }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
+    /**
+     * US-232 AC-3: an image inside the workspace as a `data:` URL (≤ 10 MB); null for anything else. `path` is
+     * workspace-relative, or relative to `documentPath` when given.
+     */
+    'specs.asset': {
+      input: z.object({ projectId: z.string().min(1), path: z.string(), documentPath: z.string().optional() }),
+      output: z.object({ url: z.string().nullable() }),
     },
     /** US-187 (FR-162): the blocker section *Clear blocked* offers to remove; null in SpecForge's own format. */
     'stories.blockerSection': {

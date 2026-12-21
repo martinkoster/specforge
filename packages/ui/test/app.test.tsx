@@ -19,6 +19,7 @@ beforeAll(async () => {
     import('../src/settings/SettingsArea.js'),
     import('../src/executions/ExecutionsArea.js'),
     import('../src/features/FeatureWizard.js'),
+    import('../src/setup/SetupWizard.js'),
   ]);
 }, 120_000);
 
@@ -561,7 +562,8 @@ describe('US-025: Specifications area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Specifications' }));
-    await userEvent.click(await screen.findByRole('button', { name: /intent\.md/ }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Intent & other' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'intent.md' }));
     await userEvent.click(await screen.findByRole('tab', { name: 'Source' }));
     const { EditorView } = await import('@codemirror/view');
     const view = EditorView.findFromDOM(document.querySelector('.cm-content') as HTMLElement)!;
@@ -617,13 +619,17 @@ describe('US-015 / US-014 AC-3: Settings area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    const tab = async (name: string) => userEvent.click(await screen.findByRole('tab', { name }));
+    await tab('Execution');
     await userEvent.click(await screen.findByRole('button', { name: 'Save execution defaults' }));
+    await tab('Agent');
     await userEvent.click(screen.getAllByRole('button', { name: 'Save agent settings' })[1]!);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Use global rule Allow Read in this project' }));
+    expect(screen.getByRole('form', { name: 'Agent defaults (all projects)' })).toBeInTheDocument();
+    await tab('Approval rules');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Use global rule Allow Read in this project' }));
 
     expect(await screen.findByText('Disabled for this project')).toBeInTheDocument();
     expect(calls).toEqual(['exec', 'agent project', 'rule g1 true']);
-    expect(screen.getByRole('form', { name: 'Agent defaults (all projects)' })).toBeInTheDocument();
   });
 
   it('US-016: shows the project settings of the open project and saves them', async () => {
@@ -655,6 +661,7 @@ describe('US-015 / US-014 AC-3: Settings area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Project' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Save project settings' }));
 
     expect(saved).toEqual([3]);
@@ -665,9 +672,10 @@ describe('US-015 / US-014 AC-3: Settings area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Agent' }));
 
     expect(await screen.findByRole('form', { name: 'Agent defaults (all projects)' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Approval rules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Approval rules' })).not.toBeInTheDocument();
   });
 });
 
@@ -725,7 +733,7 @@ describe('US-026: approve in the Specifications area', () => {
     render(<App session={session} testMode={false} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Specifications' }));
-    await userEvent.click(await screen.findByRole('button', { name: /fr\.md/ }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'fr.md' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
 
     // The editor remounts with the re-read document; wait for the end state.
@@ -1022,5 +1030,67 @@ describe('US-146: the start does not wait for the setup health check', () => {
     });
     render(<App session={session} testMode={false} />);
     expect(await screen.findByRole('navigation', { name: 'Setup steps' }, { timeout: 15_000 })).toBeInTheDocument();
+  });
+});
+
+describe('US-251 AC-1/AC-3: Go to element from the shell', () => {
+  const hits = [
+    { id: 'FR-007', title: 'Tabs', kind: 'requirements', type: 'fr', path: 'spec/02_requirements/fr.md', line: 3 },
+    { id: 'D5', title: 'Desktop', kind: 'intent', type: 'decision', path: 'spec/01_intent/intent.md', line: 2 },
+    { id: 'US-001', title: 'First story', kind: 'story', type: 'story', path: 'spec/04_user_stories/US-001-first.md', line: null },
+  ];
+  async function renderApp() {
+    const core = projectCore();
+    core.open(opened());
+    const reads: string[] = [];
+    const session = await connect({
+      ...core.handlers,
+      'artifacts.list': async () => [
+        { kind: 'intent', label: 'Intent', artifacts: [{ path: 'spec/01_intent/intent.md', approval: 'draft', invalid: null }] },
+        {
+          kind: 'requirements',
+          label: 'Requirements',
+          artifacts: [{ path: 'spec/02_requirements/fr.md', approval: 'draft', invalid: null }],
+        },
+      ],
+      'artifact.read': async ({ path }) => {
+        reads.push(path);
+        return { content: '# Doc\n\n### FR-007: Tabs\n', hash: `h:${path}` };
+      },
+      'elements.search': async ({ query }) => ({ results: hits.filter((h) => h.id.toLowerCase().startsWith(query.toLowerCase())) }),
+    });
+    render(<App session={session} testMode={false} />);
+    await screen.findByRole('button', { name: 'Specifications' });
+    return { reads };
+  }
+
+  it('Ctrl+P and the top-bar button open the dialog; an artifact element opens its Specifications tab and file', async () => {
+    const { reads } = await renderApp();
+    expect(await screen.findByRole('button', { name: 'Go to element' })).toBeInTheDocument();
+    await waitFor(async () => {
+      await userEvent.keyboard('{Control>}p{/Control}');
+      expect(screen.getByRole('dialog', { name: 'Go to element' })).toBeInTheDocument();
+    });
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search elements' }), 'fr');
+    await userEvent.click(await screen.findByRole('option', { name: /FR-007/ }));
+
+    expect(screen.queryByRole('dialog', { name: 'Go to element' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Requirements' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(reads.at(-1)).toBe('spec/02_requirements/fr.md'));
+  });
+
+  it('an intent decision opens the Intent area; a story opens the board', async () => {
+    await renderApp();
+    await userEvent.click(await screen.findByRole('button', { name: 'Go to element' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search elements' }), 'd5');
+    await screen.findByRole('option', { name: /D5/ });
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: 'Intent' }, { timeout: 5_000 })).toHaveAttribute('aria-current', 'page');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Go to element' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Search elements' }), 'us');
+    await screen.findByRole('option', { name: /US-001/ });
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: 'Kanban' }, { timeout: 5_000 })).toHaveAttribute('aria-current', 'page');
   });
 });

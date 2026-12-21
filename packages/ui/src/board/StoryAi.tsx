@@ -3,7 +3,7 @@
 // menu, the *Refine with AI* popover (whole story or one section), the compact run row with *Cancel* and the questions
 // chip, the proposal in *Review changes* (with the Ready guard of `specs.keep`) and the AI review's findings above the
 // sections. Not offered actions are disabled with their reason (limited mode, read-only story).
-import { Sparkles } from 'lucide-react';
+import { ShieldQuestion, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Callout, Icon, Menu, type MenuItem } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
@@ -126,18 +126,25 @@ export function useStoryAi({ session, projectId, storyId, details, onChanged, on
     setAwaitingPermission(false);
     if (!session || !projectId || !runId) return;
     const client = session.client();
+    let active = true;
     const check = () =>
       void client
         .query('pending.list', { projectId })
-        .then((groups) =>
-          setAwaitingPermission(groups.some((g) => g.items.some((i) => i.kind === 'permission' && i.permission.runId === runId))),
-        )
+        .then((groups) => {
+          if (!active) return;
+          setAwaitingPermission(groups.some((g) => g.items.some((i) => i.kind === 'permission' && i.permission.runId === runId)));
+        })
         .catch(() => undefined);
     const offs = [
       client.subscribe('pending.changed', (e) => e.projectId === projectId && check()),
       client.subscribe('permission.requested', (e) => e.projectId === projectId && check()),
     ];
-    return () => offs.forEach((off) => off());
+    // The run may have asked before its id was known here (the start command answers after the run began).
+    check();
+    return () => {
+      active = false;
+      offs.forEach((off) => off());
+    };
   }, [session, projectId, runId]);
 
   const started = (kind: Run['kind']) => (result: { ok: true; runId: string } | { ok: false; reason: string }) => {
@@ -290,7 +297,8 @@ export function useStoryAi({ session, projectId, storyId, details, onChanged, on
           <span className="story-run-label">{RUN_LABEL[run.kind]}</span>
           {awaitingPermission &&
             (onOpenPending ? (
-              <button className="btn btn-secondary btn-sm" type="button" onClick={onOpenPending}>
+              <button className="btn btn-attention btn-sm" type="button" onClick={onOpenPending}>
+                <Icon icon={ShieldQuestion} />
                 Awaiting permission — review
               </button>
             ) : (

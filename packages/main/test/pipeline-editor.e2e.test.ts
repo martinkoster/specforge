@@ -47,10 +47,12 @@ describe('US-173 AC-4: pipeline editor with the keyboard', () => {
     writeFileSync(join(stories, 'US-001.md'), storyFile('US-001', 'Export'));
 
     await page.keyboard.press('Control+8');
-    const sections = page.getByRole('navigation', { name: 'Settings sections' });
+    // US-244: the sections are tabs — Tab reaches the selected one, the arrow keys move (and open) the others.
+    const sections = page.getByRole('tablist', { name: 'Settings sections' });
     await sections.waitFor({ timeout: 30_000 });
-    await tabTo(page, sections.getByRole('button', { name: 'Pipeline' }));
-    await page.keyboard.press('Enter');
+    await tabTo(page, sections.getByRole('tab', { selected: true }));
+    const pipelineTab = sections.getByRole('tab', { name: 'Pipeline' });
+    for (let i = 0; i < 10 && (await pipelineTab.getAttribute('aria-selected')) !== 'true'; i++) await page.keyboard.press('ArrowRight');
 
     const editor = page.getByRole('region', { name: 'Pipeline' });
     const flow = editor.getByRole('list', { name: 'Pipeline flow' });

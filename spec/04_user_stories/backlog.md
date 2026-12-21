@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-21_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-12-17_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 219 |
-| **Total** | **221** |
+| done | 251 |
+| **Total** | **253** |
 
 ## Stories
 
@@ -237,3 +237,35 @@ _Last updated: 2026-12-17_
 | US-219 | Intent and specifications edited in the rendered view | Rendered Markdown editing (Release 4) | S | done |
 | US-220 | Skill text edited in the rendered view | Rendered Markdown editing (Release 4) | XS | done |
 | US-221 | Rendered editing end to end, fidelity and speed | Rendered Markdown editing (Release 4) | S | done |
+| US-222 | Blue accent palette and teal info status in the tokens | Light theme colour refresh (Release 4, D50) | S | done |
+| US-223 | Light-blue tinted application shell | Light theme colour refresh (Release 4, D50) | S | done |
+| US-224 | Blue emphasis on what waits for the user | Light theme colour refresh (Release 4, D50) | S | done |
+| US-225 | Blue emphasis on where the user is | Light theme colour refresh (Release 4, D50) | XS | done |
+| US-226 | Blue emphasis in the board structure | Light theme colour refresh (Release 4, D50) | XS | done |
+| US-227 | Colour refresh end to end in both themes | Light theme colour refresh (Release 4, D50) | S | done |
+| US-228 | Formatting toolbar with text formats | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-229 | Lists, blocks and links in the toolbar | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-230 | The toolbar in the Source view | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-231 | Table tools in the toolbar | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-232 | Project images: store and show | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-233 | Insert images from the toolbar, clipboard and drag and drop | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-234 | Section tools: insert required sections, move and delete | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-235 | Next element ID and element references | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-236 | Toolbar in every Markdown editor, also when narrow | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-237 | Formatting toolbar end to end and accessibility | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-238 | Square boxes and pop-ups through three radius tokens | Square corners (Release 4, D52) | M | done |
+| US-239 | Square corners in third-party views and end to end | Square corners (Release 4, D52) | S | done |
+| US-240 | Shared area tabs with remembered selection | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-241 | Specifications: one tab per specification type | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-242 | File chips and a searchable file picker within a tab | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-243 | Collapsible assistance panel in Specifications and Intent | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-244 | Settings as tabs | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-245 | Collapsible chat thread list and thread switcher | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-246 | Setup wizard steps as a stepper on top | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-247 | Index decision status, intent decisions and heading lines | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-248 | Decisions tab: register with filters, search and open at heading | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-249 | New ADR from the register | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-250 | Dashboard card Architecture decisions | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-251 | Go to element with Ctrl/Cmd+P | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-252 | Decisions that apply to a story in the drawer | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-253 | Tabbed layouts and decisions end to end | Tabbed layouts and decisions (Release 4, D53) | S | done |

@@ -301,7 +301,7 @@ export function IntentWorkshop({ session, projectId, sessionId, onClose, onDashb
           </div>
           {editing !== null && draft ? (
             <div className="workshop-editor">
-              <MarkdownDocumentEditor value={editing} onChange={setEditing} label="Intent draft" />
+              <MarkdownDocumentEditor value={editing} onChange={setEditing} label="Intent draft" path={path} />
               <button
                 className="btn btn-primary btn-sm"
                 type="button"

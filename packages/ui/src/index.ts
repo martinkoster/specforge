@@ -13,7 +13,6 @@ export * from './projects/CreateProjectDialog.js';
 export * from './board/KanbanBoard.js';
 export * from './board/KanbanArea.js';
 export * from './specs/ArtifactEditor.js';
-export * from './specs/ArtifactList.js';
 export * from './specs/MarkdownPreview.js';
 export * from './specs/SpecificationsArea.js';
 export * from './settings/AgentSettingsForm.js';

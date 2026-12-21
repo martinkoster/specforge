@@ -46,4 +46,8 @@ describe('US-137 AC-3: corrections are no new scope', () => {
   it('headings in front matter or code blocks do not count', () => {
     expect(addedScope(REQS, `${REQS}\`\`\`md\n## Billing\n### FR-010: Fake\n\`\`\`\n`)).toBeNull();
   });
+
+  it('US-249: a new ADR records a decision, not new scope', () => {
+    expect(addedScope(REQS, `${REQS}\n### ADR-003: Use tabs\n**Status**: Proposed (2026-12-21)\n**Context**:\n`)).toBeNull();
+  });
 });

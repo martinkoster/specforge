@@ -6,7 +6,7 @@ import { UsageWidget } from './UsageWidget.js';
 import { IdeaInbox } from '../features/IdeaInbox.js';
 import { SpecHistory } from '../features/SpecHistory.js';
 import { EmptyState, Menu, PageHeader, Skeleton, StatusBadge } from '../components/index.js';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { COLUMN_LABELS } from '../board/types.js';
@@ -16,6 +16,9 @@ import type { SetupTarget } from './SetupChecklist.js';
 import { FocusZone } from './FocusZone.js';
 import { markFirstScreen } from '../splash.js';
 import { ChatCard, type ChatTarget } from './ChatCard.js';
+import type { DecisionsRequest } from './DecisionsCard.js';
+// US-250: a chunk of its own (the start chunk stays within the US-147 budget).
+const DecisionsCard = lazy(() => import('./DecisionsCard.js').then((m) => ({ default: m.DecisionsCard })));
 
 type Dashboard = QueryOutput<'dashboard.get'>;
 type NextStep = NonNullable<QueryOutput<'shell.state'>['nextStep']>;
@@ -63,6 +66,8 @@ export interface DashboardAreaProps {
   onEditSpecs?(): void;
   /** Opens a feature page (US-084). */
   onOpenFeature?(featureId: string): void;
+  /** US-250: the decision register (at an ADR) or the decision review; without it the card is not shown. */
+  onOpenDecisions?(request: DecisionsRequest): void;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -158,6 +163,7 @@ export function DashboardArea({
   onAddFeature,
   onEditSpecs,
   onOpenFeature,
+  onOpenDecisions,
   onCaptureIdea,
   onTurnIdeaIntoFeature,
   onCreateBaseline,
@@ -361,6 +367,11 @@ export function DashboardArea({
               onTurnIntoFeature={onTurnIdeaIntoFeature}
               refreshKey={refreshKey}
             />
+          )}
+          {onOpenDecisions && data?.decisions && (
+            <Suspense fallback={null}>
+              <DecisionsCard summary={data.decisions} onOpen={onOpenDecisions} />
+            </Suspense>
           )}
           <UsageWidget session={session} projectId={projectId} refreshKey={data} />
           {onCreateBaseline && intentApproved && (

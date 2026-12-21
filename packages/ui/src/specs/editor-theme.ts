@@ -38,6 +38,14 @@ export const editorThemeSpec: Record<string, Record<string, string>> = {
   '.cm-deletedText': { backgroundColor: 'var(--danger-subtle)', textDecoration: 'line-through' },
   '.cm-merge-a .cm-changedLine': { backgroundColor: 'var(--danger-subtle)' },
   '.cm-merge-b .cm-changedLine': { backgroundColor: 'var(--success-subtle)' },
+  // Corners (D52): tooltips, autocomplete, panels and collapsed merge lines are square; controls 2 px.
+  '.cm-tooltip': { borderRadius: 'var(--radius-box)' },
+  '.cm-tooltip-autocomplete > ul > li': { borderRadius: 'var(--radius-box)' },
+  '.cm-panels': { borderRadius: 'var(--radius-box)' },
+  '.cm-collapsedLines': { borderRadius: 'var(--radius-box)' },
+  '.cm-button': { borderRadius: 'var(--radius-control)', backgroundImage: 'none' },
+  '.cm-textfield': { borderRadius: 'var(--radius-control)' },
+  '.cm-foldPlaceholder': { borderRadius: 'var(--radius-control)' },
 };
 
 const markdownHighlight = HighlightStyle.define([

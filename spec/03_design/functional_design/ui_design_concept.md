@@ -39,7 +39,7 @@ Components use semantic names; the two themes map them to concrete values. All p
 | `--text-muted` | Secondary text, labels | `#4b5563` | `#a1a1aa` |
 | `--text-subtle` | Hints, timestamps, placeholders | `#556170` | `#8e8e98` |
 | `--accent` | Primary button, filled emphasis (chips, counts), selection marker | `#1a6fd1` | `#1f6fd6` |
-| `--accent-hover` | Primary button hover | `#155cb0` | `#3a84e6`¹ |
+| `--accent-hover` | Primary button hover; expanded focus chip | `#155cb0` | `#1a62c4` |
 | `--accent-text` | Links, accent text, active nav label, active tab | `#0f5bb5` | `#8cc2ff` |
 | `--accent-subtle` | Accent-tinted backgrounds (focus zone, drop targets) | `#e3eefb` | `#0f2540` |
 | `--on-accent` | Text on `--accent` | `#ffffff` | `#ffffff` |
@@ -51,7 +51,6 @@ Components use semantic names; the two themes map them to concrete values. All p
 
 Light values revised with D50 (2026-12-20; before: neutral greys `#ffffff` / `#f7f7f8`, indigo accent `#4f46e5`, blue info `#0369a1`). Checked: every text token and status colour ≥ 5.2:1 on `--bg`, `--bg-subtle`, `--surface`, `--surface-selected` and `--accent-subtle`; white on `--accent` 4.95:1 (light) / 4.88:1 (dark); `--focus` ≥ 4.3:1 and `--border-strong` ≥ 3.6:1 on every light background.
 
-¹ Hover only — the label stays readable because hover is never the only state.
 
 Additional tokens (added with US-069): `--review` / `--review-subtle` (story state *Review*, light `#7e22ce` / `#faf5ff`, dark `#d8b4fe` / `#2e1065`), `--overlay` (dialog backdrop, `rgb(0 0 0 / 0.4)` / `0.6`), `--highlight` / `--highlight-strong` (log search match / current match), `--epic-0` … `--epic-7` (categorical epic colours, used only for borders and markers, never as text), `--weight-regular|medium|semibold`. With US-076: `--ansi-red|green|yellow|blue|magenta|cyan` (run-log ANSI colours; each ≥ 4.5:1 on `--bg-subtle` in both themes, verified by a unit test).
 

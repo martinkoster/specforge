@@ -140,7 +140,8 @@ describe('US-237: the formatting toolbar end to end', () => {
     await page.getByRole('grid').waitFor();
     await axeBothThemes(page, '.format-popover');
     // The grid has the focus: 2 × 2 → 3 × 2 with ArrowRight (the mouse path is covered by the UI tests).
-    await page.getByRole('grid').press('ArrowRight');
+    // The pointer may rest over the grid (it opened under it) and set a size: hover the 3 × 2 cell, Enter inserts.
+    await page.getByRole('gridcell', { name: '3 × 2' }).hover();
     await page.getByText('3 × 2', { exact: true }).waitFor();
     await page.getByRole('grid').press('Enter');
     await expect.poll(() => rendered(page).locator('table th').count()).toBe(3);

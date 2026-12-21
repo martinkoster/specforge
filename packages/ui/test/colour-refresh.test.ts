@@ -73,6 +73,8 @@ describe('US-222 AC-2: contrast of every text token on every background (NFR-020
       }
     }
     expect(contrast(theme['--on-accent']!, theme['--accent']!)).toBeGreaterThanOrEqual(4.5);
+    // The hover colour is also a lasting state (an expanded focus chip), so white stays readable on it.
+    expect(contrast(theme['--on-accent']!, theme['--accent-hover']!), '--on-accent on --accent-hover').toBeGreaterThanOrEqual(4.5);
     for (const bg of ['--bg', '--bg-subtle', '--surface', '--chrome-top']) {
       expect(contrast(theme['--focus']!, theme[bg]!), `--focus on ${bg}`).toBeGreaterThanOrEqual(3);
       expect(contrast(theme['--border-strong']!, theme[bg]!), `--border-strong on ${bg}`).toBeGreaterThanOrEqual(3);

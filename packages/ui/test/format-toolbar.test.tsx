@@ -167,6 +167,8 @@ describe('US-228 AC-2/AC-3: icon buttons with names, tooltips and the state at t
     expect((screen.getByRole('combobox', { name: 'Block type' }) as HTMLSelectElement).value).toBe('paragraph');
     await m.user.click(button('Bold'));
     await waitFor(() => expect(button('Bold').getAttribute('aria-pressed')).toBe('true'));
+    // The bold change is reported debounced: wait for it before counting reports below.
+    await waitFor(() => expect(last(m)).toContain('**Old**'));
     select(m, 'Story', true);
     await waitFor(() => expect((screen.getByRole('combobox', { name: 'Block type' }) as HTMLSelectElement).value).toBe('h1'));
     expect(button('Indent').getAttribute('aria-disabled')).toBe('true');

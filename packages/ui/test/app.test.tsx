@@ -19,6 +19,7 @@ beforeAll(async () => {
     import('../src/settings/SettingsArea.js'),
     import('../src/executions/ExecutionsArea.js'),
     import('../src/features/FeatureWizard.js'),
+    import('../src/setup/SetupWizard.js'),
   ]);
 }, 120_000);
 

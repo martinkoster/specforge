@@ -34,7 +34,7 @@ import type { ImportPreview } from './projects/import-format.js';
 import { ADOPT_HINT, CreateProjectDialog } from './projects/CreateProjectDialog.js';
 import { StartWizard, type RecentProject } from './projects/StartWizard.js';
 import type { ThemeBridge } from './settings/AppearanceSettings.js';
-import { SetupWizard, type OpenConsole } from './setup/SetupWizard.js';
+import type { OpenConsole } from './setup/SetupWizard.js';
 import { AppShell, AREAS, type Area, type ShellState } from './shell/AppShell.js';
 import { SetupChecklist, type SetupTarget } from './dashboard/SetupChecklist.js';
 import { SpecLayoutContext } from './specs/spec-layout-context.js';
@@ -74,6 +74,8 @@ function CaptureIdeaDialog(props: ComponentProps<typeof LazyCaptureIdeaDialog>) 
   return <Loaded {...props} />;
 }
 const ChatArea = lazy(() => import('./chat/ChatArea.js').then((m) => ({ default: m.ChatArea })));
+// The setup wizard is only needed on a first start or from Settings: its own chunk (US-147 start-chunk budget).
+const SetupWizard = lazy(() => import('./setup/SetupWizard.js').then((m) => ({ default: m.SetupWizard })));
 const GoToElement = lazy(() => import('./shell/GoToElement.js').then((m) => ({ default: m.GoToElement })));
 
 const EMPTY_STATE: ShellState = {
@@ -623,36 +625,40 @@ export function App({
 
   if (showSetup && status === 'connected') {
     return (
-      <SetupWizard
-        session={session}
-        {...(openConsole ? { openConsole } : {})}
-        startAtFirstIncomplete={setupAtFirstIncomplete}
-        {...(setupFromSettings?.step ? { initialStep: setupFromSettings.step } : {})}
-        {...(setupFromSettings
-          ? {
-              onClose: () => {
-                setShowSetup(false);
-                setSetupFromSettings(null);
-                void session
-                  .client()
-                  .command('capabilities.refresh', {})
-                  .then(setCapabilities, () => undefined);
-                void refresh().catch(() => undefined);
-              },
-            }
-          : {})}
-        onDone={() => {
-          setShowSetup(false);
-          setSetupAtFirstIncomplete(false);
-          setSetupFromSettings(null);
-          void session
-            .client()
-            .command('capabilities.refresh', {})
-            .then(setCapabilities, () => undefined);
-          setActive(setupFromSettings ? 'settings' : 'dashboard');
-          void refresh().catch(() => undefined);
-        }}
-      />
+      <LoadBoundary>
+        <Suspense fallback={<Skeleton label="Loading the setup" lines={4} />}>
+          <SetupWizard
+            session={session}
+            {...(openConsole ? { openConsole } : {})}
+            startAtFirstIncomplete={setupAtFirstIncomplete}
+            {...(setupFromSettings?.step ? { initialStep: setupFromSettings.step } : {})}
+            {...(setupFromSettings
+              ? {
+                  onClose: () => {
+                    setShowSetup(false);
+                    setSetupFromSettings(null);
+                    void session
+                      .client()
+                      .command('capabilities.refresh', {})
+                      .then(setCapabilities, () => undefined);
+                    void refresh().catch(() => undefined);
+                  },
+                }
+              : {})}
+            onDone={() => {
+              setShowSetup(false);
+              setSetupAtFirstIncomplete(false);
+              setSetupFromSettings(null);
+              void session
+                .client()
+                .command('capabilities.refresh', {})
+                .then(setCapabilities, () => undefined);
+              setActive(setupFromSettings ? 'settings' : 'dashboard');
+              void refresh().catch(() => undefined);
+            }}
+          />
+        </Suspense>
+      </LoadBoundary>
     );
   }
 

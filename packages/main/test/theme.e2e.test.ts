@@ -21,6 +21,8 @@ const followNativeTheme = (page: Page) => page.emulateMedia({ colorScheme: null 
 
 async function openAppearance(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Settings' }).click();
+  // US-244: Settings sections are tabs.
+  await page.getByRole('tab', { name: 'Appearance' }).click();
   await page.getByRole('radiogroup', { name: 'Theme' }).waitFor();
 }
 

@@ -211,7 +211,7 @@ describe('US-213: story drawer end to end', () => {
     const attached = page.getByRole('list', { name: 'Attached context' });
     await attached.waitFor({ timeout: 30_000 });
     expect(await attached.textContent()).toContain(`spec/04_user_stories/${FILES[4]}`);
-    await page.getByRole('button', { name: 'US-004: Receipt' }).waitFor();
+    await page.getByRole('button', { name: 'US-004: Receipt', exact: true }).waitFor();
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Message');
     expect(await page.getByRole('log', { name: 'Messages' }).locator('li').count()).toBe(0);
   }, 420_000);

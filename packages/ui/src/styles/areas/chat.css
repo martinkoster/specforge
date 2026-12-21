@@ -18,6 +18,38 @@
     background: var(--surface);
   }
 
+  /* US-245 (D53): the thread list collapses to a 48 px rail; the conversation takes the freed width. */
+  .chat-layout.threads-collapsed {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .chat-threads-rail {
+    align-items: center;
+    padding: var(--space-1) 0;
+    background: var(--bg-subtle);
+  }
+
+  .chat-threads-head {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .chat-thread-header {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--space-2);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .chat-switcher-button {
+    gap: var(--space-2);
+    max-width: 40rem;
+    font-weight: var(--weight-semibold);
+  }
+
   .chat-threads ul {
     display: flex;
     flex-direction: column;

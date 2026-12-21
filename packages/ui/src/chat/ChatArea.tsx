@@ -4,7 +4,10 @@
 // its own navigation area: thread list on the left, the conversation at full width on the right.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandOutput, QueryOutput } from '@specforge/ipc-contract';
-import { Dialog, PageHeader } from '../components/index.js';
+import { Dialog, PageHeader, Tooltip } from '../components/index.js';
+import { Icon } from '../components/icons.js';
+import { PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react';
+import { ThreadSwitcher } from './ThreadSwitcher.js';
 import type { CoreSession } from '../core/core-session.js';
 import { DiffView } from '../review/DiffView.js';
 
@@ -228,6 +231,29 @@ const lastUsed = (at: string) => {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
 };
 
+const THREADS_KEY = 'specforge.chatThreads';
+
+/** US-245 AC-1: the thread list is open or a rail, remembered per user. */
+function useThreadList(): [boolean, () => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(THREADS_KEY) !== 'collapsed';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () =>
+    setOpen((was) => {
+      try {
+        localStorage.setItem(THREADS_KEY, was ? 'collapsed' : 'open');
+      } catch {
+        // Storage unavailable: the state lasts for this session only.
+      }
+      return !was;
+    });
+  return [open, toggle];
+}
+
 export function ChatArea({
   session,
   projectId,
@@ -254,6 +280,7 @@ export function ChatArea({
   const [streaming, setStreaming] = useState<{ runId: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focusInput, setFocusInput] = useState(false);
+  const [listOpen, toggleList] = useThreadList();
   const input = useRef<HTMLTextAreaElement>(null);
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
 
@@ -349,32 +376,68 @@ export function ChatArea({
       <PageHeader title="Chat" description="Ask the agent about this project, or let it change specifications and code." />
       {disabled && <p className="field-hint chat-disabled">Complete setup to chat with the agent</p>}
       {error && <p role="alert">{error}</p>}
-      <div className="chat-layout">
-        <nav aria-label="Chat threads" className="chat-threads">
-          <button className="btn btn-secondary" type="button" onClick={() => void createThread().catch(fail)}>
-            New thread
-          </button>
-          <ul>
-            {threads.map((t) => {
-              const used = lastUsed(t.updatedAt);
-              return (
-                <li key={t.id}>
-                  <button
-                    className="btn btn-ghost chat-thread"
-                    type="button"
-                    aria-current={t.id === current ? 'true' : undefined}
-                    onClick={() => open(t.id)}
-                  >
-                    {t.title}
-                  </button>
-                  {used && <span className="field-hint">Last used {used}</span>}
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+      <div className={listOpen ? 'chat-layout' : 'chat-layout threads-collapsed'}>
+        {!listOpen ? (
+          <nav aria-label="Chat threads" className="chat-threads chat-threads-rail">
+            <Tooltip content="Show threads">
+              <button className="btn btn-ghost btn-icon" type="button" aria-label="Show threads" aria-expanded={false} onClick={toggleList}>
+                <Icon icon={PanelLeftOpen} />
+              </button>
+            </Tooltip>
+            <Tooltip content="New thread">
+              <button
+                className="btn btn-ghost btn-icon"
+                type="button"
+                aria-label="New thread"
+                onClick={() => void createThread().catch(fail)}
+              >
+                <Icon icon={Plus} />
+              </button>
+            </Tooltip>
+          </nav>
+        ) : (
+          <nav aria-label="Chat threads" className="chat-threads">
+            <div className="chat-threads-head">
+              <button className="btn btn-secondary" type="button" onClick={() => void createThread().catch(fail)}>
+                New thread
+              </button>
+              <Tooltip content="Hide threads">
+                <button
+                  className="btn btn-ghost btn-icon"
+                  type="button"
+                  aria-label="Hide threads"
+                  aria-expanded={true}
+                  onClick={toggleList}
+                >
+                  <Icon icon={PanelLeftClose} />
+                </button>
+              </Tooltip>
+            </div>
+            <ul>
+              {threads.map((t) => {
+                const used = lastUsed(t.updatedAt);
+                return (
+                  <li key={t.id}>
+                    <button
+                      className="btn btn-ghost chat-thread"
+                      type="button"
+                      aria-current={t.id === current ? 'true' : undefined}
+                      onClick={() => open(t.id)}
+                    >
+                      {t.title}
+                    </button>
+                    {used && <span className="field-hint">Last used {used}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
         {current ? (
           <section aria-label="Thread" className="chat-thread-view">
+            <header className="chat-thread-header">
+              <ThreadSwitcher threads={threads} currentId={current} onOpen={open} onNewThread={() => void createThread().catch(fail)} />
+            </header>
             {(threads.find((t) => t.id === current)?.contextPaths?.length ?? 0) > 0 && (
               <ul aria-label="Attached context" className="chat-context">
                 {threads

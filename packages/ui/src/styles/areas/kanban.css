@@ -757,4 +757,39 @@
     color: var(--text-muted);
     font-size: var(--text-sm);
   }
+
+  /* US-252 (D53): decisions that apply to the story, as chips in the drawer. */
+  .decision-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .decision-chip {
+    padding: 2px var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .decision-chip:hover {
+    background: var(--surface-hover);
+  }
+
+  .decision-chip:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .decision-chip-proposed {
+    border-color: var(--warning);
+    background: var(--warning-subtle);
+    color: var(--warning);
+  }
 }

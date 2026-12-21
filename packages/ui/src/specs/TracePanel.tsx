@@ -118,7 +118,7 @@ export function TracePanel({ session, projectId, elements, onNavigate, root }: T
   );
 
   return (
-    <section aria-label="Trace" className="trace-panel">
+    <section aria-label="Trace" className="trace-panel" data-assist="trace">
       <h3>Trace</h3>
       {error && <p role="alert">{error}</p>}
       {stack.length > 0 ? (

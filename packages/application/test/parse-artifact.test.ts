@@ -70,8 +70,8 @@ describe('US-020 AC-1: parse front-matter, element headings and trace links', ()
     expect(parsed.kind).toBe('requirements');
     expect(parsed.approval).toBe('draft');
     expect(parsed.elements).toEqual([
-      { id: 'FR-001', type: 'fr', title: 'Create a project', anchor: 'fr-001-create-a-project' },
-      { id: 'FR-002', type: 'fr', title: 'Reopen projects', anchor: 'fr-002-reopen-projects' },
+      { id: 'FR-001', type: 'fr', title: 'Create a project', anchor: 'fr-001-create-a-project', line: 6 },
+      { id: 'FR-002', type: 'fr', title: 'Reopen projects', anchor: 'fr-002-reopen-projects', line: 8 },
     ]);
   });
 
@@ -281,5 +281,57 @@ describe('US-209 AC-3 / US-210 AC-4: split stories in the index', () => {
     );
     expect(part.story).toMatchObject({ splitFrom: 'US-010' });
     expect(part.elements[0]!.title).toBe('Form');
+  });
+});
+
+describe('US-247: decision elements and heading lines', () => {
+  const DESIGN = [
+    '---',
+    'kind: design',
+    '---',
+    '# Architecture',
+    '',
+    '### ADR-001: Electron',
+    '**Status**: Accepted (2026-10-13)',
+    '**Context**: desktop.',
+    '',
+    '### ADR-002: Proposed thing',
+    '**Status**: Proposed',
+    '#### Notes',
+    '### UC-001: Not an ADR',
+  ].join('\n');
+
+  it('AC-2: every heading element carries its file line; ADRs carry status and date', () => {
+    const parsed = parseArtifact('spec/03_design/c4.md', DESIGN);
+    const byId = Object.fromEntries(parsed.elements.map((e) => [e.id, e]));
+    expect(byId['ADR-001']).toMatchObject({ type: 'adr', line: 6, decisionStatus: 'accepted', decisionDate: '2026-10-13' });
+    expect(byId['ADR-002']).toMatchObject({ line: 10, decisionStatus: 'proposed', decisionDate: null });
+    expect(byId['UC-001']).toMatchObject({ line: 13 });
+    expect(byId['UC-001']!.decisionStatus).toBeUndefined();
+  });
+
+  it('AC-3: rows of the intent decisions table become decision elements with their references', () => {
+    const intent = [
+      '# Intent',
+      '## 13. Decisions',
+      '| # | Decision | Rationale | Impact |',
+      '|---|---|---|---|',
+      '| D1 | Electron (2026-10-13) | Desktop app. | ADR-001 |',
+      '| D2 | Old choice | Superseded by D3. | FR-002 |',
+    ].join('\n');
+    const parsed = parseArtifact('spec/01_intent/intent.md', intent, { specRoot: 'spec', mapping: null });
+    const decisions = parsed.elements.filter((e) => e.type === 'decision');
+    expect(decisions).toEqual([
+      { id: 'D1', type: 'decision', title: 'Electron', anchor: null, line: 5, decisionStatus: 'accepted', decisionDate: '2026-10-13' },
+      { id: 'D2', type: 'decision', title: 'Old choice', anchor: null, line: 6, decisionStatus: 'superseded', decisionDate: null },
+    ]);
+    expect(parsed.links).toEqual(
+      expect.arrayContaining([
+        { source: 'D1', target: 'ADR-001' },
+        { source: 'D2', target: 'FR-002' },
+      ]),
+    );
+    // Decision rows elsewhere than the intent are no elements.
+    expect(parseArtifact('spec/02_requirements/fr.md', intent, { specRoot: 'spec', mapping: null }).elements).toEqual([]);
   });
 });

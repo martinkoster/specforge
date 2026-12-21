@@ -3,7 +3,7 @@
 // (US-029, UC-032); proposals are reviewed with the Review-changes dialog (US-027).
 import { RunQuestionsChip } from '../questions/QuestionChips.js';
 import { StatusBadge, type Tone } from '../components/index.js';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { QueryOutput } from '@specforge/ipc-contract';
 import type { CoreSession } from '../core/core-session.js';
 import { ReviewChangesDialog, type SpecReview, keepError, type KeepOptions } from './ReviewChangesDialog.js';
@@ -48,6 +48,8 @@ export interface ArtifactAiPanelProps {
   aiDisabledReason?: string | null;
   /** Open findings changed (header badge of the editor, US-029 AC-4). */
   onOpenCount?(count: number): void;
+  /** US-243 AC-4: results arrived for this file (quality findings, a refinement to review): the panel opens there. */
+  onActivity?(section: 'quality' | 'refine'): void;
 }
 
 export function FindingItem({
@@ -118,6 +120,7 @@ export function ArtifactAiPanel({
   onChanged,
   aiDisabledReason = null,
   onOpenCount,
+  onActivity,
 }: ArtifactAiPanelProps) {
   const [section, setSection] = useState('');
   const [instruction, setInstruction] = useState('');
@@ -127,6 +130,8 @@ export function ArtifactAiPanel({
   const [review, setReview] = useState<SpecReview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const onActivityRef = useRef(onActivity);
+  onActivityRef.current = onActivity;
 
   const loadFindings = useCallback(async () => {
     const loaded = await session.client().query('quality.findings', { projectId, path });
@@ -140,10 +145,12 @@ export function ArtifactAiPanel({
       client.subscribe('quality.checked', (e) => {
         if (e.projectId !== projectId || e.path !== path) return;
         setChecking(null);
+        onActivityRef.current?.('quality');
         void loadFindings().catch(() => undefined);
       }),
       client.subscribe('spec.reviewReady', (e) => {
         if (e.projectId !== projectId || e.runId !== proposal) return;
+        onActivityRef.current?.('refine');
         void client.query('specs.review', { runId: e.runId }).then(setReview).catch(fail);
       }),
     ];
@@ -180,7 +187,7 @@ export function ArtifactAiPanel({
   useEffect(() => onOpenCount?.(open), [open, onOpenCount]);
   const disabled = aiDisabledReason !== null;
   return (
-    <section className="artifact-ai" aria-label="AI actions">
+    <section className="artifact-ai" aria-label="AI actions" data-assist="quality">
       {error && <p role="alert">{error}</p>}
       <h3>
         Quality <StatusBadge status={open > 0 ? 'warning' : 'ok'} label={open === 1 ? '1 open finding' : `${open} open findings`} />
@@ -224,7 +231,7 @@ export function ArtifactAiPanel({
           ))}
         </ul>
       )}
-      <h3>Refine with AI</h3>
+      <h3 data-assist="refine">Refine with AI</h3>
       <label>
         Section
         <select className="select" aria-label="Section" value={section} onChange={(e) => setSection(e.target.value)}>

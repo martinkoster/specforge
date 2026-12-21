@@ -116,25 +116,38 @@ export interface ElementHit {
   title: string;
   /** The artifact's file name without extension (requirements, use cases, a story file …). */
   kind: string;
+  /** US-247: the element type (`fr`, `uc`, `adr`, `decision`, `story` …). */
+  type: string;
   path: string;
+  /** US-247: line of the element's heading in the file, when known. */
+  line: number | null;
 }
 
 /** US-235 AC-3: elements whose id or title contain every word of the query; exact and prefix id matches first. */
 export function searchElements(
-  elements: readonly { id: string; title: string; path: string }[],
+  elements: readonly { id: string; title: string; path: string; type?: string; line?: number | null }[],
   query: string,
   limit: number,
+  kinds?: readonly string[],
 ): ElementHit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const q = query.trim().toLowerCase();
   const rank = (e: { id: string }) => (e.id.toLowerCase() === q ? 0 : e.id.toLowerCase().startsWith(q) ? 1 : 2);
   return elements
+    .filter((e) => !kinds || kinds.includes(e.type ?? ''))
     .filter((e) => {
       const text = `${e.id} ${e.title}`.toLowerCase();
       return words.every((w) => text.includes(w));
     })
     .sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id, 'en', { numeric: true }))
     .slice(0, limit)
-    .map((e) => ({ id: e.id, title: e.title, kind: e.path.slice(e.path.lastIndexOf('/') + 1).replace(/\.md$/, ''), path: e.path }));
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      kind: e.path.slice(e.path.lastIndexOf('/') + 1).replace(/\.md$/, ''),
+      type: e.type ?? 'other',
+      path: e.path,
+      line: e.line ?? null,
+    }));
 }

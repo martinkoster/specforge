@@ -2,13 +2,15 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
 import { IpcError, type ContractHandlers, type QueryOutput } from '@specforge/ipc-contract';
 import { ClarificationPanel } from '../src/intent/ClarificationPanel.js';
 import { IntentArea } from '../src/intent/IntentArea.js';
 import { closeFakeCores, fakeCoreWithEvents } from './fake-core.js';
 
+// The tests work in the assistance panel (US-243 collapses it by default).
+beforeEach(() => localStorage.setItem('specforge.assistPanel', 'open'));
 afterEach(() => {
   cleanupChecked();
   closeFakeCores();
@@ -220,5 +222,24 @@ describe('US-028 AC-1: editing and approving the intent', () => {
     render(<IntentArea session={session} projectId="p1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Write intent myself' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('already exists');
+  });
+});
+
+describe('US-251 AC-3: an intent element from Go to element', () => {
+  beforeAll(async () => {
+    await import('../src/markdown/milkdown.js');
+  });
+  it('scrolls the intent to the element once it is loaded', { timeout: 60_000 }, async () => {
+    const { session } = await fakeCoreWithEvents({
+      'artifact.read': async () => ({ content: '---\nkind: intent\n---\n# Intent\n\n## D5: Desktop\n\nText.\n', hash: 'h1' }),
+      'artifacts.list': async () => [{ kind: 'intent', label: 'Intent', artifacts: [{ path: INTENT, approval: 'draft', invalid: null }] }],
+      'workshop.current': async () => null,
+      'clarify.current': async () => null,
+    });
+    const shown = vi.fn();
+    render(<IntentArea session={session} projectId="p1" focusElement={{ id: 'D5', line: 6 }} onFocusShown={shown} />);
+    const rendered = await screen.findByRole('textbox', { name: `Edit ${INTENT}` }, { timeout: 15_000 });
+    expect(shown).toHaveBeenCalled();
+    await vi.waitFor(() => expect(rendered.querySelector('.rendered-focus')).toHaveTextContent('D5: Desktop'), { timeout: 15_000 });
   });
 });

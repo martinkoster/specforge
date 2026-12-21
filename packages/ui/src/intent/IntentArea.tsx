@@ -3,8 +3,10 @@
 // refinement, the clarification dialogue and the codebase analysis of adopted projects (US-080).
 // Release 3: *Write intent myself* or *Develop with AI* — the intent workshop (US-128, UF-20), resumable while open.
 import { useBaselines } from '../specs/use-baselines.js';
-import { FilePen, Sparkles } from 'lucide-react';
+import { FilePen, ListChecks, MessagesSquare, Sparkles } from 'lucide-react';
 import { PageHeader, Skeleton, StartCard } from '../components/index.js';
+// Imported directly (not through the barrel): keeps them out of the start chunk (US-147).
+import { AssistColumn, AssistToggle, useAssistPanel } from '../components/AssistRail.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
 import { ArtifactAiPanel, headingLine } from '../specs/ArtifactAiPanel.js';
@@ -27,6 +29,9 @@ export interface IntentAreaProps {
   /** US-129: open the current workshop session right away (Resume from the dashboard). */
   resumeWorkshop?: boolean;
   onResumed?(): void;
+  /** US-251: scrolls the intent to this element (*Go to element*). */
+  focusElement?: { id: string; line: number | null } | null;
+  onFocusShown?(): void;
 }
 
 export function IntentArea({
@@ -38,7 +43,11 @@ export function IntentArea({
   onDashboard,
   resumeWorkshop = false,
   onResumed,
+  focusElement = null,
+  onFocusShown,
 }: IntentAreaProps) {
+  /** US-243: the assistance panel (collapsed to a rail by default, per user). */
+  const assist = useAssistPanel();
   // US-078: the intent lives below the project's specification root.
   const INTENT_PATH = useSpecLayout().intentPath;
   const [doc, setDoc] = useState<{ content: string; hash: string } | null | undefined>(undefined);
@@ -79,6 +88,16 @@ export function IntentArea({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // US-251: once the intent is loaded, scroll to the requested element.
+  const focusShown = useRef(onFocusShown);
+  focusShown.current = onFocusShown;
+  useEffect(() => {
+    if (!focusElement || !doc) return;
+    const line = focusElement.line ?? headingLine(doc.content, focusElement.id);
+    if (line !== null) setFocus((f) => ({ line, seq: (f?.seq ?? 0) + 1 }));
+    focusShown.current?.();
+  }, [focusElement, doc]);
 
   const developWithAi = async () => {
     if (workshop) return setWorkshopOpen(workshop.id);
@@ -160,8 +179,9 @@ export function IntentArea({
           )}
         </section>
       ) : (
-        <div className="intent-layout">
+        <div className={assist.open ? 'intent-layout assist-open' : 'intent-layout'}>
           <ArtifactEditor
+            headerExtra={<AssistToggle state={assist} />}
             key={doc.hash}
             path={INTENT_PATH}
             initial={doc}
@@ -186,7 +206,14 @@ export function IntentArea({
               return result;
             }}
           />
-          <div className="intent-side">
+          <AssistColumn
+            state={assist}
+            items={[
+              { id: 'clarify', label: 'Clarify with AI', icon: MessagesSquare },
+              { id: 'quality', label: 'Quality check', icon: ListChecks, count: openFindings },
+              { id: 'refine', label: 'Refine with AI', icon: Sparkles },
+            ]}
+          >
             <ClarificationPanel
               session={session}
               projectId={projectId}
@@ -206,8 +233,9 @@ export function IntentArea({
                 if (line !== null) setFocus((f) => ({ line, seq: (f?.seq ?? 0) + 1 }));
               }}
               onChanged={() => void load()}
+              onActivity={(section) => assist.openAt(section)}
             />
-          </div>
+          </AssistColumn>
         </div>
       )}
     </div>

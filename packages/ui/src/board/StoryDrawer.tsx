@@ -3,6 +3,7 @@
 // slides in at 640 px, can be resized (stored per machine) and maximised, with the tabs *Details* (properties, sections
 // edited inline for Backlog/Ready stories, Blocked marker, dependencies), *Activity* (status, queue, stage timeline,
 // review — US-043, US-057, US-171) and *Trace* (US-034, US-058). Unsaved section edits are guarded.
+import type { DecisionTarget } from './StoryDetailsTab.js';
 import { addedScope } from '@specforge/domain';
 import { Pencil } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
@@ -42,6 +43,8 @@ export interface StoryDrawerProps {
   onDirtyChange?(dirty: boolean): void;
   /** Opens a file in the Specifications area. */
   onOpenArtifact?(path: string): void;
+  /** US-252: opens a decision (ADR / intent decision) at its heading. */
+  onOpenElement?(target: DecisionTarget): void;
   /** Opens the feature wizard pre-filled (rework flow, US-206 AC-3; new scope, FR-114). */
   onCreateFeature?(text: string): void;
   /** US-211: *Ask in chat* — a new chat thread with the story attached. */
@@ -157,6 +160,7 @@ export function StoryDrawer({
   projectId,
   onDirtyChange,
   onOpenArtifact,
+  onOpenElement,
   onCreateFeature,
   onOpenStory,
   onAskInChat,
@@ -484,6 +488,7 @@ export function StoryDrawer({
                 outlined={ai.outlined}
                 sectionActions={ai.sectionActions}
                 {...(onOpenArtifact && details ? { onOpenArtifact: () => onOpenArtifact(details.path) } : {})}
+                {...(onOpenElement ? { onOpenElement } : {})}
                 {...(onOpenStory ? { onOpenStory } : {})}
                 onRequestCorrections={() => setTab('activity')}
                 {...(onCreateFeature

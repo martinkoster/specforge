@@ -3,13 +3,18 @@
 // US-078 AC-3: areas use the project's specification root and show paths relative to it.
 import { render, screen } from '@testing-library/react';
 import { specLayout } from '@specforge/domain';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { IntentArea } from '../src/intent/IntentArea.js';
-import { ArtifactList } from '../src/specs/ArtifactList.js';
+import { FileChoice } from '../src/specs/FileChoice.js';
 import { SpecificationsArea } from '../src/specs/SpecificationsArea.js';
 import { SpecLayoutContext } from '../src/specs/spec-layout-context.js';
 import { closeFakeCores, fakeCoreWithEvents } from './fake-core.js';
 import { cleanupChecked } from './styled-controls.js';
+
+// The rendered editor loads lazily; loading it up front keeps it from finishing after the environment is torn down.
+beforeAll(async () => {
+  await import('../src/markdown/milkdown.js');
+}, 60_000);
 
 afterEach(() => {
   cleanupChecked();
@@ -39,20 +44,14 @@ describe('US-078 AC-3: specification root in the UI', () => {
   it('lists artifacts with root-relative paths as tooltips', () => {
     render(
       <SpecLayoutContext.Provider value={specLayout('docs/spec')}>
-        <ArtifactList
-          groups={[
-            {
-              kind: 'requirements',
-              label: 'Requirements',
-              artifacts: [{ path: 'docs/spec/02_requirements/fr.md', approval: 'draft', invalid: null }],
-            },
-          ]}
+        <FileChoice
+          files={[{ path: 'docs/spec/02_requirements/fr.md', approval: 'draft', invalid: null }]}
           selected={null}
           onSelect={() => undefined}
         />
       </SpecLayoutContext.Provider>,
     );
-    expect(screen.getByRole('button', { name: 'fr.md' })).toHaveAttribute('title', '02_requirements/fr.md');
+    expect(screen.getByRole('tab', { name: 'fr.md' })).toHaveAttribute('title', '02_requirements/fr.md');
   });
 });
 
@@ -77,8 +76,8 @@ describe('US-078 AC-3: phase filter of the Specifications area', () => {
         <SpecificationsArea session={session} projectId="p1" phase="requirements" />
       </SpecLayoutContext.Provider>,
     );
-    expect(await screen.findByRole('button', { name: 'fr.md' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'other.md' })).toBeNull();
+    expect(await screen.findByRole('tab', { name: 'fr.md' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'other.md' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'c4.md' })).toBeNull();
   });
 });

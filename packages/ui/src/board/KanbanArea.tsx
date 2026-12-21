@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Kanban area: the open project's board (or dependency graph) from the core; moves, Re-check and dependency edits
 // (US-038, US-041, US-043, US-040).
+import type { DecisionTarget } from './StoryDetailsTab.js';
 import { Skeleton } from '../components/index.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { CoreSession } from '../core/core-session.js';
@@ -38,6 +39,8 @@ export interface KanbanAreaProps {
   onReviewEpicClosed?(): void;
   /** Opens an artifact from the trace of a story (US-034). */
   onOpenArtifact?(path: string): void;
+  /** US-252: opens a decision (ADR / intent decision) at its heading. */
+  onOpenElement?(target: DecisionTarget): void;
   /** Opens the feature wizard pre-filled (rework story, new scope from a section edit). */
   onCreateFeature?(text: string): void;
   /** US-211: *Ask in chat* — a new chat thread with the story attached. */
@@ -69,6 +72,7 @@ export function KanbanArea({
   initialReviewEpic = null,
   onReviewEpicClosed,
   onOpenArtifact,
+  onOpenElement,
   onCreateFeature,
   onAskInChat,
   onOpenPending,
@@ -241,6 +245,7 @@ export function KanbanArea({
           session={session}
           projectId={projectId}
           {...(onOpenArtifact ? { onOpenArtifact } : {})}
+          {...(onOpenElement ? { onOpenElement } : {})}
           {...(onCreateFeature ? { onCreateFeature } : {})}
           {...(onAskInChat ? { onAskInChat } : {})}
           {...(onOpenPending ? { onOpenPending } : {})}

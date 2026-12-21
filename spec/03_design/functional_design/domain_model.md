@@ -381,6 +381,12 @@ Persistence column: **WS** = stored in workspace Markdown/YAML (source of truth,
 **Persistence**: DB.
 **Business Rules**: grouped by rule in the decision log; deviations, unknown rule ids and decisions without a rule are highlighted; a result without decisions is shown as *no decisions reported*.
 
+## ArchitectureDecision (derived from the index, Release 4)
+**Description**: An entry of the decision register (D53): an ADR (`ADR-n` heading in a design file) or an intent decision (`Dn` row of the intent's decisions table).
+**Key Attributes**: id, kind (`adr` / `intent`), title, status (`proposed` / `accepted` / `deprecated` / `superseded` / `unknown`), date?, artifactPath, line.
+**Persistence**: Workspace (Markdown) as source of truth; indexed as an Element of type `adr` / `decision` with `decision_status` and `line`.
+**Business Rules**: only the decision review or the user's own edit changes a status — agents may only propose; *New ADR* takes the next free ADR number (deprecated included) and starts as `proposed`; the status of an ADR is read from its `**Status**` line, of an intent decision from its row text (default `accepted`).
+
 ## SkillRule (value object in Skill, Release 4)
 **Key Attributes**: id (unique within the skill, e.g. `IMP-1`), text.
 **Business Rules**: rendered into the prompt with its id; a snapshot is stored per run (RunSkillUse.rules) so decision logs stay readable after the skill changes (NFR-040).

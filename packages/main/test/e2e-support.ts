@@ -240,3 +240,41 @@ export async function axeViolations(page: Page, context: string): Promise<string
     return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}: ${n.failureSummary ?? ''}`));
   }, context);
 }
+
+/** The Specifications type tab names (D53, US-241). */
+export type SpecTabName =
+  'Requirements' | 'Design' | 'Epics & Stories' | 'Test concepts' | 'Decisions' | 'Supporting files' | 'Intent & other';
+
+/** US-253: opens a type tab of the Specifications area (the area must be open). */
+export async function openSpecTab(page: Page, tab: SpecTabName): Promise<void> {
+  await page.getByRole('tablist', { name: 'Specification types' }).getByRole('tab', { name: tab, exact: true }).click();
+}
+
+/** US-253: opens a file in its tab — its chip (≤ 8 files) or the searchable picker (more). */
+export async function openSpecFile(page: Page, tab: SpecTabName, file: string | RegExp): Promise<void> {
+  await openSpecTab(page, tab);
+  const chips = page.getByRole('tablist', { name: 'Files' });
+  const picker = page.locator('.file-picker-button');
+  await chips.or(picker).first().waitFor();
+  if ((await chips.count()) > 0) {
+    await chips.getByRole('tab', typeof file === 'string' ? { name: file, exact: true } : { name: file }).click();
+    return;
+  }
+  await picker.click();
+  await page.getByRole('combobox', { name: 'Search files' }).fill(typeof file === 'string' ? file : file.source.replace(/\\/g, ''));
+  await page.getByRole('listbox', { name: 'Files' }).getByRole('option').first().click();
+}
+
+/**
+ * US-253: starts a generation from a tab's *Generate with AI* panel (expanded first when the tab has files); `target`
+ * names the generation target where the tab offers several (Epics & Stories).
+ */
+export async function generateSpec(page: Page, tab: SpecTabName, target?: string): Promise<void> {
+  await openSpecTab(page, tab);
+  const panel = page.getByRole('region', { name: 'Generate with AI' });
+  const expand = panel.getByRole('button', { name: 'Generate with AI…' });
+  if (await expand.isVisible().catch(() => false)) await expand.click();
+  const select = panel.getByRole('combobox', { name: 'Target' });
+  if (target && (await select.count()) > 0) await select.selectOption({ label: target });
+  await panel.getByRole('button', { name: /^Generate( |$)/ }).click();
+}

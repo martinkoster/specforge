@@ -116,7 +116,9 @@ describe('US-235: element IDs and references', () => {
         id: 'FR-003',
         title: 'Formatting toolbar',
         kind: 'functional_requirements',
+        type: 'fr',
         path: 'spec/02_requirements/functional_requirements.md',
+        line: 8,
       },
     ]);
   });

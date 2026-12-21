@@ -13,6 +13,7 @@ import {
   allowPending,
   closePendingPanel,
   createProject,
+  generateSpec,
   launch,
   moveTo,
   stubFolderPicker,
@@ -86,7 +87,7 @@ describe('US-136: Release 3 journeys end to end', () => {
 
     // Customise the stories skill: extend the base skill, require a "Notes" section.
     await nav(page, 'Settings').click();
-    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Skills' }).click();
+    await page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Skills' }).click();
     await page.getByRole('button', { name: 'User stories', exact: true }).click();
     await page.getByRole('button', { name: 'Customize' }).click();
     await page.getByRole('tab', { name: 'Project skill' }).click();
@@ -100,8 +101,7 @@ describe('US-136: Release 3 journeys end to end', () => {
 
     // Generate the stories: the validation reports the missing section for every story.
     await nav(page, 'Specifications').click();
-    await page.getByRole('combobox', { name: 'Target' }).selectOption({ label: 'User stories' });
-    await page.getByRole('button', { name: 'Generate', exact: true }).click();
+    await generateSpec(page, 'Epics & Stories', 'User stories');
     const draftConfirm = page.getByRole('button', { name: 'Continue anyway' });
     if (await draftConfirm.isVisible().catch(() => false)) await draftConfirm.click();
     const review = page.getByRole('dialog', { name: 'Review changes in spec/04_user_stories' });

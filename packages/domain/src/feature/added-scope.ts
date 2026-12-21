@@ -56,7 +56,8 @@ export function addedScope(before: string, after: string, options: { mainIntent?
   const newTop = newHeadings.filter((h) => h.level <= TOP_LEVEL && !h.id);
   // A renamed section is no new scope: only more top-level sections than before count.
   const addedTop = newTop.length > oldTop.length ? newTop.filter((h) => !oldTop.includes(h.text)) : [];
-  const added = newHeadings.filter((h) => (h.id !== null && !oldIds.has(h.id)) || addedTop.includes(h));
+  // US-249: a new ADR records a decision about existing scope; it adds none.
+  const added = newHeadings.filter((h) => (h.id !== null && !oldIds.has(h.id) && !h.id.startsWith('ADR-')) || addedTop.includes(h));
   const sections: string[] = [];
   let coveredUntil = -1;
   for (const h of added) {

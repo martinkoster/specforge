@@ -1,6 +1,6 @@
 # SpecForge — UI Design Concept
 
-**Last updated:** 2026-12-20  
+**Last updated:** 2026-12-21  
 **Status:** Approved direction (intent D25, light-theme colour refresh D50); implemented by US-069 – US-077, D50 by US-222 – US-227, D51 (formatting toolbar, §8.9) by US-228 – US-237, D52 (square corners, §2.3) by US-238 – US-239  
 **Related:** NFR-020 (accessibility), NFR-033 (visual design system), FR-117 (theme), FR-188 (colour emphasis, D50), ADR-023 (styling technique), `user_flows.md` UF-00 – UF-28; §8 Release 4 patterns (D36–D39)
 
@@ -112,6 +112,7 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 - **Top bar** (`--chrome-top`, D50): app mark, project switcher (dropdown with recent projects), VCS badge, run indicator and pending-decisions bell with counter (filled `--accent` pill while decisions wait), *n spec files changed → Commit* as a subtle button.
 - **Page header**: title, optional description, actions right-aligned (one primary at most).
 - **Banners** (limited mode, non-git warning) sit full-width under the top bar as callouts, not as plain text.
+- **Tabs over side lists** (Release 4, D53): an area that chooses *what* to show (specification type, settings section, setup step) uses tabs on top, not a list on the left; panels that *assist* the document (assistance panel, chat thread list) collapse to a 48 px rail — §8.11.
 - **Right drawer** (trace panel, story drawer): 400 px, `--surface`, `--shadow-lg`, slides in (motion tokens), closes with Esc. The story drawer (Release 4, D48) is wider and resizable — §8.8.
 - Minimum window 1024 × 640; below 1280 px width the sidebar collapses to icons automatically.
 
@@ -273,3 +274,24 @@ Blue (`--accent`) marks importance; everything else stays on surfaces and type. 
 | Stays neutral | Card and widget headers, dialogs, menus, tables, editor chrome | no accent tint — colour must keep its signal |
 
 Status colours (success, warning, danger, review, teal info) are independent of the accent; a status is always icon + text. No component uses `#4f46e5`-style indigo any more; `--epic-*` categorical colours are unchanged.
+
+### 8.11 Tabbed layouts (D53, FR-194 – FR-199, NFR-044, UF-31)
+
+Side navigations that only choose *what* to show give way to tabs; the content gets the width.
+
+- **Area tabs** (`AreaTabs`, shared): a `role="tablist"` row under the page header, underline tabs as §8.10 (2 px `--accent` + `--accent-text` for the active tab), label + count pill (neutral) + an outlined dot when files are in Draft; ←/→/Home/End move and activate (automatic activation; the panel renders lazily); a disabled-looking tab (`aria-disabled="true"`, still focusable) uses `--text-subtle` and a `Tooltip` with the reason; overflowing tabs scroll horizontally with fade edges. Selected tab and file per project in `localStorage` (`specforge.specs.tab.<projectId>`).
+- **Specifications**: tabs *Requirements* · *Design* · *Epics & Stories* · *Test concepts* · *Decisions* · *Supporting files*; the *Generate* callout and the *Epics* panel render inside their tab above the file choice. **File chips** (≤ 8 files): `role="tablist"` second row, `--text-sm`, chip = title + status dot (filled `--success` approved, outlined `--warning` draft; text in the tooltip), the open file `--surface-selected` with `--accent-text`. **File picker** (> 8 files): button *US-005 · Login form ▾* opening a `Popover` with a search field and a `listbox` (ID mono, title, status badge; ↑/↓/Enter/Esc; at most 12 rows visible, virtualised beyond 200).
+- **Assistance rail** (Specifications, Intent; FR-196): collapsed by default — a 48 px column on the right with icon buttons (`btn-icon btn-ghost`) *Quality check*, *Refine with AI*, *Trace*, each with a count badge and a tooltip; expanded — the 22 rem panel as today with a *Collapse* button in its header; the toggle *Show / Hide assistance* (`PanelRight` icon) sits in the editor header. State per user (`specforge.assistPanel`), not per project. The document column then is `minmax(0, 1fr)` with the 860 px reading width centred.
+- **Settings**: `AreaTabs` with one panel visible; the fragment (`#settings-<section>`) selects the tab; `SettingsNav` and the long-page scrolling go away; unsaved changes ask before switching.
+- **Chat**: the thread list collapses to a 48 px rail (state per user); the conversation header shows a **thread switcher** (title + ▾, `Popover` with search, threads by last activity, *New thread*).
+- **Setup wizard**: a horizontal **stepper** on top (numbered circles `--radius-round`, label, connector line; done = `--success` check, current = filled `--accent`, later = neutral; `aria-current="step"`); below 1280 px only the current step shows its label. Content full width (forms 560 px).
+- Layout check (NFR-044): 1280 × 800, sidebar expanded, rail collapsed → document column ≥ 860 px.
+
+### 8.12 Decision register, Go to element and decisions on the dashboard and in the drawer (D53, FR-200 – FR-204)
+
+- **Register** (*Decisions* tab): toolbar row with filter chips (type *ADR* / *Intent*, status *Proposed* / *Accepted* / *Deprecated* / *Superseded*, each with count, `aria-pressed`), a search field and *New ADR* (secondary button). Table (§4.2 table rules): *ID* (mono) · *Title* · *Status* (`StatusBadge`: Proposed = warning, Accepted = success, Deprecated / Superseded = neutral; always icon + text) · *Date* · *File* (muted, path tail). Row click / Enter opens the file in the editor below the register (register max 40 % height, scrolls; the opened entry stays selected); proposed rows show a ghost button *Review in decision review*. Empty: *No decisions recorded yet — New ADR*.
+- **New ADR dialog**: `Dialog` with *Title* (required), *File* select when several design files hold ADRs, preview line *Will be ADR-041 in c4_architecture.md*; *Insert* opens the editor at the new heading (unsaved).
+- **Go to element** (Ctrl/Cmd+P, top-bar search button `Search` icon with tooltip *Go to element (Ctrl+P)*): `Dialog` at the top third (560 px), search field, results list *ID · title · kind chip · file* (`listbox`, ↑/↓/Enter), recent elements (max 8, per project in `localStorage`) when empty; Esc restores the previous focus.
+- **Dashboard card** *Architecture decisions* (context column): header with *Open register*; a counts row (*40 accepted · 1 proposed · 2 superseded*), proposed ADRs as rows with `--accent` outline *Review* (they wait for the user, §8.10), then *Latest* — three rows ID + title.
+- **Story drawer**: on the Details tab under the properties a section *Decisions* (only when any apply) with chips *ADR-032 · Accepted* and a muted *via FR-143*; a proposed decision's chip carries the warning badge.
+- **Heading highlight**: opening an element at its heading scrolls the rendered (or source) view so the heading is at the top and flashes `--accent-subtle` for 1.5 s (reduced motion: static highlight until the next click).

@@ -361,3 +361,17 @@ Entry points (all open the same **question card**): the pending-decisions drawer
 3. Protected blocks (raw HTML, comments, placeholders) look like a monospace box labelled *Source*; typing there edits the raw text.
 4. *Source* tab → CodeMirror with the same text (unsaved edits included); back to *Rendered* → the same block is at the top.
 5. Save → only changed blocks are written; the header's *History* and *Compare with baseline* show a one-block diff.
+
+## UF-31: Tabbed specifications and the decision register (Release 4)
+
+1. **Specifications**: under the page header a tab bar *Requirements (4)* · *Design (5)* · *Epics & Stories (126)* · *Test concepts* (greyed: *No test concepts yet*) · *Decisions (93)* · *Supporting files*; the Generate panel sits in the tab of its phase, the Epics panel in *Epics & Stories*.
+2. Below the tabs: file chips (≤ 8 files) — `functional_requirements` ● · `non_functional_requirements` ○ … — or, for stories, a picker button *US-005 Login form ▾* that opens a filtered list (type, ↑/↓, Enter).
+3. The document fills the width (reading width 860 px); on the right a 48 px **rail** with *Quality check (3)*, *Refine with AI*, *Trace (12)*; the header toggle *Show assistance* opens the 22 rem panel; the choice is remembered.
+4. **Decisions** tab: filter chips *ADR (40)* · *Intent (53)* and *Proposed (1)* · *Accepted (90)* · *Deprecated* · *Superseded*, a search field and *New ADR*; the table *ID · Title · Status · Date · File*; selecting a row opens the file at the heading in the editor below/next to the register (split: register 40 %, editor 60 %; the register collapses to a picker after opening); proposed rows carry *Review in decision review*.
+5. *New ADR* → small dialog *Title* (+ *File* when there are several) → the editor opens at `### ADR-041: …` with the template, unsaved.
+6. **Ctrl/Cmd+P** anywhere → *Go to element* dialog (search field, recent elements, results *ID · title · kind · file*) → Enter jumps.
+7. **Dashboard** context column: card *Architecture decisions* — *40 accepted · 1 proposed*, the proposed ADR highlighted with *Review*, the latest three, *Open register*.
+8. **Story drawer** Details: section *Decisions* with chips *ADR-032 · Accepted · via FR-143*.
+9. **Settings**: tab bar Environment · Appearance · Agent · Approval rules · Project · Skills · Pipeline · Mapping; one section at a time; `#settings-pipeline` opens *Pipeline*.
+10. **Chat**: the thread list collapses to a rail; the header shows the thread switcher *Thread title ▾* with search and *New thread*.
+11. **Setup wizard**: numbered stepper on top (*1 Runtime · 2 Provider · 3 Git · 4 Rules · 5 Done*), content full width below.

@@ -3,6 +3,7 @@
 // "Move to" control; dependency badges, highlighting with connector lines, queue reasons, early-queue warning, story
 // drawer. Moves are decided by the core — rejected moves snap back with the explanation. US-168 (FR-143): one column
 // per pipeline stage, drag feedback from the cards' allowed targets, narrow columns collapse to strips.
+import type { DecisionTarget } from './StoryDetailsTab.js';
 import { Callout, Dialog } from '../components/index.js';
 import {
   DndContext,
@@ -363,6 +364,8 @@ export interface KanbanBoardProps {
   projectId?: string;
   /** Opens a file in the Specifications area (unreadable story file). */
   onOpenArtifact?(path: string): void;
+  /** US-252: opens a decision (ADR / intent decision) at its heading. */
+  onOpenElement?(target: DecisionTarget): void;
   /** Opens the feature wizard pre-filled (rework story, new scope). */
   onCreateFeature?(text: string): void;
   /** US-211: *Ask in chat* from the drawer's AI menu. */
@@ -397,6 +400,7 @@ export function KanbanBoard({
   session,
   projectId,
   onOpenArtifact,
+  onOpenElement,
   onCreateFeature,
   onAskInChat,
   onOpenPending,
@@ -927,6 +931,7 @@ export function KanbanBoard({
           onOpenStory={(storyId) => setOpen(storyId)}
           {...(session && projectId ? { session, projectId } : {})}
           {...(onOpenArtifact ? { onOpenArtifact } : {})}
+          {...(onOpenElement ? { onOpenElement } : {})}
           {...(onCreateFeature ? { onCreateFeature } : {})}
           {...(onAskInChat ? { onAskInChat } : {})}
           {...(onOpenPending ? { onOpenPending } : {})}

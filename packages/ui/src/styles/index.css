@@ -13,6 +13,7 @@
 @import './components/overlay.css';
 @import './components/empty.css';
 @import './components/segmented.css';
+@import './components/tabs.css';
 @import './components/gallery.css';
 @import './components/decision-log.css';
 @import './components/question-card.css';

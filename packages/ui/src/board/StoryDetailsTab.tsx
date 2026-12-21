@@ -10,6 +10,43 @@ import { MarkdownDocumentEditor, type MarkdownDocumentController } from '../mark
 import { MarkdownPreview } from '../specs/MarkdownPreview.js';
 
 export type StoryDetails = QueryOutput<'stories.details'>;
+type StoryDecision = NonNullable<StoryDetails['decisions']>[number];
+
+/** US-252: where a decision opens (its file and heading line). */
+export interface DecisionTarget {
+  id: string;
+  path: string;
+  line: number | null;
+  type: 'adr' | 'decision';
+}
+
+/** US-252 AC-2/AC-3: chips *ID · status · via X*; proposed decisions are marked; a chip opens the decision. */
+function Decisions({ decisions, onOpen }: { decisions: StoryDecision[]; onOpen?: (target: DecisionTarget) => void }) {
+  return (
+    <section aria-label="Decisions" className="story-decisions">
+      <h3 className="story-section-title">Decisions</h3>
+      <ul className="decision-chips">
+        {decisions.map((d) => {
+          const text = `${d.id} · ${d.status}${d.via ? ` · via ${d.via}` : ''}`;
+          return (
+            <li key={d.id}>
+              <button
+                type="button"
+                className={`decision-chip${d.status === 'proposed' ? ' decision-chip-proposed' : ''}`}
+                aria-label={`Open ${d.id}: ${d.title} (${d.status}${d.via ? `, via ${d.via}` : ''})`}
+                title={d.title}
+                disabled={!onOpen}
+                onClick={() => onOpen?.({ id: d.id, path: d.path, line: d.line, type: d.kind === 'adr' ? 'adr' : 'decision' })}
+              >
+                {text}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 /** The open inline editor: a section (or `title`) with the text being edited. */
 export interface SectionEdit {
@@ -34,6 +71,8 @@ export interface StoryDetailsTabProps {
   onCreateRework?(): void;
   /** Opens another story (split links, US-210 AC-3). */
   onOpenStory?(storyId: string): void;
+  /** US-252: opens a decision (ADR / intent decision) at its heading. */
+  onOpenElement?(target: DecisionTarget): void;
   /** AI review findings (US-208) above the sections. */
   findings?: ReactNode;
   /** A section outlined for a moment (finding location, US-208 AC-2). */
@@ -201,6 +240,9 @@ export function StoryDetailsTab(props: StoryDetailsTabProps) {
     <div className="story-details">
       <Properties details={details} {...(props.onOpenStory ? { onOpenStory: props.onOpenStory } : {})} />
       {props.blocked}
+      {details.decisions && details.decisions.length > 0 && (
+        <Decisions decisions={details.decisions} {...(props.onOpenElement ? { onOpen: props.onOpenElement } : {})} />
+      )}
       <ReadOnly
         details={details}
         {...(props.onRequestCorrections ? { onRequestCorrections: props.onRequestCorrections } : {})}

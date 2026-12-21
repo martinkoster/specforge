@@ -351,6 +351,14 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 **Measure**: Opening and saving every Markdown file of this repository's `spec/` and `.claude/skills/` and of the pmd import fixture without edits changes 0 bytes (automated test); after editing one block, only that block's lines differ (property tests over generated documents: CRLF/LF, `*`/`-`/`+` bullets, loose/tight lists, tables with alignment, nested lists, code fences); a specification file of up to 50 KB is editable in the rendered view within 500 ms after selection and one of up to 200 KB within 2 s (95th percentile, renderer marks; budget split on 2026-12-17 after measuring ≈ 0.27 s for 50 KB and ≈ 1.5 s for 200 KB); Milkdown loads as a lazy chunk and the renderer's start chunk stays within the US-147 budget.
 **Priority**: Must Have
 **Release**: R4
+
+### NFR-044: Editor space and tab navigation
+**Category**: Usability
+**Description**: Tabbed layouts (D53) give the document the space and stay fast and keyboard-operable.
+**Source**: D53 (1)–(3) "the markdown editor … is very small".
+**Measure**: At a 1280 × 800 window with the sidebar expanded and the assistance panel collapsed, the document column of the Specifications and Intent areas is at least 860 px wide (E2E layout check); switching a specification tab or a file chip shows the document within 300 ms (95th percentile, renderer marks, NFR-013 project); every tablist, file picker, rail and *Go to element* is operable by keyboard only (arrow keys, Home/End, Enter, Esc) with visible focus; axe-core reports no violations (incl. `color-contrast`, light and dark).
+**Priority**: Should Have
+**Release**: R4
 ---
 
 ## Portability and installation

@@ -1,7 +1,7 @@
 # SpecForge — Technical Decisions
 
-**Last updated:** 2026-12-17  
-See `c4_architecture.md` for ADR-001 – ADR-039.
+**Last updated:** 2026-12-21  
+See `c4_architecture.md` for ADR-001 – ADR-041.
 
 ## 1. Technology stack
 
@@ -163,6 +163,7 @@ SpecForge is licensed under **Apache License 2.0** (CON-015).
 | NFR-041 Import fidelity (Release 4) | Import writes only `.specforge/` (ADR-037); one minimal front-matter editor for every SpecForge write that preserves all other bytes; property tests over generated front matter (comments, CRLF, key order, no front matter); hash comparison of all files after an import of 500 files; index time measured in the perf suite |
 | NFR-042 Story drawer responsiveness and keyboard access (Release 4) | `stories.details` reads the indexed file once and splits it with the pure `storySections` (no agent, no Git); the drawer renders the Details tab first and loads Activity/Trace lazily; render time measured with `performance` marks in an E2E on the NFR-013 project; resize handle as a focusable separator (`role="separator"`, `aria-valuenow`); axe-core in light and dark (ADR-038) |
 | NFR-043 Rendered editing fidelity and speed (Release 4) | Pure block-level splice (ADR-039) with property tests (fast-check) over generated Markdown; a fidelity test opens and saves every `.md` of `spec/`, `.claude/skills/` and the pmd fixture without edits (0 changed bytes); protected source blocks for unrepresentable content; Milkdown as a lazy chunk checked by the US-147 start-chunk budget; open time measured with renderer marks |
+| NFR-044 Editor space and tab navigation (Release 4) | Tabs instead of side lists and a collapsible assistance rail (ADR-041); E2E layout check at 1280 × 800 (document column ≥ 860 px); tab and file switches measured with renderer marks on the NFR-013 project; shared `AreaTabs` / picker / *Go to element* tested keyboard-only; axe-core light and dark |
 
 ## 9. Technical spikes (to run first)
 

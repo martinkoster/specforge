@@ -2,7 +2,9 @@
 // Test-only component gallery (US-070 AC-5): every control variant on one page for visual smoke and contrast checks.
 // Rendered only in test mode (`?test=1#gallery`). D50 (US-225 AC-3, US-227 AC-3): every emphasised state of
 // ui_design_concept.md §8.10; D52 (US-238 AC-4, US-239 AC-2): every box and pop-up as a static sample for corner checks.
+// D53 (US-240 AC-5): area tabs with a disabled tab.
 import { Bell, Check, Hand, MessageCircleQuestion } from 'lucide-react';
+import { AreaTabs } from './AreaTabs.js';
 import { Callout } from './Callout.js';
 import { Icon } from './icons.js';
 import { CountPill, Tag } from './Pill.js';
@@ -128,6 +130,19 @@ export function ComponentGallery() {
             Activity
           </button>
         </div>
+        <AreaTabs
+          label="Gallery area tabs"
+          idPrefix="gallery-area"
+          selected="requirements"
+          onSelect={() => undefined}
+          tabs={[
+            { id: 'requirements', label: 'Requirements', count: 4, draft: true },
+            { id: 'design', label: 'Design', count: 5 },
+            { id: 'tests', label: 'Test concepts', disabledReason: 'No test concepts yet' },
+          ]}
+        >
+          <p className="hint">Requirements files</p>
+        </AreaTabs>
         <div className="gallery-row gallery-board">
           <section aria-label="Gallery column with stories" className="column">
             <h2>

@@ -47,7 +47,7 @@ describe('Specifications area wiring', () => {
     render(<SpecificationsArea session={session} projectId="p1" />);
     expect(await screen.findByRole('button', { name: 'Review decisions (1 open)' })).toBeInTheDocument();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'fr.md' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'fr.md' }));
     await userEvent.click(await screen.findByRole('button', { name: 'History' }));
     const panel = await screen.findByRole('region', { name: `History of ${PATH}` });
     expect(await within(panel).findByText('Uncommitted changes')).toBeInTheDocument();

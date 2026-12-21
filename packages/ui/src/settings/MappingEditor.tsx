@@ -85,11 +85,13 @@ const move = <T,>(list: T[], from: number, to: number): T[] => {
 export interface MappingEditorProps {
   session: CoreSession;
   projectId: string;
+  /** US-244 AC-3: unsaved edits (Settings asks before another tab opens). */
+  onDirtyChange?(dirty: boolean): void;
 }
 
 type Message = { tone: 'danger' | 'success'; text: string; reload?: boolean };
 
-export function MappingEditor({ session, projectId }: MappingEditorProps) {
+export function MappingEditor({ session, projectId, onDirtyChange }: MappingEditorProps) {
   const [view, setView] = useState<View | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -113,6 +115,10 @@ export function MappingEditor({ session, projectId }: MappingEditorProps) {
   const base = useMemo(() => (view ? JSON.stringify(toDraft(view.mapping ?? view.standard)) : ''), [view]);
   const dirty = draft !== null && JSON.stringify(draft) !== base;
   const dirtyRef = useRef(dirty);
+  const reportDirty = useRef(onDirtyChange);
+  reportDirty.current = onDirtyChange;
+  useEffect(() => reportDirty.current?.(dirty), [dirty]);
+  useEffect(() => () => reportDirty.current?.(false), []);
   dirtyRef.current = dirty;
 
   // AC-4: external edits (and saves elsewhere) reload the form unless there are unsaved edits.

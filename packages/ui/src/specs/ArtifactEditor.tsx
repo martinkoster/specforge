@@ -4,7 +4,7 @@
 // adds new scope suggests a feature intent first (US-137, FR-114).
 import { addedScope } from '@specforge/domain';
 import { Dialog, StatusBadge } from '../components/index.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { ConflictDialog } from '../documents/ConflictDialog.js';
 import { DiffView } from '../review/DiffView.js';
@@ -25,6 +25,12 @@ export interface ArtifactEditorProps {
   onApprove?(): Promise<void>;
   /** Jump target in the editor (US-029 AC-2). */
   focusLine?: { line: number; seq: number } | null;
+  /** US-249 AC-3: opens with this text unsaved (a new ADR inserted into `initial.content`). */
+  initialText?: string;
+  /** US-242: reports unsaved changes (the area asks *Discard changes?* before opening another file). */
+  onDirtyChange?(dirty: boolean): void;
+  /** US-243: extra controls at the end of the editor header (the assistance toggle). */
+  headerExtra?: ReactNode;
   /** Open quality findings (US-029 AC-4), shown as a header badge. */
   openFindings?: number;
   /** Notified on every edit (the AI panel works on the current content). */
@@ -58,11 +64,14 @@ export function ArtifactEditor({
   onCreateFeature,
   onOpenElement,
   onRenderedReady,
+  onDirtyChange,
+  headerExtra,
+  initialText,
 }: ArtifactEditorProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [compared, setCompared] = useState<{ tag: string; before: string } | null>(null);
   const layout = useSpecLayout();
-  const [content, setContentState] = useState(initial.content);
+  const [content, setContentState] = useState(initialText ?? initial.content);
   const setContent = (next: string) => {
     setContentState(next);
     onContentChange?.(next);
@@ -75,6 +84,10 @@ export function ArtifactEditor({
   /** US-137: the text a save would add as new scope, while the suggestion is open. */
   const [newScope, setNewScope] = useState<string | null>(null);
   const dirty = content !== base.content;
+  const reportDirty = useRef(onDirtyChange);
+  reportDirty.current = onDirtyChange;
+  useEffect(() => reportDirty.current?.(dirty), [dirty]);
+  useEffect(() => () => reportDirty.current?.(false), []);
 
   /** Save as the user asked: an approved artifact that gains new scope asks first (AC-1); corrections save at once (AC-3). */
   const requestSave = (text = content): void => {
@@ -168,6 +181,7 @@ export function ArtifactEditor({
             ))}
           </select>
         )}
+        {headerExtra}
       </div>
       {compared && (
         <section aria-label={`Compared with ${compared.tag}`} className="baseline-compare">

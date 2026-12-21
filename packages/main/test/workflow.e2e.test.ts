@@ -6,7 +6,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { allowPending, closePendingPanel, columnOf, createProject, launch, moveTo, tempProfile, waitForColumn } from './e2e-support.js';
+import {
+  allowPending,
+  closePendingPanel,
+  columnOf,
+  createProject,
+  generateSpec,
+  launch,
+  moveTo,
+  openSpecFile,
+  tempProfile,
+  waitForColumn,
+  type SpecTabName,
+} from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -21,8 +33,8 @@ async function keepReview(page: Page, target: string): Promise<void> {
   await closePendingPanel(page);
 }
 
-async function approveArtifact(page: Page, fileName: string): Promise<void> {
-  await page.getByRole('button', { name: fileName, exact: true }).click();
+async function approveArtifact(page: Page, tab: SpecTabName, fileName: string): Promise<void> {
+  await openSpecFile(page, tab, fileName);
   // The editor toolbar shows the path relative to the specification root (US-078 AC-3).
   await page.locator('.artifact-toolbar .path').filter({ hasText: fileName }).waitFor();
   const approve = page.getByRole('button', { name: 'Approve', exact: true });
@@ -30,9 +42,8 @@ async function approveArtifact(page: Page, fileName: string): Promise<void> {
   await approve.waitFor({ state: 'detached' });
 }
 
-async function generate(page: Page, target: string, folder: string, firstOfKind: boolean): Promise<void> {
-  await page.getByRole('combobox', { name: 'Target' }).selectOption({ label: target });
-  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+async function generate(page: Page, tab: SpecTabName, target: string, folder: string, firstOfKind: boolean): Promise<void> {
+  await generateSpec(page, tab, target);
   const draftConfirm = page.getByRole('button', { name: 'Continue anyway' });
   if (await draftConfirm.isVisible().catch(() => false)) await draftConfirm.click();
   // The review of the finished run opens as a modal right after the answer; keepReview closes the panel.
@@ -77,17 +88,18 @@ async function flow(page: Page, parent: string): Promise<void> {
 
   // Requirements: generate (one permission prompt, then a rule), keep, approve.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
-  await generate(page, 'Requirements', 'spec/02_requirements', true);
-  await approveArtifact(page, 'functional_requirements.md');
+  await generate(page, 'Requirements', 'Requirements', 'spec/02_requirements', true);
+  await approveArtifact(page, 'Requirements', 'functional_requirements.md');
 
   // Epics: generate, keep, approve the epic structure.
-  await generate(page, 'Epics', 'spec/04_user_stories/epics', false);
+  await generate(page, 'Epics & Stories', 'Epics', 'spec/04_user_stories/epics', false);
   await page.getByRole('button', { name: 'Approve epic structure' }).click();
   await page.getByRole('button', { name: 'Approve epic structure' }).waitFor({ state: 'detached' });
 
   // Stories for the approved epic; approve them.
-  await generate(page, 'User stories', 'spec/04_user_stories', false);
-  for (const file of ['US-001-log-in.md', 'US-002-log-out.md', 'US-003-remember-me.md']) await approveArtifact(page, file);
+  await generate(page, 'Epics & Stories', 'User stories', 'spec/04_user_stories', false);
+  for (const file of ['US-001-log-in.md', 'US-002-log-out.md', 'US-003-remember-me.md'])
+    await approveArtifact(page, 'Epics & Stories', file);
   expect(readFileSync(join(workspace, 'spec', '04_user_stories', 'US-002-log-out.md'), 'utf8')).toContain('epic: EP-001');
 
   // Kanban by epic: Ready, then In Progress. US-002 waits for US-001; US-001 and US-003 run in parallel.

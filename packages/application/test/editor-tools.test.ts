@@ -42,7 +42,7 @@ describe('US-235 AC-3: element search', () => {
     expect(searchElements(elements, 'toolbar', 10).map((e) => e.id)).toEqual(['FR-189']);
     expect(searchElements(elements, 'fr', 1).map((e) => e.id)).toEqual(['FR-001']);
     expect(searchElements(elements, 'edit document', 10)).toEqual([
-      { id: 'UC-062', title: 'Edit a document rendered', kind: 'use_cases', path: elements[2]!.path },
+      { id: 'UC-062', title: 'Edit a document rendered', kind: 'use_cases', type: 'other', path: elements[2]!.path, line: null },
     ]);
     expect(searchElements(elements, '  ', 10)).toEqual([]);
   });

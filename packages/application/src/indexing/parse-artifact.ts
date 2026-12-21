@@ -3,7 +3,11 @@
 import {
   BOARD_STATUSES,
   FEATURE_STATUSES,
+  adrStatus,
   blockerReason,
+  intentDecisionRow,
+  specLayout,
+  type DecisionStatus,
   classifyPath,
   mapStoryStatus,
   STANDARD_MAPPING,
@@ -21,6 +25,12 @@ export interface ParsedElement {
   type: string;
   title: string;
   anchor: string | null;
+  /** US-247: 1-based line of the element's heading (or decision row) in the file; not set for primary elements. */
+  line?: number;
+  /** US-247 (D53): status of an ADR or intent decision. */
+  decisionStatus?: DecisionStatus;
+  /** US-247: date of an ADR's status line or an intent decision's title. */
+  decisionDate?: string | null;
 }
 
 export interface ParsedStory {
@@ -338,12 +348,16 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
   for (const l of typedRefs) link(l.source, l.target, l.type);
 
   let current = primary;
+  // US-247: element lines count from the top of the file (front matter included); decision rows only in the intent.
+  const lineOffset = content.replace(/\r\n/g, '\n').split('\n').length - body.split('\n').length;
+  const intentFile = kind === 'intent' || (context !== undefined && path === specLayout(context.specRoot).intentPath);
+  const bodyLines = body.split('\n');
   // US-086: the text of every element; primary elements (story, epic, feature intent) own the whole body.
   const texts = new Map<string, string[]>(primary ? [[primary, []]] : []);
   // US-193 (FR-166, D45): a story's blocker section is workflow state, not content — it never flags impact.
   const blockersHeading = kind === 'story' ? (mapping ?? STANDARD_MAPPING).sections.blockers.trim().toLowerCase() : null;
   let skipLevel: number | null = null;
-  for (const line of body.split('\n')) {
+  for (const [index, line] of bodyLines.entries()) {
     const markdownHeading = blockersHeading !== null ? MARKDOWN_HEADING.exec(line) : null;
     if (markdownHeading) {
       const level = markdownHeading[1]!.length;
@@ -354,10 +368,30 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
     const heading = HEADING.exec(line);
     if (heading) {
       const [, id, title] = heading as unknown as [string, string, string];
-      result.elements.push({ id, type: typeOf(id), title, anchor: slug(`${id}: ${title}`) });
+      const element: ParsedElement = { id, type: typeOf(id), title, anchor: slug(`${id}: ${title}`), line: lineOffset + index + 1 };
+      if (element.type === 'adr') {
+        const { status, date } = adrStatus(sectionBody(bodyLines, index));
+        element.decisionStatus = status;
+        element.decisionDate = date;
+      }
+      result.elements.push(element);
       current = id;
       if (!texts.has(id)) texts.set(id, []);
       if (id !== primary) texts.get(id)!.push(line);
+      continue;
+    }
+    const decision = intentFile ? intentDecisionRow(line) : null;
+    if (decision) {
+      result.elements.push({
+        id: decision.id,
+        type: 'decision',
+        title: decision.title,
+        anchor: null,
+        line: lineOffset + index + 1,
+        decisionStatus: decision.status,
+        decisionDate: decision.date,
+      });
+      for (const match of line.matchAll(ID)) link(decision.id, match[0]);
       continue;
     }
     if (current && current !== primary) texts.get(current)?.push(line);
@@ -373,6 +407,18 @@ export function parseArtifact(path: string, content: string, context?: ParseCont
 }
 
 const MARKDOWN_HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+
+/** Lines of the section that starts with the heading at `start`, up to the next heading of the same or a higher level. */
+function sectionBody(lines: readonly string[], start: number): string[] {
+  const level = MARKDOWN_HEADING.exec(lines[start]!)?.[1]?.length ?? 6;
+  const out: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const heading = MARKDOWN_HEADING.exec(lines[i]!);
+    if (heading && heading[1]!.length <= level) break;
+    out.push(lines[i]!);
+  }
+  return out;
+}
 
 /** FNV-1a over the trimmed, non-empty lines: whitespace-only edits are no content change. */
 function contentHash(lines: readonly string[]): string {

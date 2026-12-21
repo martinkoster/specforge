@@ -120,7 +120,7 @@ describe('US-012 AC-1: setup steps with status', () => {
     expect(
       within(nav())
         .getAllByRole('button')
-        .map((b) => b.textContent),
+        .map((b) => b.getAttribute('aria-label')),
     ).toEqual([
       'Agent runtime — missing',
       'AI provider — missing',
@@ -135,7 +135,7 @@ describe('US-012 AC-1: setup steps with status', () => {
     const { calls } = await renderWizard();
 
     await userEvent.click(screen.getByRole('button', { name: 'Re-check' }));
-    expect(await within(nav()).findByText('Agent runtime — OK')).toBeInTheDocument();
+    expect(await within(nav()).findByRole('button', { name: 'Agent runtime — OK' })).toBeInTheDocument();
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Path to Claude Code' }), '/opt/claude');
     await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
@@ -215,7 +215,7 @@ describe('US-012 AC-3/AC-4: finish and skip', () => {
   it('a step can be skipped', async () => {
     const { calls } = await renderWizard();
     await userEvent.click(screen.getByRole('button', { name: 'Skip this step' }));
-    expect(await within(nav()).findByText('Agent runtime — skipped')).toBeInTheDocument();
+    expect(await within(nav()).findByRole('button', { name: 'Agent runtime — skipped' })).toBeInTheDocument();
     expect(calls).toEqual(['skip runtime']);
   });
 
@@ -240,7 +240,9 @@ describe('US-073 AC-2/AC-4: setup wizard design', () => {
     expect(steps[2]).toHaveClass('setup-step', 'setup-step-done');
     expect(steps[3]).toHaveClass('setup-step', 'setup-step-warning');
     expect(steps[1]).toHaveClass('setup-step', 'setup-step-open');
-    for (const s of steps) expect(s.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    // US-246: the marker (number, or an icon for done / warning steps) is decorative.
+    for (const s of steps) expect(s.querySelector('.setup-step-marker')).toHaveAttribute('aria-hidden', 'true');
+    expect(steps[3]!.querySelector('svg')).not.toBeNull();
 
     expect(screen.getByRole('button', { name: 'Next' })).toHaveClass('btn-primary', 'btn-lg');
     expect(screen.getByRole('button', { name: 'Skip setup' })).toHaveClass('btn-secondary');
@@ -411,5 +413,39 @@ describe('US-134: guided cloud provider setup', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('this account cannot use the Claude model');
     expect(alert).toHaveTextContent("AccessDeniedException: You don't have access to the model.");
+  });
+});
+
+describe('US-246 (D53, FR-199): horizontal setup stepper', () => {
+  it('AC-1: numbered, labelled steps in a row; done = check, current = filled, later = neutral; aria-current marks the current step', async () => {
+    await renderWizard();
+    const list = within(nav()).getByRole('list');
+    expect(list).toHaveClass('setup-stepper');
+    const buttons = within(nav()).getAllByRole('button');
+    expect(buttons[0]).toHaveAttribute('aria-current', 'step');
+    expect(buttons[0]).toHaveClass('setup-step-current');
+    expect(buttons[0]!.querySelector('.setup-step-marker')).toHaveAttribute('data-step', '1');
+    expect(buttons[2]).toHaveClass('setup-step-done');
+    expect(buttons[2]!.querySelector('.setup-step-marker .icon')).not.toBeNull();
+    expect(buttons[1]).toHaveClass('setup-step-open');
+    expect(buttons[1]!.querySelector('.setup-step-marker')).toHaveAttribute('data-step', '2');
+    expect(buttons[1]!.querySelector('.setup-step-label')).toHaveTextContent('AI provider');
+    expect(document.querySelector('.setup-layout')).toBeNull();
+  });
+
+  it('AC-2: steps can be revisited by click and keyboard', async () => {
+    await renderWizard();
+    await userEvent.click(step('Git'));
+    expect(step('Git')).toHaveAttribute('aria-current', 'step');
+    step('Agent runtime').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(step('Agent runtime')).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByRole('heading', { level: 2, name: 'Agent runtime' })).toBeInTheDocument();
+  });
+
+  it('AC-3: the other steps carry tooltips with their label (labels hidden below 1280 px by CSS)', async () => {
+    await renderWizard();
+    await userEvent.hover(step('Git'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Git — OK');
   });
 });

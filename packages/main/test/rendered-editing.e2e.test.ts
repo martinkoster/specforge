@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { KEYS, axeViolations, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { axeViolations, KEYS, launch, openSpecFile, type SpecTabName, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -65,14 +65,14 @@ function changedLines(root: string, rel: string): string[] {
 
 const rendered = (page: Page) => page.locator('.rendered-editor-content');
 
-async function openArtifact(page: Page, name: string | RegExp): Promise<void> {
-  await page.getByRole('button', { name }).click();
+async function openArtifact(page: Page, tab: SpecTabName, name: string): Promise<void> {
+  await openSpecFile(page, tab, name);
   await rendered(page).waitFor();
 }
 
 /** 95th percentile of 10 opens of the rendered view of an artifact (renderer measure, files over `minBytes`). */
 async function openTimes(page: Page, name: string, minBytes: number): Promise<number> {
-  await page.getByRole('button', { name }).click();
+  await openSpecFile(page, 'Design', name);
   await expect.poll(() => rendered(page).locator('h2').count(), { timeout: 30_000 }).toBeGreaterThan(10);
   await rendered(page).focus();
   for (let i = 0; i < 9; i++) {
@@ -109,7 +109,7 @@ describe('US-221: rendered Markdown editing end to end', () => {
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
 
     // AC-1/AC-2: a paragraph and a table cell, keyboard only.
-    await openArtifact(page, 'functional_requirements.md');
+    await openArtifact(page, 'Requirements', 'functional_requirements.md');
     await expect.poll(() => rendered(page).locator('td').count()).toBe(4);
     await rendered(page).focus();
     await page.keyboard.press(KEYS.documentEnd);
@@ -151,7 +151,7 @@ describe('US-221: rendered Markdown editing end to end', () => {
     expect(lines.find((l) => l.includes('Should or Could'))).toMatch(/^\+\| FR-002 +\| Should or Could +\|$/);
 
     // AC-1/AC-2: an imported CRLF story — Space at the start of a task item ticks it; CRLF and bullets stay.
-    await openArtifact(page, /US-001-login\.md/);
+    await openArtifact(page, 'Epics & Stories', 'US-001-login.md');
     await expect.poll(() => rendered(page).locator('li[data-item-type="task"]').count()).toBe(2);
     await rendered(page).focus();
     await page.keyboard.press(KEYS.documentStart);

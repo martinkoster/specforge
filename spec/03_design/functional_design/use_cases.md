@@ -1,7 +1,7 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-193), intent D1–D51  
-**Last updated:** 2026-12-17
+**Source:** `spec/02_requirements/` (FR-001 – FR-204), intent D1–D53  
+**Last updated:** 2026-12-21
 
 **Actors**
 - **User** — the human operator (architect, developer, tech lead). The only actor that may approve artifacts, move stories into *Ready* / *In Progress*, and accept work.
@@ -955,6 +955,27 @@
 **Postconditions**: Only the bytes of changed blocks differ from the file before the save; a save without edits writes nothing.
 **Related Requirements**: FR-012, FR-177, FR-183, FR-184, FR-185, FR-186, FR-187, FR-189, FR-190, FR-191, FR-192, FR-193, NFR-043
 
+## K. Tabbed layouts and architecture decisions (Release 4)
+
+## UC-063: Look up and record architecture decisions (Release 4)
+**Actor(s)**: User
+**Trigger**: User opens the *Decisions* tab in Specifications, the dashboard card *Architecture decisions*, *Go to element* (Ctrl/Cmd+P) or a decision listed in the story drawer.
+**Preconditions**: Project open; the specification is indexed.
+**Main Success Flow**:
+1. User opens Specifications; system shows the tabs per specification type with the last used tab and file (FR-194, FR-195) and the assistance panel collapsed to a rail (FR-196).
+2. User chooses the *Decisions* tab; system lists the ADRs and intent decisions with ID, title, status and file, filter chips with counts and a search field (FR-200).
+3. User filters (e.g. *ADR* + *Accepted*) or types a search; system narrows the list.
+4. User chooses an entry; system opens its file in the editor at the heading (or table row), highlighted.
+**Alternative Flows**:
+- 2a. User chooses *New ADR*, enters a title (and the file when there are several): system inserts the template with the next ADR number and status Proposed, adds the decision-log row and opens the editor there unsaved; the user completes and saves it (FR-201).
+- 4a. Entry is a proposed ADR: *Review in decision review* opens the decision review at the item (UC-033); accepting or rejecting happens there (FR-083).
+- 1a. User presses Ctrl/Cmd+P anywhere, types an ID or words of a title and presses Enter: system opens the element in its tab/area or, for a story, the story drawer (FR-203).
+- 1b. User opens the dashboard: the *Architecture decisions* card shows counts per status, the latest ADRs and the proposed ones with *Review* and *Open register* (FR-202).
+- 1c. User opens a story in the board drawer: the decisions that apply to it are listed with *via*; clicking one opens it as in step 4 (FR-204).
+- 1d. A specification type has no files: its tab is greyed out with the reason and, where possible, the action that creates the files.
+**Postconditions**: Nothing changes unless the user saved a new ADR; decisions stay accepted or rejected only by humans.
+**Related Requirements**: FR-083, FR-193, FR-194, FR-195, FR-196, FR-200, FR-201, FR-202, FR-203, FR-204, NFR-044
+
 ## Coverage matrix (FR → UC)
 
 Generated from each use case's *Related Requirements*.
@@ -965,7 +986,7 @@ Generated from each use case's *Related Requirements*.
 | FR-002 | UC-002, UC-029 | FR-041 | UC-002, UC-023, UC-024 | FR-080 | UC-031 |
 | FR-003 | UC-003 | FR-042 | UC-017, UC-057 | FR-081 | UC-031 |
 | FR-004 | UC-001, UC-002, UC-029 | FR-043 | UC-022 | FR-082 | UC-032, UC-040, UC-061 |
-| FR-005 | UC-004 | FR-044 | UC-022 | FR-083 | UC-033 |
+| FR-005 | UC-004 | FR-044 | UC-022 | FR-083 | UC-033, UC-063 |
 | FR-006 | UC-005, UC-032 | FR-045 | UC-022, UC-046, UC-059 | FR-084 | UC-036 |
 | FR-007 | UC-006, UC-030 | FR-046 | UC-022 | FR-085 | UC-034 |
 | FR-008 | UC-006, UC-030 | FR-047 | UC-022, UC-058 | FR-086 | UC-034, UC-049 |
@@ -1075,4 +1096,15 @@ Generated from each use case's *Related Requirements*.
 | FR-190 | UC-062 | | | | |
 | FR-191 | UC-062 | | | | |
 | FR-192 | UC-062 | | | | |
-| FR-193 | UC-062 | | | | |
+| FR-193 | UC-062, UC-063 | | | | |
+| FR-194 | UC-063 | | | | |
+| FR-195 | UC-063 | | | | |
+| FR-196 | UC-063 | | | | |
+| FR-197 | UF-31 (Settings), ui_design_concept.md §8.11 | | | | |
+| FR-198 | UF-31 (Chat), ui_design_concept.md §8.11 | | | | |
+| FR-199 | UF-31 (Setup wizard), ui_design_concept.md §8.11 | | | | |
+| FR-200 | UC-063 | | | | |
+| FR-201 | UC-063 | | | | |
+| FR-202 | UC-063 | | | | |
+| FR-203 | UC-063 | | | | |
+| FR-204 | UC-063 | | | | |

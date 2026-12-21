@@ -326,3 +326,45 @@ describe('US-213 AC-4: rendered task lists are accessible', () => {
     expect(within(section).getByRole('checkbox', { name: 'Completed task' })).toBeChecked();
   });
 });
+
+describe('US-252 AC-2/AC-3: decisions in the drawer', () => {
+  const decision = (id: string, status: 'proposed' | 'accepted', via: string | null) => ({
+    id,
+    kind: id.startsWith('ADR') ? ('adr' as const) : ('intent' as const),
+    title: `Title ${id}`,
+    status,
+    date: null,
+    path: 'spec/03_design/technical_design/c4_architecture.md',
+    line: 12,
+    via,
+  });
+
+  it('shows chips ID · status with via; a proposed one is marked; a chip opens the decision', async () => {
+    const onOpenElement = vi.fn();
+    const { session } = await fakeCoreWithEvents({
+      'stories.details': async ({ storyId }: { storyId: string }) =>
+        details(storyId, { decisions: [decision('ADR-004', 'accepted', null), decision('ADR-009', 'proposed', 'EP-001')] }),
+    } as never);
+    render(<KanbanBoard board={board} onMove={vi.fn()} session={session} projectId="p1" onOpenElement={onOpenElement} />);
+    const drawer = await openCard('US-001');
+    const section = await within(drawer).findByRole('region', { name: 'Decisions' });
+    const chips = within(section).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['ADR-004 · accepted', 'ADR-009 · proposed · via EP-001']);
+    expect(chips[1]).toHaveClass('decision-chip-proposed');
+    expect(chips[1]).toHaveAccessibleName('Open ADR-009: Title ADR-009 (proposed, via EP-001)');
+    await userEvent.click(chips[0]!);
+    expect(onOpenElement).toHaveBeenCalledWith({
+      id: 'ADR-004',
+      path: 'spec/03_design/technical_design/c4_architecture.md',
+      line: 12,
+      type: 'adr',
+    });
+  });
+
+  it('no section without decisions', async () => {
+    await renderDrawer();
+    const drawer = await openCard('US-001');
+    await within(drawer).findByRole('region', { name: 'Description' });
+    expect(within(drawer).queryByRole('region', { name: 'Decisions' })).not.toBeInTheDocument();
+  });
+});

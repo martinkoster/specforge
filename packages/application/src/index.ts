@@ -13,6 +13,7 @@ export * from './indexing/mapping-settings.js';
 export * from './stories/dependency-service.js';
 export * from './stories/front-matter.js';
 export * from './stories/story-details.js';
+export * from './stories/story-decisions.js';
 export * from './stories/story-split.js';
 export * from './stories/index-tables.js';
 export * from './permissions/rule-suggestions.js';

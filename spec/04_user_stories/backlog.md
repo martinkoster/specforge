@@ -9,8 +9,8 @@ _Last updated: 2026-12-21_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 237 |
-| **Total** | **239** |
+| done | 251 |
+| **Total** | **253** |
 
 ## Stories
 
@@ -255,3 +255,17 @@ _Last updated: 2026-12-21_
 | US-237 | Formatting toolbar end to end and accessibility | Markdown formatting toolbar (Release 4, D51) | S | done |
 | US-238 | Square boxes and pop-ups through three radius tokens | Square corners (Release 4, D52) | M | done |
 | US-239 | Square corners in third-party views and end to end | Square corners (Release 4, D52) | S | done |
+| US-240 | Shared area tabs with remembered selection | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-241 | Specifications: one tab per specification type | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-242 | File chips and a searchable file picker within a tab | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-243 | Collapsible assistance panel in Specifications and Intent | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-244 | Settings as tabs | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-245 | Collapsible chat thread list and thread switcher | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-246 | Setup wizard steps as a stepper on top | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-247 | Index decision status, intent decisions and heading lines | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-248 | Decisions tab: register with filters, search and open at heading | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-249 | New ADR from the register | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-250 | Dashboard card Architecture decisions | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-251 | Go to element with Ctrl/Cmd+P | Tabbed layouts and decisions (Release 4, D53) | M | done |
+| US-252 | Decisions that apply to a story in the drawer | Tabbed layouts and decisions (Release 4, D53) | S | done |
+| US-253 | Tabbed layouts and decisions end to end | Tabbed layouts and decisions (Release 4, D53) | S | done |

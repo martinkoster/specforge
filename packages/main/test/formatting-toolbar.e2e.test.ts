@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from 'playwright-core';
 import { afterAll, describe, expect, it } from 'vitest';
-import { KEYS, axeViolations, launch, stubFolderPicker, tempProfile } from './e2e-support.js';
+import { axeViolations, KEYS, launch, openSpecFile, stubFolderPicker, tempProfile } from './e2e-support.js';
 
 let app: ElectronApplication | undefined;
 afterAll(async () => {
@@ -107,7 +107,7 @@ describe('US-237: the formatting toolbar end to end', () => {
     await page.getByRole('button', { name: 'Open existing project' }).click();
     await page.getByRole('button', { name: 'Close project' }).waitFor({ timeout: 30_000 });
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Specifications' }).click();
-    await page.getByRole('button', { name: 'functional_requirements.md' }).click();
+    await openSpecFile(page, 'Requirements', 'functional_requirements.md');
     await rendered(page).waitFor();
 
     // AC-2: keyboard only — select "Users", Alt+F10 → Bold; a bullet list from "Login works.".
@@ -209,7 +209,7 @@ describe('US-237: the formatting toolbar end to end', () => {
     expect(existsSync(join(root, 'spec', 'assets'))).toBe(true);
 
     // US-234: the story's missing required section.
-    await page.getByRole('button', { name: /US-001-login\.md/ }).click();
+    await openSpecFile(page, 'Epics & Stories', 'US-001-login.md');
     await page.locator('.artifact-editor').getByText('04_user_stories/US-001-login.md').waitFor();
     await page.getByRole('tab', { name: 'Rendered' }).click();
     await rendered(page).getByText('As a user I want to log in.').click();

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Renderer root: connects the shell and its areas to the core session (US-017, US-018, US-019, US-022).
+import type { DecisionsRequest } from './dashboard/DecisionsCard.js';
+import type { ElementHit } from './shell/GoToElement.js';
+import type { ElementRequest } from './specs/SpecificationsArea.js';
 import { ReviewDecisionsButton } from './decisions/ReviewDecisionsButton.js';
 import { Callout, LoadBoundary, PageHeader, Skeleton } from './components/index.js';
 import { specLayout } from '@specforge/domain';
@@ -71,6 +74,7 @@ function CaptureIdeaDialog(props: ComponentProps<typeof LazyCaptureIdeaDialog>) 
   return <Loaded {...props} />;
 }
 const ChatArea = lazy(() => import('./chat/ChatArea.js').then((m) => ({ default: m.ChatArea })));
+const GoToElement = lazy(() => import('./shell/GoToElement.js').then((m) => ({ default: m.GoToElement })));
 
 const EMPTY_STATE: ShellState = {
   projects: [],
@@ -177,6 +181,12 @@ export function App({
   /** US-033: phase stepper of the open project and the phase chosen in it. */
   const [phases, setPhases] = useState<PhaseStatus | null>(null);
   const [specPhase, setSpecPhase] = useState<'requirements' | 'design' | 'stories' | null>(null);
+  /** US-251: *Go to element* and the element it opens (Specifications file at a line, or the intent). */
+  const [goToOpen, setGoToOpen] = useState(false);
+  const [elementRequest, setElementRequest] = useState<ElementRequest | null>(null);
+  const [intentFocus, setIntentFocus] = useState<ElementRequest | null>(null);
+  /** US-250: the decision register / review requested from the dashboard. */
+  const [decisionRequest, setDecisionRequest] = useState<DecisionsRequest | null>(null);
   /** US-061: navigation targets from the dashboard. */
   const [openArtifact, setOpenArtifact] = useState<string | null>(null);
   const [boardEpic, setBoardEpic] = useState<string | null>(null);
@@ -550,6 +560,28 @@ export function App({
     },
     [layout],
   );
+  const openGoTo = useCallback(() => setGoToOpen(true), []);
+  /** US-251 AC-3: an element opens where it lives — a story in the board's drawer, the intent in its area, else Specifications. */
+  const openElement = useCallback(
+    (hit: ElementHit) => {
+      setGoToOpen(false);
+      setFeatureView(null);
+      const target = { path: hit.path, id: hit.id, line: hit.line };
+      if (hit.type === 'story') {
+        setBoardStory(hit.id);
+        setActive('kanban');
+      } else if (hit.path === layout.intentPath) {
+        setIntentFocus(target);
+        setActive('intent');
+      } else {
+        setSpecPhase(null);
+        setOpenArtifact(null);
+        setElementRequest(target);
+        setActive('specifications');
+      }
+    },
+    [layout],
+  );
   const intentApproved = phases?.phases.some((p) => p.phase === 'intent' && (p.state === 'approved' || p.state === 'impacted')) ?? false;
   const openProjectId = state.currentProjectId;
   // US-082 AC-1: Ctrl/Cmd+Shift+F opens the feature wizard from any screen of an open project.
@@ -723,6 +755,12 @@ export function App({
         onCreateBaseline={() => setBaselineOpen(true)}
         onTurnIdeaIntoFeature={(idea) => setWizard({ resumeId: null, idea: { id: idea.id, text: idea.text, note: idea.note } })}
         onOpenFeature={setFeatureView}
+        onOpenDecisions={(request) => {
+          setSpecPhase(null);
+          setOpenArtifact(null);
+          setDecisionRequest(request);
+          navigate('specifications');
+        }}
         onResumeWorkshop={() => {
           setResumeWorkshop(true);
           navigate('intent');
@@ -792,6 +830,8 @@ export function App({
         onDashboard={() => navigate('dashboard')}
         resumeWorkshop={resumeWorkshop}
         onResumed={() => setResumeWorkshop(false)}
+        focusElement={intentFocus}
+        onFocusShown={() => setIntentFocus(null)}
       />
     );
   } else if (active === 'kanban' && state.currentProjectId !== null) {
@@ -809,6 +849,7 @@ export function App({
         refreshKey={state}
         onChanged={() => void refresh().catch(() => undefined)}
         onOpenArtifact={openArtifactPath}
+        onOpenElement={(target) => openElement({ ...target, title: target.id, kind: target.type })}
         onCreateFeature={(text) => setWizard({ resumeId: null, text })}
         onAskInChat={(story) => {
           // US-211 AC-2: a new thread "US-xxx: <title>" with the story attached; nothing is sent.
@@ -851,6 +892,10 @@ export function App({
         aiDisabledReason={aiDisabledReason}
         phase={specPhase}
         initialPath={openArtifact}
+        decisionRequest={decisionRequest}
+        onDecisionRequestDone={() => setDecisionRequest(null)}
+        elementRequest={elementRequest}
+        onElementRequestDone={() => setElementRequest(null)}
         onCreateFeature={(text) => setWizard({ resumeId: null, text })}
       />
     );
@@ -941,8 +986,21 @@ export function App({
             onCloseProject={closeProject}
             specChanges={specChanges}
             onOpenSpecCommit={() => setCommitting(true)}
+            onGoToElement={openGoTo}
             banners={banners}
           >
+            {goToOpen && state.currentProjectId !== null && (
+              <LoadBoundary onDismiss={() => setGoToOpen(false)}>
+                <Suspense fallback={null}>
+                  <GoToElement
+                    session={session}
+                    projectId={state.currentProjectId}
+                    onOpen={openElement}
+                    onClose={() => setGoToOpen(false)}
+                  />
+                </Suspense>
+              </LoadBoundary>
+            )}
             {error && <p role="alert">{error}</p>}
             {emptyFolder !== null && (state.currentProjectId === null || active === 'projects') && (
               <Callout

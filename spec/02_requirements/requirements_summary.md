@@ -1,6 +1,6 @@
 # Requirements Summary
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Releases
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-20
 | R1 | MVP — end-to-end workflow: setup, start wizard, guided phases, dashboard + read-only chat, epics (basics), Kanban with dependencies, queue and parallel runs, review | 83 | 3 | 0 | 0 |
 | R2 | Evolution & depth — feature intents, chat writes, epic review, plan view, decision review, brownfield onboarding, usage & cost, impact analysis, versioning, test concepts | 11 | 16 | 0 | 0 |
 | R3 | Guided project start and artifact skills — intent workshop, project setup checklist, base and project skills, definition of done with check commands, guided provider setup; refinements (direct-edit feature hint, focused dashboard and chat area, faster start with splash screen) | 10 | 9 | 1 | 0 |
-| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping; story details with editing and AI actions in the board drawer; rendered Markdown editing; light-theme colour refresh; formatting toolbar in the Markdown editor | 26 | 23 | 8 | 0 |
+| R4 | Configurable story pipeline — project-specific work stages and transitions with a skill per transition and gates, default *Design → Build → Test* pipeline, questions from the AI with batched question cards and assumptions, skill rules with decision logs, shipped base skills from SpecForge's own spec-driven workflow; import of an existing specification with a configurable mapping; story details with editing and AI actions in the board drawer; rendered Markdown editing; light-theme colour refresh; formatting toolbar in the Markdown editor; tabbed layouts and an architecture decision register | 29 | 29 | 11 | 0 |
 | Later | Deferred capabilities (other runtimes, cross-runtime parallelism, collaboration) | 0 | 0 | 0 | 3 |
 
 Priorities are MoSCoW within the release they belong to.
@@ -211,6 +211,17 @@ Priorities are MoSCoW within the release they belong to.
 | FR-191 | Images in the specification | Should Have | R4 | Active |
 | FR-192 | Section tools | Should Have | R4 | Active |
 | FR-193 | Element IDs and references | Could Have | R4 | Active |
+| FR-194 | Specification types as tabs | Must Have | R4 | Active |
+| FR-195 | File choice within a specification tab | Must Have | R4 | Active |
+| FR-196 | Collapsible assistance panel | Should Have | R4 | Active |
+| FR-197 | Settings as tabs | Should Have | R4 | Active |
+| FR-198 | Collapsible chat thread list and thread switcher | Could Have | R4 | Active |
+| FR-199 | Setup wizard steps on top | Could Have | R4 | Active |
+| FR-200 | Decision register | Must Have | R4 | Active |
+| FR-201 | New ADR from the register | Should Have | R4 | Active |
+| FR-202 | Architecture decisions on the dashboard | Should Have | R4 | Active |
+| FR-203 | Go to element | Should Have | R4 | Active |
+| FR-204 | Decisions in the story drawer | Could Have | R4 | Active |
 
 ## Non-Functional Requirements
 
@@ -259,6 +270,7 @@ Priorities are MoSCoW within the release they belong to.
 | NFR-041 | Import fidelity | Reliability | Must Have | R4 | Active |
 | NFR-042 | Story drawer responsiveness and keyboard access | Usability | Should Have | R4 | Active |
 | NFR-043 | Rendered editing fidelity and speed | Reliability | Must Have | R4 | Active |
+| NFR-044 | Editor space and tab navigation | Usability | Should Have | R4 | Active |
 
 ## Constraints
 
@@ -284,7 +296,7 @@ Priorities are MoSCoW within the release they belong to.
 ## Open questions / assumptions to confirm
 | # | Item | Assumption made |
 |---|------|-----------------|
-| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-043); confirm or adjust |
+| A1 | Quantitative NFR targets | Proposed by analyst (NFR-001…NFR-044); confirm or adjust |
 | A2 | Artifact lifecycle states | Draft → Approved (FR-013); any edit by AI resets to Draft |
 | A3 | Board transitions beyond §5.4 | Transition matrix in FR-021 (incl. In Progress → Ready on cancel) |
 | A4 | Approval policies vs. interactive relay | Rule-based auto-allow/deny is permitted on top of D3 (FR-051, Must Have); default relays everything |
@@ -337,3 +349,4 @@ Priorities are MoSCoW within the release they belong to.
 | 2026-12-20 | Intent D50 (light theme colour refresh, Release 4): added FR-188 (colour that marks importance in the light theme, Should) — blue accent instead of indigo in both themes, light-blue tinted shell in the light theme, blue reserved for what waits for the user, where the user is and the board's structure, informational status teal; NFR-033 references D50. R4 totals 25 Must / 20 Should / 7 Could. |
 | 2026-12-20 | Intent D51 (formatting toolbar in the Markdown editor, Release 4): added FR-189 (formatting toolbar, Must), FR-190 (table tools, Should), FR-191 (images in the specification, Should), FR-192 (section tools, Should), FR-193 (element IDs and references, Could); alignment only for table columns. R4 totals 26 Must / 23 Should / 8 Could. |
 | 2026-12-20 | Intent D52 (square corners, Release 4): NFR-033 description and measure updated — boxes and pop-ups 0 px, controls 2 px, round shapes stay round; only the three radius tokens are allowed. No requirement added; R4 totals unchanged. |
+| 2026-12-21 | Intent D53 (tabs instead of side navigation, architecture decisions at hand, Release 4): added FR-194 (specification types as tabs, Must), FR-195 (file choice within a specification tab, Must), FR-196 (collapsible assistance panel, Should), FR-197 (Settings as tabs, Should), FR-198 (collapsible chat thread list and thread switcher, Could), FR-199 (setup wizard steps on top, Could), FR-200 (decision register, Must), FR-201 (new ADR from the register, Should), FR-202 (architecture decisions on the dashboard, Should), FR-203 (go to element, Should), FR-204 (decisions in the story drawer, Could) and NFR-044 (editor space and tab navigation, Should). R4 totals 29 Must / 29 Should / 11 Could. |

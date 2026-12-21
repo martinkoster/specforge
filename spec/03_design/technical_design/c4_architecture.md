@@ -192,6 +192,7 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-038 | Story details in the board drawer: heading-addressed section edits, the Ready guard in *Keep*, split as a read-only specification run whose structured proposal SpecForge writes | Accepted (from intent D48, 2026-12-17) |
 | ADR-039 | Rendered Markdown editing with Milkdown; block-level splice keeps unchanged blocks byte-identical; protected source blocks; CodeMirror stays the source view | Accepted (from intent D49, 2026-12-17) |
 | ADR-040 | Formatting toolbar as one command layer over both editors; images in `<spec root>/assets/` sent as bytes from the renderer and shown as data URLs; element search and next ID from the index | Accepted (from intent D51, 2026-12-20) |
+| ADR-041 | Tabbed area layouts with a collapsible assistance rail; decision register and *Go to element* from the element index (status and heading line per element); *New ADR* as an unsaved editor change | Accepted (from intent D53, 2026-12-21) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -641,4 +642,22 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 - (+) Images live next to the specification under version control.
 - (−) Data URLs make large images expensive to show (limited to 10 MB per file; images load lazily).
 - (−) Every toolbar action needs two implementations (rendered and source) and tests for both.
+
+### ADR-041: Tabbed layouts, decision register and element navigation
+**Status**: Accepted (2026-12-21, implements intent D53)
+**Context**: The Specifications area spends 16 rem on an artifact list and 22 rem on an assistance panel, leaving the Markdown editor narrow at common window sizes; Settings is one long page; the chat and the setup wizard use side lists too. Architecture decisions (ADRs, intent decisions) are spread across large design files and only proposed ADRs surface (decision review, US-111).
+**Decision**:
+1. **Tabs for choosing, rails for assisting**: a shared `AreaTabs` component (WAI-ARIA tablist, automatic activation, lazy panels) for Specifications (one tab per specification type, files as chips or a searchable picker), Settings (one tab per section, fragment-addressed) and the setup wizard (stepper). Assisting panels (quality/refine/trace, chat threads) collapse to a 48 px rail; their state is per user in `localStorage`, the chosen tab/file per project.
+2. **Decision register from the index**: the indexer records for every element its heading line and, for ADRs and intent decisions, a parsed status (`element.decision_status`, `element.line`, migration 53); intent decisions `Dn` (rows of the intent's decisions table) become elements of type `decision`. `decisions.register` is a single indexed query — no file reads, no agent. Proposed ADRs keep feeding the decision review (FR-083), which remains the only place that changes an ADR's status by decision.
+3. **New ADR as an unsaved edit**: the core computes the next ADR number (as `elements.nextId`) and returns the file text with the template inserted (pure domain `insertAdr`); the renderer shows it in the editor unsaved, so the user writes the content and saves (or discards) through the normal save with its conflict check — no write without the user.
+4. **Element navigation**: *Go to element* (Ctrl/Cmd+P) and the register open elements through one renderer route `openElement({id, path, line})` → Specifications tab + file + heading highlight, the Intent area, or the story drawer for stories.
+**Alternatives**:
+- A dedicated `decisions/` folder with one file per ADR (MADR style). Rejected: existing specifications (SpecForge's own, imported ones) keep ADRs inside design files; the register must work on them unchanged.
+- Parsing ADR status on demand from the files. Rejected: the dashboard card and story drawer would read large design files on every render; the index already parses headings.
+- A resizable split instead of tabs. Rejected by the product owner (D53): tabs free the width completely and are simpler with the keyboard.
+**Consequences**:
+- (+) The document gets ≥ 860 px at 1280 × 800 (NFR-044); every area uses the same tab and rail patterns.
+- (+) Decisions are one click (register, dashboard) or one shortcut (Ctrl/Cmd+P) away; stories show the decisions that constrain them.
+- (−) The index rebuild of migration 53 runs once on upgrade.
+- (−) Status parsing is heuristic for free-form files (`unknown` when no status is found).
 

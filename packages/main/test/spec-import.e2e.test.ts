@@ -189,9 +189,9 @@ describe('US-184: import an existing specification end to end', () => {
 
     // AC-1: the repository's Claude skills are offered for import; AC-5: the mapping editor passes the contrast check.
     await page.keyboard.press('Control+8');
-    const sections = page.getByRole('navigation', { name: 'Settings sections' });
+    const sections = page.getByRole('tablist', { name: 'Settings sections' });
     await sections.waitFor({ timeout: 30_000 });
-    const skillsNav = sections.getByRole('button', { name: 'Skills' });
+    const skillsNav = sections.getByRole('tab', { name: 'Skills' });
     await skillsNav.focus();
     await page.keyboard.press('Enter');
     const importSkills = page.getByRole('button', { name: 'Import Claude skills' });
@@ -202,7 +202,7 @@ describe('US-184: import an existing specification end to end', () => {
     await page.keyboard.press('Escape');
     await skillDialog.waitFor({ state: 'detached' });
 
-    const mappingNav = sections.getByRole('button', { name: 'Specification mapping' });
+    const mappingNav = sections.getByRole('tab', { name: 'Specification mapping' });
     await mappingNav.focus();
     await page.keyboard.press('Enter');
     const editor = page.getByRole('region', { name: 'Specification mapping' });

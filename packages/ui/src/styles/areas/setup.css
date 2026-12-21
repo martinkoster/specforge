@@ -19,17 +19,32 @@
     line-height: var(--leading-2xl);
   }
 
-  .setup-layout {
-    display: grid;
-    grid-template-columns: 16rem minmax(0, 1fr);
-    gap: var(--space-5);
-    align-items: start;
+  /* US-246 (D53, FR-199): horizontal stepper above the content. */
+  .setup-steps {
+    margin-bottom: var(--space-4);
   }
 
-  .setup-layout nav {
+  .setup-stepper {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: none;
+  }
+
+  .setup-stepper li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .setup-stepper li + li::before {
+    content: '';
+    width: var(--space-4);
+    height: 1px;
+    background: var(--border);
   }
 
   .setup-step {
@@ -37,14 +52,13 @@
     align-items: center;
     gap: var(--space-2);
     min-height: var(--control-md);
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-2);
     border: none;
-    border-radius: var(--radius-box);
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-muted);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
-    text-align: left;
     cursor: pointer;
   }
 
@@ -58,21 +72,48 @@
     outline-offset: -2px;
   }
 
+  .setup-step-marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-round);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .setup-step-marker[data-step]::after {
+    content: attr(data-step);
+  }
+
   .setup-step-current {
-    background: var(--surface-selected);
     color: var(--accent-text);
   }
 
-  .setup-step-done .icon {
+  .setup-step-current .setup-step-marker {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .setup-step-done .setup-step-marker {
+    border-color: var(--success);
     color: var(--success);
   }
 
-  .setup-step-warning .icon {
+  .setup-step-warning .setup-step-marker {
+    border-color: var(--warning);
     color: var(--warning);
   }
 
-  .setup-step-open .icon {
-    color: var(--text-subtle);
+  @media (max-width: 1279px) {
+    .setup-step:not(.setup-step-current) .setup-step-label {
+      display: none;
+    }
   }
 
   .setup-panel {

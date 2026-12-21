@@ -69,6 +69,7 @@ import {
   BoardService,
   StoryDetailsError,
   StoryDetailsService,
+  storyDecisions,
   StorySplitService,
   ProjectService,
   ProjectRegistryError,
@@ -104,6 +105,8 @@ import {
   usageTotals,
   unapprovedInputs,
   type SpecPhase,
+  decisionRegister,
+  decisionSummary,
 } from '@specforge/domain';
 import { IpcError, type ContractHandlers, type EventName, type EventPayload } from '@specforge/ipc-contract';
 import {
@@ -483,6 +486,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     },
     aiDisabledReason: () => setup.aiDisabledReason(),
   });
+  /** US-252: decisions of a story, its epic (an EP id) and one trace hop. */
+  const decisionsOfStory = (projectId: string, storyId: string, epic: string | null) =>
+    storyDecisions({
+      storyId,
+      epicId: epic && /^EP-\d+$/.test(epic) ? epic : null,
+      linkTargets: (id) => index.linkTargets(projectId, id),
+      register: decisionRegister(index.decisionElements(projectId)),
+    });
   const detailsCall = async <T>(fn: () => Promise<T>): Promise<T> => {
     try {
       return await mapped(fn);
@@ -1937,6 +1948,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       files: (projectId) => workspaceFiles(projectId),
       specRoot: (projectId) => specRootOf(projectId),
       elements: (projectId) => index.elementPaths(projectId),
+      decisions: (projectId) => index.decisionElements(projectId),
+      readArtifact: (projectId, path) => artifacts.read(projectId, path),
       requiredSections: async (projectId, artifact) => (await skills.resolve(projectId, artifact)).requiredSections,
     }),
     ...createDependencyHandlers({
@@ -2587,7 +2600,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'dashboard.get': async ({ projectId }) => {
       contexts.require(projectId);
       const impacted = new Set(index.impactedPaths(projectId));
-      return buildDashboard({
+      const artifactRows = index.artifacts(projectId);
+      // US-250: the card appears from the design phase on (a design artifact exists).
+      const decisions = decisionSummary(
+        decisionRegister(index.decisionElements(projectId)),
+        artifactRows.some((a) => a.kind === 'design'),
+      );
+      const dashboard = buildDashboard({
         stories: index.stories(projectId).map((s) => ({ storyId: s.storyId, status: s.status })),
         runs: execution
           .runs(projectId)
@@ -2595,9 +2614,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         queued: execution.queuedCount(projectId),
         pendingDecisions: pendingCount(pendingOf(projectId)),
         unmerged: index.unmergedDoneStories(projectId).length,
-        artifacts: index
-          .artifacts(projectId)
-          .map((a) => ({ path: a.path, kind: a.kind, approval: a.approval, impacted: impacted.has(a.path) })),
+        artifacts: artifactRows.map((a) => ({ path: a.path, kind: a.kind, approval: a.approval, impacted: impacted.has(a.path) })),
         lanes: board.board(projectId).lanes,
         specRoot: specRootOf(projectId),
         chatChanges: chatChanges
@@ -2611,6 +2628,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           at: e.at,
         })),
       });
+      return { ...dashboard, decisions };
     },
     'workshop.get': async ({ sessionId }) => workshop.get(sessionId) ?? null,
     'workshop.current': async ({ projectId }) => workshop.current(projectId) ?? null,
@@ -2745,7 +2763,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     'projectSettings.saveInstructions': ({ projectId, content, expectedHash }) =>
       projectSettings.saveInstructions(projectId, content, expectedHash),
     'stories.blockerSection': ({ projectId, storyId }) => board.clearOptions(projectId, storyId),
-    'stories.details': ({ projectId, storyId }) => detailsCall(() => storyDetails.details(projectId, storyId)),
+    'stories.details': ({ projectId, storyId }) =>
+      detailsCall(async () => {
+        const details = await storyDetails.details(projectId, storyId);
+        return { ...details, decisions: decisionsOfStory(projectId, storyId, details.properties.epic) };
+      }),
+    'decisions.forStory': async ({ projectId, storyId }) => {
+      contexts.require(projectId);
+      const epic = index.stories(projectId).find((s) => s.storyId === storyId)?.epicId ?? null;
+      return { decisions: decisionsOfStory(projectId, storyId, epic) };
+    },
     'stories.moveOptions': ({ projectId, storyId }) => board.moveOptions(projectId, storyId),
     'specCommit.runBase': async ({ projectId }) => {
       const workspace = paths.get(projectId);

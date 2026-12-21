@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupChecked } from './styled-controls.js';
 import { ArtifactEditor } from '../src/specs/ArtifactEditor.js';
-import { ArtifactList } from '../src/specs/ArtifactList.js';
+import { FileChoice } from '../src/specs/FileChoice.js';
 import type { RenderedEditor } from '../src/markdown/milkdown.js';
 
 afterEach(cleanupChecked);
@@ -142,37 +142,25 @@ describe('US-025 AC-3: saving over an externally changed file shows the conflict
   });
 });
 
-describe('US-025 AC-2: artifacts by type with approval state', () => {
-  it('lists groups and artifacts and selects one', async () => {
+describe('US-025 AC-2 / US-242: files of a type with their approval state', () => {
+  it('lists the files as chips with approval and parse state and selects one', async () => {
     const onSelect = vi.fn();
     render(
-      <ArtifactList
-        groups={[
-          { kind: 'intent', label: 'Intent', artifacts: [{ path: 'spec/01_intent/intent.md', approval: 'approved', invalid: null }] },
-          {
-            kind: 'requirements',
-            label: 'Requirements',
-            artifacts: [{ path: 'spec/02_requirements/fr.md', approval: 'draft', invalid: null }],
-          },
-          { kind: 'other', label: 'Other', artifacts: [{ path: 'spec/x.md', approval: 'draft', invalid: 'bad yaml' }] },
+      <FileChoice
+        files={[
+          { path: 'spec/02_requirements/fr.md', approval: 'draft', invalid: null },
+          { path: 'spec/02_requirements/nfr.md', approval: 'approved', invalid: null },
+          { path: 'spec/02_requirements/x.md', approval: 'draft', invalid: 'bad yaml' },
         ]}
-        selected="spec/01_intent/intent.md"
+        selected="spec/02_requirements/nfr.md"
         onSelect={onSelect}
       />,
     );
-
-    const requirements = screen.getByRole('group', { name: 'Requirements' });
-    expect(within(requirements).getByText('Draft')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'Intent' })).getByText('Approved')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /intent\.md/ })).toHaveAttribute('aria-current', 'true');
-    expect(within(screen.getByRole('group', { name: 'Other' })).getByText('Invalid: bad yaml')).toBeInTheDocument();
-    await userEvent.click(within(requirements).getByRole('button', { name: /fr\.md/ }));
+    expect(screen.getByRole('tab', { name: 'fr.md' })).toHaveAttribute('aria-description', 'Draft');
+    expect(screen.getByRole('tab', { name: 'nfr.md' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Invalid: bad yaml')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'fr.md' }));
     expect(onSelect).toHaveBeenCalledWith('spec/02_requirements/fr.md');
-  });
-
-  it('explains an empty specification', () => {
-    render(<ArtifactList groups={[]} selected={null} onSelect={vi.fn()} />);
-    expect(screen.getByText(/No specifications yet/)).toBeInTheDocument();
   });
 });
 

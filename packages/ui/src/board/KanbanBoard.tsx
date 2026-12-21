@@ -218,7 +218,7 @@ function BoardColumn({
             <Icon icon={column.gate.kind === 'auto' ? Zap : Hand} />
           </span>
         )}
-        {column.label} <span className="count pill pill-neutral">{column.cards.length}</span>
+        {column.label} <span className={column.cards.length === 0 ? 'count pill pill-neutral' : 'count pill'}>{column.cards.length}</span>
         {/* US-181 AC-1: Backlog shows how many of its stories carry the Blocked marker. */}
         {blockedCount > 0 && <span className="count pill pill-danger">{blockedCount} blocked</span>}
       </h2>
@@ -592,6 +592,7 @@ export function KanbanBoard({
       card={card}
       board={board}
       highlight={highlightOf(card.storyId)}
+      open={open === card.storyId}
       register={register}
       onMove={(to, stageId) => requestMove(card.storyId, to, null, stageId)}
       {...(moveOptionsOf(card) ? { moveOptions: moveOptionsOf(card)! } : {})}

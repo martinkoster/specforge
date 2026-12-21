@@ -361,16 +361,9 @@ export function ReviewPanel({ session, projectId, storyId, onDecided }: ReviewPa
 
   return (
     <section className="review-panel" aria-label={`Review of ${storyId}`}>
-      <div role="tablist" aria-label="Review sections">
+      <div role="tablist" aria-label="Review sections" className="tabs">
         {TABS.map((t) => (
-          <button
-            className="btn btn-secondary"
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-          >
+          <button className="tab" key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
             {t.label}
           </button>
         ))}

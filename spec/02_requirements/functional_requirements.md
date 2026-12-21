@@ -883,6 +883,13 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Release**: R1
 **Acceptance**: With the OS in dark mode and *System* selected, the app starts dark; switching to *Light* turns every area light without restart; after a restart the app opens light with no dark flash; *System* follows a later OS change.
 
+### FR-188: Colour that marks importance in the light theme
+**Description**: The light theme uses a blue accent and a light-blue tinted application shell (top bar, sidebar, content canvas, board columns) on which white cards, dialogs and drawers stand out. Blue is reserved for importance: what waits for the user (the dashboard's *Waiting for you* zone and its chips, the pending-decisions counter, the board's *Awaiting answer* / *Awaiting permission* entry points), where the user is (active sidebar area, current phase step, active tab) and the board's structure (column counts, the selected card, drop targets, gate columns). The dark theme takes the same blue accent and keeps neutral surfaces. The informational status (*Ready / Queued / Running*) is teal, so it is not confused with the accent; status is still shown with icon and text.
+**Source**: D50 (2026-12-20).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In the light theme the sidebar, top bar, canvas and board columns are light blue and cards are white; the primary button, the active sidebar item, the current phase step, the active tab, column counts, the selected card and every *Waiting for you* chip use the blue accent; a running story shows a teal *Running* badge; no indigo accent remains in either theme; the automated contrast check passes in both themes for all primary areas.
+
 ---
 
 ## 14. Guided project start and artifact skills (Release 3)
@@ -1386,6 +1393,41 @@ Correction rounds (FR-045) re-enter *In Progress* via the Scheduler (Queued → 
 **Priority**: Should Have
 **Release**: R4
 **Acceptance**: A base skill containing `{{folders.stories}}` and an HTML comment opens with both as protected blocks; editing a paragraph elsewhere and saving leaves the placeholder line and the comment byte-identical.
+
+### FR-189: Formatting toolbar in the Markdown editor
+**Description**: Every Markdown editor (FR-183) shows a fixed toolbar at its top as soon as it has focus. Small icon buttons, each with a tooltip naming the function and its shortcut, offer: block type (Normal, Heading 1–4), bold, italic, strikethrough, inline code, link (insert / edit / remove), clear formatting, bullet / numbered / task list, indent / outdent, quote, code block (with language), horizontal rule, undo / redo. Buttons show the state at the cursor (active format highlighted, unavailable functions disabled). The toolbar works in the *Rendered* view (ProseMirror commands) and in the *Source* view (Markdown syntax inserted around the selection or at the line start); it is reachable by keyboard (Alt+F10 or Tab from the editor's frame, arrow keys between buttons) and wraps into an overflow menu when the editor is narrow (story drawer section).
+**Source**: D51 (1), (2).
+**Priority**: Must Have
+**Release**: R4
+**Acceptance**: Clicking into a requirements file shows the toolbar; selecting a word and pressing the *Bold* button makes it bold and the button shows as active; *Heading 2* turns the paragraph into `## …`; in *Source* the same buttons wrap the selection in `**` and prefix `## `; hovering a button shows e.g. *Bold (Ctrl+B)*; saving writes only the changed block (FR-185).
+
+### FR-190: Table tools
+**Description**: The toolbar's *Table* button inserts a table with a chosen size (rows × columns picker, header row included). While the cursor is in a table a context toolbar offers: insert row above / below, insert column left / right, delete row, delete column, column alignment (left / centre / right — the only alignment Markdown supports) and delete table; every button has an icon and a tooltip.
+**Source**: D51 (3).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: *Table* → 3 × 2 inserts a GFM table with a header row; with the cursor in column 2, *Insert column right* adds a column and *Align centre* writes `:---:` for that column only; *Delete table* removes the whole table; the saved file contains a valid GFM table.
+
+### FR-191: Images in the specification
+**Description**: The toolbar's *Image* button opens a file chooser (PNG, JPEG, GIF, SVG, WebP; at most 10 MB); pasting or dropping an image file does the same. SpecForge copies the image into `<spec root>/assets/` (the file name is kept; on a name clash a numeric suffix is added) and inserts `![alt text](relative path)` with an alt text the user is asked for. The rendered view shows images stored in the project; images outside the project or other files are refused with an explanation.
+**Source**: D51 (4).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: Choosing `diagram.png` in a design file copies it to `spec/assets/diagram.png`, inserts `![Login flow](../assets/diagram.png)` (path relative to the document) and shows the image in the rendered view; a second `diagram.png` becomes `diagram-2.png`; a 20 MB file is refused with the size limit.
+
+### FR-192: Section tools
+**Description**: For documents with a known kind (intent, requirements, design, epic, story, test concept, skill text excluded) the toolbar offers *Section +*: a menu of the required sections of the effective skill for that kind (FR-125), missing sections first and marked, which inserts the heading with a placeholder line at the position the skill's order implies; and, for the section at the cursor (heading plus content up to the next heading of the same or higher level), *Move section up*, *Move section down* and *Delete section* (with confirmation when it is not empty).
+**Source**: D51 (5).
+**Priority**: Should Have
+**Release**: R4
+**Acceptance**: In a story without *Business Value*, *Section +* lists it first as missing and inserts `## Business Value` before *Description*; *Move section down* on *Description* swaps it with the next section including all its content; spec validation (FR-125) no longer reports the inserted section as missing.
+
+### FR-193: Element IDs and references
+**Description**: *Next ID* inserts the next free element ID of the scheme used at the cursor (`AC-n` in a story's acceptance criteria, `FR-nnn` / `NFR-nnn` in requirements, `UC-nnn` in use cases, …), computed across the whole specification so IDs are never reused (deprecated IDs included). *Reference* opens a search over all element IDs and titles of the project and inserts the chosen ID at the cursor.
+**Source**: D51 (5).
+**Priority**: Could Have
+**Release**: R4
+**Acceptance**: In a requirements file whose highest ID is FR-188, *Next ID* inserts `FR-189` even if FR-188 is marked deprecated; in a story with AC-1 – AC-3, *Next ID* in the criteria list inserts `AC-4`; *Reference* → typing `login` lists `UC-001 Log in` and inserts `UC-001`.
 
 ---
 

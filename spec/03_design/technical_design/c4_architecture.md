@@ -1,7 +1,7 @@
 # SpecForge — C4 Architecture
 
 **Last updated:** 2026-12-17  
-**Inputs:** intent v0.2 (D1–D49), FR-001 – FR-187, NFR-001 – NFR-043, CON-001 – CON-016
+**Inputs:** intent v0.2 (D1–D51), FR-001 – FR-193, NFR-001 – NFR-043, CON-001 – CON-016
 
 ---
 
@@ -191,6 +191,7 @@ SpecForge is a single installable Electron application made of three OS processe
 | ADR-037 | Import of an existing specification through a per-project mapping file (`.specforge/mapping.yaml`) with write-back in the file's own format | Accepted (from intent D43, 2026-12-15; amended by D44, D45, D46 and D47, 2026-12-16) |
 | ADR-038 | Story details in the board drawer: heading-addressed section edits, the Ready guard in *Keep*, split as a read-only specification run whose structured proposal SpecForge writes | Accepted (from intent D48, 2026-12-17) |
 | ADR-039 | Rendered Markdown editing with Milkdown; block-level splice keeps unchanged blocks byte-identical; protected source blocks; CodeMirror stays the source view | Accepted (from intent D49, 2026-12-17) |
+| ADR-040 | Formatting toolbar as one command layer over both editors; images in `<spec root>/assets/` sent as bytes from the renderer and shown as data URLs; element search and next ID from the index | Accepted (from intent D51, 2026-12-20) |
 
 ### ADR-001: Electron + TypeScript as desktop framework
 **Status**: Accepted (2026-10-13)
@@ -622,3 +623,22 @@ On capability loss while runs are active, SpecForge does not stop them: active r
 - (+) Diffs stay one block wide; imported files keep their bullets, line endings and table layout.
 - (−) A second editor framework (ProseMirror) and a larger lazy chunk; licence review and THIRD_PARTY_NOTICES updated.
 - (−) The splice is block-granular: a changed block is written in Milkdown's style (e.g. `*` bullets inside an edited list may become `-`); mitigated by configuring remark-stringify options from the file's predominant style (bullet, emphasis marker, fence).
+
+### ADR-040: Formatting toolbar, project images and element lookup
+**Status**: Accepted (2026-12-20, implements intent D51)
+**Context**: The rendered editor (ADR-039) offers Markdown shortcuts but no visible formatting controls. D51 asks for a toolbar in both views, table tools, images copied into the repository, section tools and element IDs. The renderer is sandboxed (no file access) and its CSP allows images only from `'self'` and `data:`.
+**Decision**:
+1. **One command layer** (`packages/ui/src/markdown/format-commands.ts`): each toolbar action is defined once with an id, Lucide icon, label, shortcut and two implementations — a ProseMirror command for *Rendered* (Milkdown's commonmark/GFM commands, `@milkdown/prose/tables` for tables) and a pure text transform for *Source* (CodeMirror transaction: wrap selection, prefix lines, insert table skeleton). `isActive` / `isEnabled` per view drive the button state. The toolbar is a `role="toolbar"` with roving tabindex; Radix `Tooltip` shows *Label (Shortcut)*.
+2. **Images**: the renderer reads the chosen, pasted or dropped file with the File API (no path crosses the process boundary) and sends the bytes to the core (`specs.addAsset`, ≤ 10 MB, image MIME types and magic bytes checked). The core writes `<spec root>/assets/<name>` (name sanitised, numeric suffix on clash) through the ArtifactStore and returns the path relative to the document. To display project images the rendered view asks the core (`specs.asset {projectId, path}`) for a `data:` URL — only for image files inside the workspace, size-limited, cached per session; the CSP stays unchanged. Images are not indexed as artifacts.
+3. **Sections**: the required sections of the effective skill per kind come from `SkillService` (`skills.sections {projectId, kind}`); moving / deleting a section is a pure transform on the document (`domain` section boundaries as in `storySections`), applied as one editor transaction (undoable).
+4. **Element IDs**: `elements.search {projectId, query, limit}` uses the index's element table (FTS5 over id and title); `elements.nextId {projectId, prefix}` returns the highest number of that prefix across all artifacts (deprecated elements included) plus one; `AC-n` is computed locally from the open story.
+**Alternatives**:
+- Milkdown's Crepe editor (ready-made toolbar, slash menu, block handle). Rejected: brings its own styling and icon set that bypass the design tokens and CSP rules, and no Source-view support.
+- A custom `specforge-asset://` protocol in main for images. Rejected for now: needs a privileged scheme and a CSP change; data URLs from the core cover documents of specification size.
+- Paragraph alignment via HTML. Rejected by the product owner (D51): not Markdown, becomes protected source blocks.
+**Consequences**:
+- (+) Formatting is discoverable; both views behave the same; the splice (ADR-039) still writes only changed blocks.
+- (+) Images live next to the specification under version control.
+- (−) Data URLs make large images expensive to show (limited to 10 MB per file; images load lazily).
+- (−) Every toolbar action needs two implementations (rendered and source) and tests for both.
+

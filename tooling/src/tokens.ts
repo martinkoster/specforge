@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Design-token guardrail (US-069 AC-3, NFR-033, ADR-023): outside `tokens.css`, stylesheets may not contain colour
-// literals, literal box shadows or literal font sizes — they use the tokens of ui_design_concept.md §2.
+// literals, literal box shadows or literal font sizes — they use the tokens of ui_design_concept.md §2. Corner radii
+// (US-238, D52) are `0` or one of `--radius-box|control|round`.
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
@@ -15,6 +16,9 @@ const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'coverage', 'out', 'build'
 const COLOUR_FUNCTION = /\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
 const HEX_COLOUR = /#[0-9a-f]{3,8}\b/i;
 const TOKEN_LIST = /^var\(--[\w-]+\)(\s*,\s*var\(--[\w-]+\))*$/;
+const RADIUS_PROPERTY = /^border(-(top|bottom)-(left|right)|-(start|end)-(start|end))?-radius$/;
+const RADIUS_PART = /^(0|var\(--radius-(box|control|round)\))$/;
+const REMOVED_RADIUS = /var\((--radius-(sm|md|lg|xl|full))\)/;
 const FONT_SIZE_KEYWORDS = new Set(['inherit', 'initial', 'unset', 'revert', 'smaller', 'larger']);
 /** CSS named colours (CSS Color 4) without `transparent` and `currentColor`; system colours stay allowed. */
 const NAMED_COLOURS = new Set(
@@ -54,6 +58,11 @@ function valueReason(property: string, rawValue: string): string | undefined {
   const named = words.find((w) => NAMED_COLOURS.has(w.toLowerCase()));
   if (named) return `colour literal "${named}"`;
   const prop = property.toLowerCase();
+  if (RADIUS_PROPERTY.test(prop) && !value.split(/\s*\/\s*|\s+/).every((part) => RADIUS_PART.test(part))) {
+    return 'border-radius must be a radius token or 0';
+  }
+  const removed = REMOVED_RADIUS.exec(value);
+  if (removed) return `removed radius token "${removed[1]}"`;
   if (prop === 'box-shadow' && value !== 'none' && !TOKEN_LIST.test(value)) return 'box-shadow must be "none" or tokens';
   if (prop === 'font-size' && !FONT_SIZE_KEYWORDS.has(value) && !TOKEN_LIST.test(value)) return 'font-size must be a token';
   return undefined;

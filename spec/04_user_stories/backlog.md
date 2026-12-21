@@ -1,6 +1,6 @@
 # Product Backlog
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-21_
 
 ## Summary
 
@@ -9,8 +9,8 @@ _Last updated: 2026-12-17_
 | ready for development | 1 |
 | in progress | 0 |
 | blocked | 1 |
-| done | 219 |
-| **Total** | **221** |
+| done | 237 |
+| **Total** | **239** |
 
 ## Stories
 
@@ -237,3 +237,21 @@ _Last updated: 2026-12-17_
 | US-219 | Intent and specifications edited in the rendered view | Rendered Markdown editing (Release 4) | S | done |
 | US-220 | Skill text edited in the rendered view | Rendered Markdown editing (Release 4) | XS | done |
 | US-221 | Rendered editing end to end, fidelity and speed | Rendered Markdown editing (Release 4) | S | done |
+| US-222 | Blue accent palette and teal info status in the tokens | Light theme colour refresh (Release 4, D50) | S | done |
+| US-223 | Light-blue tinted application shell | Light theme colour refresh (Release 4, D50) | S | done |
+| US-224 | Blue emphasis on what waits for the user | Light theme colour refresh (Release 4, D50) | S | done |
+| US-225 | Blue emphasis on where the user is | Light theme colour refresh (Release 4, D50) | XS | done |
+| US-226 | Blue emphasis in the board structure | Light theme colour refresh (Release 4, D50) | XS | done |
+| US-227 | Colour refresh end to end in both themes | Light theme colour refresh (Release 4, D50) | S | done |
+| US-228 | Formatting toolbar with text formats | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-229 | Lists, blocks and links in the toolbar | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-230 | The toolbar in the Source view | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-231 | Table tools in the toolbar | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-232 | Project images: store and show | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-233 | Insert images from the toolbar, clipboard and drag and drop | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-234 | Section tools: insert required sections, move and delete | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-235 | Next element ID and element references | Markdown formatting toolbar (Release 4, D51) | M | done |
+| US-236 | Toolbar in every Markdown editor, also when narrow | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-237 | Formatting toolbar end to end and accessibility | Markdown formatting toolbar (Release 4, D51) | S | done |
+| US-238 | Square boxes and pop-ups through three radius tokens | Square corners (Release 4, D52) | M | done |
+| US-239 | Square corners in third-party views and end to end | Square corners (Release 4, D52) | S | done |

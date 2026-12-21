@@ -23,7 +23,7 @@
     min-width: 0;
     padding: 0 var(--space-3);
     border-bottom: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--chrome-top);
   }
 
   .app-mark {
@@ -102,7 +102,7 @@
     min-height: var(--control-md);
     padding: 0 var(--space-2);
     border: none;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-muted);
     font-size: var(--text-md);
@@ -124,9 +124,12 @@
     outline-offset: -2px;
   }
 
+  /* D50 (US-223 AC-2): the active area is a white item with an accent marker on the tinted sidebar. */
   .nav-item[aria-current='page'] {
-    background: var(--surface-selected);
+    background: var(--surface);
     color: var(--accent-text);
+    font-weight: var(--weight-semibold);
+    box-shadow: var(--shadow-sm);
   }
 
   .nav-item[aria-current='page']::before {
@@ -135,8 +138,8 @@
     top: 6px;
     bottom: 6px;
     left: calc(-1 * var(--space-2));
-    width: 2px;
-    border-radius: var(--radius-full);
+    width: 3px;
+    border-radius: var(--radius-control);
     background: var(--accent);
   }
 
@@ -223,7 +226,7 @@
     gap: var(--space-1);
     padding: var(--space-1);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
   }
 
@@ -236,7 +239,7 @@
     min-height: var(--control-md);
     padding: 0 var(--space-3);
     border: 1px solid transparent;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-muted);
     font-size: var(--text-sm);
@@ -263,15 +266,17 @@
     color: var(--info);
   }
 
-  .phase-current {
-    border-color: var(--border);
-    background: var(--surface);
-    color: var(--text);
+  /* D50 (US-225 AC-1): the current step is filled accent. */
+  .phase-current,
+  .phase-current:hover {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
     box-shadow: var(--shadow-sm);
   }
 
   .phase-current .icon {
-    color: var(--accent-text);
+    color: var(--on-accent);
   }
 
   .phase-blocked,

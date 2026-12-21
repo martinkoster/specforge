@@ -2,13 +2,15 @@
 // Markdown document editor (US-216, FR-183, FR-184, ui_design_concept.md §8.9): the body rendered and editable
 // (Milkdown, lazy) by default, the CodeMirror source one tab away. Tabs sit at the bottom; Ctrl/Cmd+/ toggles. Every
 // rendered edit is spliced into the file so only changed blocks differ (FR-185); the front matter is never touched by
-// the rendered view.
+// the rendered view. D51 (US-228 – US-236): a formatting toolbar at the top while the editor has the focus.
 import {
   useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
   useState,
+  type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -17,7 +19,11 @@ import {
 import { EditorView as SourceView } from '@codemirror/view';
 import { MarkdownEditor } from '../specs/MarkdownEditor.js';
 import { spliceDocument, splitFrontMatter, stringifyOptions, topLevelBlocks } from './block-splice.js';
+import { useEditorTools } from './editor-tools.js';
+import { FormatToolbar, type FormatTarget } from './FormatToolbar.js';
+import type { FormatCommandId } from './format-commands.js';
 import type { RenderedEditor } from './milkdown.js';
+import { sourceTarget } from './source-target.js';
 import { frontMatterProperties, PropertiesBar } from './PropertiesBar.js';
 
 export type EditorViewMode = 'rendered' | 'source';
@@ -46,6 +52,29 @@ export interface MarkdownDocumentEditorProps {
   onOpenElement?(id: string): void;
   /** Imperative access: `flush()` reports pending rendered edits now and returns the current file (save shortcuts). */
   controller?: Ref<MarkdownDocumentController>;
+  /** Workspace-relative path of the document: images and ID prefixes (D51). */
+  path?: string | null;
+  /** Document kind when the front matter has none (e.g. a story section); section tools and ID prefixes. */
+  kind?: string | null;
+  /** The formatting toolbar: `section` omits the section tools (story drawer, US-236 AC-3), `none` hides it. */
+  toolbar?: 'full' | 'section' | 'none';
+}
+
+/** Below this editor width the toolbar's later groups move into *More* (US-236 AC-2). */
+export const COMPACT_TOOLBAR_WIDTH = 560;
+
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp']);
+
+/** The front matter's `kind:` value, if any. */
+function frontMatterKind(text: string): string | null {
+  const { frontMatter } = splitFrontMatter(text);
+  return /^kind:\s*['"]?([\w-]+)/m.exec(frontMatter)?.[1] ?? null;
+}
+
+/** An image file of a paste or drop (US-233 AC-1). */
+function imageFile(data: DataTransfer | null): File | null {
+  for (const file of data?.files ?? []) if (IMAGE_TYPES.has(file.type)) return file;
+  return null;
 }
 
 export interface MarkdownDocumentController {
@@ -80,8 +109,19 @@ export function MarkdownDocumentEditor({
   onRenderedReady,
   onOpenElement,
   controller,
+  path = null,
+  kind = null,
+  toolbar = 'full',
 }: MarkdownDocumentEditorProps) {
   const [view, setView] = useState<EditorViewMode>('rendered');
+  const tools = useEditorTools();
+  const [target, setTarget] = useState<FormatTarget | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [request, setRequest] = useState<{ id: FormatCommandId; seq: number; file?: File } | null>(null);
+  const listeners = useRef(new Set<() => void>());
+  const showToolbar = toolbar !== 'none' && !readOnly;
   const [sourceFocus, setSourceFocus] = useState<{ line: number; seq: number } | null>(null);
   // Bumped when the rendered editor must be rebuilt from `value` (view switch, external change).
   const [renderKey, setRenderKey] = useState(0);
@@ -152,12 +192,28 @@ export function MarkdownDocumentEditor({
         onChange: (md) => {
           if (!cancelled) applyRendered(md);
         },
+        onUpdate: () => listeners.current.forEach((l) => l()),
+        ...(tools && path ? { resolveImage: (src: string) => tools.asset(path, src) } : {}),
       });
       if (cancelled) {
         void mounted.destroy();
         return;
       }
       editor.current = mounted;
+      const rendered = mounted;
+      setTarget({
+        view: 'rendered',
+        state: () => rendered.formatState(),
+        run: (id, args) => rendered.run(id, args),
+        focus: () => rendered.view().focus(),
+        textBefore: () => rendered.textBefore(),
+        text: () => rendered.text(),
+        sectionHasContent: () => rendered.sectionHasContent(),
+        subscribe: (listener) => {
+          listeners.current.add(listener);
+          return () => listeners.current.delete(listener);
+        },
+      });
       performance.measure(RENDERED_READY_MEASURE, { start: started, detail: { bytes: body.length } });
       if (keepFocus.current) mounted.view().focus();
       keepFocus.current = false;
@@ -168,10 +224,20 @@ export function MarkdownDocumentEditor({
     return () => {
       cancelled = true;
       editor.current = undefined;
+      setTarget(null);
       root.replaceChildren();
       if (mounted) void mounted.destroy();
     };
-  }, [view, renderKey, label, readOnly, applyRendered, focusRendered]);
+  }, [view, renderKey, label, readOnly, applyRendered, focusRendered, tools, path]);
+
+  // US-236 AC-2: a narrow editor gets the compact toolbar.
+  useEffect(() => {
+    const element = root.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => setCompact((entry?.contentRect.width ?? Infinity) < COMPACT_TOOLBAR_WIDTH));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   // The source view takes over the keyboard focus after a switch from the rendered view.
   useEffect(() => {
@@ -246,18 +312,80 @@ export function MarkdownDocumentEditor({
     // Only a new request switches; `switchTo` changes with the view.
   }, [viewRequest]);
 
+  const ask = (id: FormatCommandId, file?: File) => setRequest({ id, seq: Date.now(), ...(file ? { file } : {}) });
+
   const onKeyDownCapture = (e: KeyboardEvent) => {
-    if (e.key === '/' && (e.ctrlKey || e.metaKey)) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === '/' && mod) {
       e.preventDefault();
       e.stopPropagation();
       switchTo(view === 'rendered' ? 'source' : 'rendered');
+      return;
+    }
+    if (!showToolbar || (e.target as HTMLElement).closest('.format-toolbar-wrap')) return;
+    // US-228 AC-4: Alt+F10 moves the focus to the toolbar.
+    if (e.altKey && e.key === 'F10') {
+      e.preventDefault();
+      const toolbarEl = root.current?.querySelector('.format-toolbar');
+      (
+        toolbarEl?.querySelector<HTMLElement>('[data-toolbar-item][tabindex="0"]') ??
+        toolbarEl?.querySelector<HTMLElement>('[data-toolbar-item]')
+      )?.focus();
+      return;
+    }
+    // US-229 AC-3: Ctrl/Cmd+K opens the link field; in Source the inline shortcuts work as in the rendered view.
+    const key = e.key.toLowerCase();
+    const shortcut = mod && !e.altKey && !e.shiftKey ? ({ k: 'link', b: 'bold', i: 'italic', e: 'code' } as const)[key as 'k'] : undefined;
+    if (shortcut && (shortcut === 'link' || view === 'source')) {
+      e.preventDefault();
+      e.stopPropagation();
+      ask(shortcut);
     }
   };
 
+  // US-233 AC-1: a pasted or dropped image file starts the image flow.
+  const onImageTransfer = (e: ClipboardEvent | DragEvent, data: DataTransfer | null) => {
+    const file = showToolbar ? imageFile(data) : null;
+    if (!file || !tools || !path) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ask('image', file);
+  };
+
+  const sourceView = useRef<SourceView | undefined>(undefined);
+  const onSourceView = useCallback((v: SourceView | undefined) => {
+    sourceView.current = v;
+    setTarget(v ? sourceTarget(v, () => listeners.current) : null);
+  }, []);
+
   const properties = view === 'rendered' ? frontMatterProperties(value) : null;
 
+  const documentKind = kind ?? frontMatterKind(value);
+
   return (
-    <div ref={root} className="markdown-document" onKeyDownCapture={onKeyDownCapture}>
+    <div
+      ref={root}
+      className="markdown-document"
+      onKeyDownCapture={onKeyDownCapture}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+      }}
+      onPasteCapture={(e) => onImageTransfer(e, e.clipboardData)}
+      onDropCapture={(e) => onImageTransfer(e, e.dataTransfer)}
+    >
+      {showToolbar && (
+        <FormatToolbar
+          idle={!focused && !held}
+          target={target}
+          variant={toolbar === 'section' ? 'section' : 'full'}
+          compact={compact}
+          kind={documentKind}
+          documentPath={path}
+          onHold={setHeld}
+          request={request}
+        />
+      )}
       {view === 'rendered' ? (
         <div className="markdown-document-rendered">
           {properties && (
@@ -280,6 +408,8 @@ export function MarkdownDocumentEditor({
             emitted.current = v;
             changed.current(v);
           }}
+          onView={onSourceView}
+          onUpdate={() => listeners.current.forEach((l) => l())}
         />
       )}
       <div className="editor-tabbar">

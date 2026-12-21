@@ -136,6 +136,7 @@ import { DEFAULT_EXCLUSIONS, SnapshotBaselines, SnapshotStore } from '@specforge
 import { ProjectFolderProbe, WorkspaceFiles } from '@specforge/workspace-fs';
 import { detectCloudCredentials } from './cloud-credentials.js';
 import { createDependencyHandlers } from './handlers/dependency-handlers.js';
+import { createEditorToolHandlers } from './handlers/editor-tool-handlers.js';
 import { createProjectHandlers } from './handlers/project-handlers.js';
 import { createRuleHandlers } from './handlers/rule-handlers.js';
 import { createRuntimeHandlers } from './handlers/runtime-handlers.js';
@@ -1932,6 +1933,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       repository: runtimes,
     }),
     ...createRuleHandlers({ rules }),
+    ...createEditorToolHandlers({
+      files: (projectId) => workspaceFiles(projectId),
+      specRoot: (projectId) => specRootOf(projectId),
+      elements: (projectId) => index.elementPaths(projectId),
+      requiredSections: async (projectId, artifact) => (await skills.resolve(projectId, artifact)).requiredSections,
+    }),
     ...createDependencyHandlers({
       service: {
         add: (projectId, dependency) => contexts.require(projectId).dependencies.add(projectId, dependency),

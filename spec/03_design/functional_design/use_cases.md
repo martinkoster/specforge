@@ -1,6 +1,6 @@
 # SpecForge — Use Cases
 
-**Source:** `spec/02_requirements/` (FR-001 – FR-187), intent D1–D49  
+**Source:** `spec/02_requirements/` (FR-001 – FR-193), intent D1–D51  
 **Last updated:** 2026-12-17
 
 **Actors**
@@ -947,8 +947,13 @@
 - 2c. User chooses *Edit in Source* in the properties bar: system switches to *Source* with the cursor in the front matter.
 - 3a. File changed on disk meanwhile: conflict dialog (reload / overwrite / compare).
 - 1a. A quality finding or search result points to a line: system scrolls the active view to it (rendered: the block containing the line, highlighted).
+- 2d. User formats with the toolbar at the top of the editor (FR-189): block type, inline formats, lists, quote, code block, link, undo/redo; in *Source* the same buttons insert Markdown syntax.
+- 2e. User inserts a table or works in one with the table context toolbar — rows, columns, column alignment, delete table (FR-190).
+- 2f. User chooses, pastes or drops an image: system copies it to `<spec root>/assets/`, asks for an alt text and inserts a relative link; the image is shown in the rendered view (FR-191). A file that is too large or not an image is refused with the reason.
+- 2g. User inserts a required section of the effective skill, or moves / deletes the section at the cursor (FR-192).
+- 2h. User inserts the next free element ID or a reference to an element found by search (FR-193).
 **Postconditions**: Only the bytes of changed blocks differ from the file before the save; a save without edits writes nothing.
-**Related Requirements**: FR-012, FR-177, FR-183, FR-184, FR-185, FR-186, FR-187, NFR-043
+**Related Requirements**: FR-012, FR-177, FR-183, FR-184, FR-185, FR-186, FR-187, FR-189, FR-190, FR-191, FR-192, FR-193, NFR-043
 
 ## Coverage matrix (FR → UC)
 
@@ -1065,3 +1070,9 @@ Generated from each use case's *Related Requirements*.
 | FR-185 | UC-062 | | | | |
 | FR-186 | UC-062 | | | | |
 | FR-187 | UC-062 | | | | |
+| FR-188 | UF-00 (shell), ui_design_concept.md §2.1, §8.10 | | | | |
+| FR-189 | UC-062 | | | | |
+| FR-190 | UC-062 | | | | |
+| FR-191 | UC-062 | | | | |
+| FR-192 | UC-062 | | | | |
+| FR-193 | UC-062 | | | | |

@@ -44,6 +44,8 @@ export interface StoryCardProps {
   card: Card;
   board: BoardData;
   highlight: Highlight;
+  /** D50 (US-226 AC-2): the card is open in the story drawer (accent ring). */
+  open?: boolean;
   register(storyId: string, element: HTMLElement | null): void;
   onMove(to: Status, stageId?: string): void;
   /** US-168 AC-4: the allowed targets of the card (pipeline board); the classic status list otherwise. */
@@ -77,6 +79,7 @@ export function StoryCard({
   card,
   board,
   highlight,
+  open = false,
   register,
   onMove,
   onOpen,
@@ -103,7 +106,7 @@ export function StoryCard({
   // US-158 AC-4: a card waiting for an answer opens the question card.
   const questions = useQuestions();
   const asking = card.subState === 'awaiting_answer' && (questions?.countForStory(card.storyId) ?? 0) > 0;
-  const classes = ['card', isDragging && 'card-dragging', highlight && `card-${highlight}`].filter(Boolean).join(' ');
+  const classes = ['card', isDragging && 'card-dragging', highlight && `card-${highlight}`, open && 'card-open'].filter(Boolean).join(' ');
 
   return (
     <article

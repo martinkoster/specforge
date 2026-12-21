@@ -4,12 +4,12 @@
 // adds new scope suggests a feature intent first (US-137, FR-114).
 import { addedScope } from '@specforge/domain';
 import { Dialog, StatusBadge } from '../components/index.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CommandOutput } from '@specforge/ipc-contract';
 import { ConflictDialog } from '../documents/ConflictDialog.js';
 import { DiffView } from '../review/DiffView.js';
 import { ArtifactHistory, type ArtifactHistoryProps } from './ArtifactHistory.js';
-import { MarkdownDocumentEditor } from '../markdown/MarkdownDocumentEditor.js';
+import { MarkdownDocumentEditor, type MarkdownDocumentController } from '../markdown/MarkdownDocumentEditor.js';
 import type { RenderedEditor } from '../markdown/milkdown.js';
 import { useSpecLayout } from './spec-layout-context.js';
 
@@ -68,6 +68,7 @@ export function ArtifactEditor({
     onContentChange?.(next);
   };
   const [base, setBase] = useState(initial);
+  const documentEditor = useRef<MarkdownDocumentController>(null);
   const [conflict, setConflict] = useState<Conflict | undefined>();
   const [status, setStatus] = useState<'clean' | 'dirty' | 'saving' | 'saved'>('clean');
   const [error, setError] = useState<string | undefined>();
@@ -76,19 +77,19 @@ export function ArtifactEditor({
   const dirty = content !== base.content;
 
   /** Save as the user asked: an approved artifact that gains new scope asks first (AC-1); corrections save at once (AC-3). */
-  const requestSave = (): void => {
+  const requestSave = (text = content): void => {
     const scope =
-      approval === 'approved' && onCreateFeature ? addedScope(base.content, content, { mainIntent: path === layout.intentPath }) : null;
+      approval === 'approved' && onCreateFeature ? addedScope(base.content, text, { mainIntent: path === layout.intentPath }) : null;
     if (scope) setNewScope(scope.added);
-    else void save(base.hash);
+    else void save(base.hash, text);
   };
 
-  const save = async (expectedHash: string | null): Promise<void> => {
+  const save = async (expectedHash: string | null, text = content): Promise<void> => {
     setStatus('saving');
     try {
-      const result = await onSave(content, expectedHash);
+      const result = await onSave(text, expectedHash);
       if (result.ok) {
-        setBase({ content, hash: result.hash });
+        setBase({ content: text, hash: result.hash });
         setConflict(undefined);
         setStatus('saved');
       } else {
@@ -106,7 +107,9 @@ export function ArtifactEditor({
     const onKey = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (dirty && status !== 'saving' && newScope === null) requestSave();
+        // The rendered editor reports edits debounced: an edit just before Ctrl+S is applied first.
+        const text = documentEditor.current?.flush() ?? content;
+        if (text !== base.content && status !== 'saving' && newScope === null) requestSave(text);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -134,7 +137,7 @@ export function ArtifactEditor({
         {openFindings > 0 && (
           <StatusBadge status="warning" label={openFindings === 1 ? '1 open finding' : `${openFindings} open findings`} />
         )}
-        <button className="btn btn-secondary" type="button" disabled={!dirty || status === 'saving'} onClick={requestSave}>
+        <button className="btn btn-secondary" type="button" disabled={!dirty || status === 'saving'} onClick={() => requestSave()}>
           Save
         </button>
         <span aria-live="polite">{dirty ? 'Unsaved changes' : status === 'saved' ? 'Saved' : ''}</span>
@@ -193,7 +196,9 @@ export function ArtifactEditor({
         <MarkdownDocumentEditor
           value={content}
           onChange={setContent}
+          controller={documentEditor}
           label={`Edit ${path}`}
+          path={path}
           focusLine={focusLine}
           {...(onOpenElement ? { onOpenElement } : {})}
           {...(onRenderedReady ? { onRenderedReady } : {})}

@@ -116,6 +116,41 @@ export class WorkspaceFiles implements ArtifactFiles {
     return hash;
   }
 
+  /** US-232: writes a new binary file atomically (temp file + rename); an existing file is a conflict. */
+  async writeBytes(path: string, bytes: Uint8Array): Promise<string> {
+    const full = this.resolveInside(path);
+    if (existsSync(full)) throw new ContentConflictError(path);
+    await mkdir(dirname(full), { recursive: true });
+    const temp = join(dirname(full), `.${basename(full)}.${randomBytes(6).toString('hex')}.tmp`);
+    const hash = contentHash(Buffer.from(bytes));
+    this.onWrite?.(path, hash);
+    await writeFile(temp, bytes);
+    try {
+      await renameWithRetry(temp, full);
+    } catch (e) {
+      await rm(temp, { force: true });
+      throw e;
+    }
+    return hash;
+  }
+
+  /** US-232: a file's bytes; undefined if it does not exist. */
+  async readBytes(path: string): Promise<Uint8Array | undefined> {
+    const full = this.resolveInside(path);
+    if (!existsSync(full)) return undefined;
+    return new Uint8Array(await readFile(full));
+  }
+
+  /** Names of the files directly inside a folder (none if it does not exist). */
+  async fileNames(folder: string): Promise<string[]> {
+    const full = this.resolveInside(folder);
+    if (!existsSync(full)) return [];
+    return (await readdir(full, { withFileTypes: true }))
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .sort();
+  }
+
   /** Last modification time (ISO 8601); null if the file does not exist. */
   async modifiedAt(path: string): Promise<string | null> {
     try {

@@ -1029,6 +1029,20 @@ export const CONTRACT = {
       ]),
       output: SpecDecision,
     },
+    /** US-232 AC-1/AC-2 (FR-191, ADR-040 (2)): stores an image under `<spec root>/assets/`; the path relative to the document. */
+    'specs.addAsset': {
+      input: z.object({
+        projectId: z.string().min(1),
+        documentPath: z.string().min(1),
+        name: z.string().min(1),
+        bytes: z.custom<Uint8Array>((v) => v instanceof Uint8Array, 'Expected the image bytes'),
+        mimeType: z.string(),
+      }),
+      output: z.union([
+        z.object({ ok: z.literal(true), path: z.string(), assetPath: z.string() }),
+        z.object({ ok: z.literal(false), reason: z.string() }),
+      ]),
+    },
     /** US-160 AC-4: refused while questions of the run are open, unless `withoutAnswers` (cancels them). */
     /** US-207 AC-3: keeping a change to a Ready story asks first (`confirm`); `backToBacklog` also writes Draft + Backlog. */
     'specs.keep': {
@@ -2353,6 +2367,29 @@ export const CONTRACT = {
     'stories.details': {
       input: z.object({ projectId: z.string().min(1), storyId: z.string().min(1) }),
       output: StoryDetails,
+    },
+    /** US-234 AC-1 (FR-192, ADR-040 (3)): the required sections of the effective skill for a document kind, in order. */
+    'skills.sections': {
+      input: z.object({ projectId: z.string().min(1), kind: z.string().min(1) }),
+      output: z.object({ sections: z.array(z.object({ heading: z.string(), level: z.number().int().min(1).max(6) })) }),
+    },
+    /** US-235 AC-1 (FR-193): the next free ID of a prefix across all indexed artifacts (deprecated elements included). */
+    'elements.nextId': {
+      input: z.object({ projectId: z.string().min(1), prefix: z.string().regex(/^[A-Z]{1,6}$/) }),
+      output: z.object({ id: z.string() }),
+    },
+    /** US-235 AC-3 (FR-193): elements by id or title for the *Reference* search. */
+    'elements.search': {
+      input: z.object({ projectId: z.string().min(1), query: z.string(), limit: z.number().int().positive().max(50).default(10) }),
+      output: z.object({ results: z.array(z.object({ id: z.string(), title: z.string(), kind: z.string(), path: z.string() })) }),
+    },
+    /**
+     * US-232 AC-3: an image inside the workspace as a `data:` URL (≤ 10 MB); null for anything else. `path` is
+     * workspace-relative, or relative to `documentPath` when given.
+     */
+    'specs.asset': {
+      input: z.object({ projectId: z.string().min(1), path: z.string(), documentPath: z.string().optional() }),
+      output: z.object({ url: z.string().nullable() }),
     },
     /** US-187 (FR-162): the blocker section *Clear blocked* offers to remove; null in SpecForge's own format. */
     'stories.blockerSection': {

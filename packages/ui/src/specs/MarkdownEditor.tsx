@@ -17,13 +17,21 @@ export interface MarkdownEditorProps {
   label: string;
   /** Moves the cursor to this 1-based line and scrolls it into view (jump to a finding, US-029); `seq` repeats a jump. */
   focusLine?: { line: number; seq: number } | null;
+  /** The CodeMirror view once created (the formatting toolbar works on it, D51). */
+  onView?(view: EditorView | undefined): void;
+  /** Called after every selection or document change (the toolbar re-reads its state). */
+  onUpdate?(): void;
 }
 
-export function MarkdownEditor({ value, onChange, label, focusLine = null }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, label, focusLine = null, onView, onUpdate }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const changed = useRef(onChange);
   changed.current = onChange;
+  const updated = useRef(onUpdate);
+  updated.current = onUpdate;
+  const viewReady = useRef(onView);
+  viewReady.current = onView;
 
   useEffect(() => {
     view.current = new EditorView({
@@ -42,11 +50,16 @@ export function MarkdownEditor({ value, onChange, label, focusLine = null }: Mar
           EditorView.cspNonce.of(styleNonce()),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) changed.current(update.state.doc.toString());
+            if (update.docChanged || update.selectionSet || update.focusChanged) updated.current?.();
           }),
         ],
       }),
     });
-    return () => view.current?.destroy();
+    viewReady.current?.(view.current);
+    return () => {
+      viewReady.current?.(undefined);
+      view.current?.destroy();
+    };
     // The editor is created once; later `value` changes are applied by the effect below.
   }, []);
 

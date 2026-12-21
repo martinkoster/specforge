@@ -161,12 +161,20 @@ describe('US-216 AC-1: a toolbar for the focused table', () => {
     const toolbar = await screen.findByRole('toolbar', { name: 'Table' });
 
     const table = () => (onChange.mock.lastCall![0] as string).split('\n').filter((l) => l.startsWith('|'));
-    await userEvent.click(within(toolbar).getByRole('button', { name: 'Add row' }));
+    // US-231 AC-2: icon buttons with names, the current column alignment pressed.
+    expect(within(toolbar).getByRole('button', { name: 'Align column left' }).getAttribute('aria-pressed')).toBe('true');
+    expect(toolbar.querySelectorAll('svg').length).toBeGreaterThanOrEqual(10);
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Insert row below' }));
     await waitFor(() => expect(table()).toHaveLength(4));
-    await userEvent.click(within(toolbar).getByRole('button', { name: 'Add column' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Insert column right' }));
     await waitFor(() => expect(table()[0]!.split('|')).toHaveLength(5));
-    await userEvent.click(within(toolbar).getByRole('button', { name: 'Align center' }));
+    // US-231 AC-3: the new column has no alignment.
+    expect(table()[1]).not.toContain(':');
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Align column centre' }));
     await waitFor(() => expect(table()[1]).toMatch(/:-+:/));
+    await waitFor(() =>
+      expect(within(toolbar).getByRole('button', { name: 'Align column centre' }).getAttribute('aria-pressed')).toBe('true'),
+    );
     await userEvent.click(within(toolbar).getByRole('button', { name: 'Delete column' }));
     await waitFor(() => expect(table()[0]!.split('|')).toHaveLength(4));
     await userEvent.click(within(toolbar).getByRole('button', { name: 'Delete row' }));
@@ -174,6 +182,29 @@ describe('US-216 AC-1: a toolbar for the focused table', () => {
     // The cursor's column ("a") and row ("1") are the ones deleted; the text before the table is untouched.
     expect(table()[0]).toMatch(/^\|\s+\| b \|$/);
     expect(onChange.mock.lastCall![0]).toContain('Old text.\n\n|');
+  });
+
+  it('US-231 AC-2: inserts rows above and columns left, deletes the table', async () => {
+    const onChange = vi.fn();
+    let editor: RenderedEditor | undefined;
+    render(<Harness onChange={onChange} onReady={(e) => (editor = e)} />);
+    await waitFor(() => expect(editor).toBeDefined(), { timeout: 15_000 });
+    const view = editor!.view();
+    let cell = -1;
+    view.state.doc.descendants((n, pos) => {
+      if (cell < 0 && n.isText && n.text === '1') cell = pos;
+    });
+    const { TextSelection } = await import('@milkdown/prose/state');
+    act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, cell))));
+    const toolbar = await screen.findByRole('toolbar', { name: 'Table' });
+    const table = () => (onChange.mock.lastCall![0] as string).split('\n').filter((l) => l.startsWith('|'));
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Insert row above' }));
+    await waitFor(() => expect(table()).toHaveLength(4));
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Insert column left' }));
+    await waitFor(() => expect(table()[0]!.split('|')).toHaveLength(5));
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Delete table' }));
+    await waitFor(() => expect(table()).toHaveLength(0));
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Table' })).toBeNull());
   });
 });
 

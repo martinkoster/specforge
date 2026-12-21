@@ -70,6 +70,7 @@ export function FocusZone({
 
   return (
     <section aria-label="Waiting for you" className="focus-zone">
+      <h2 className="focus-zone-title">Waiting for you</h2>
       {nextStep && (
         <section aria-label="Next step" className="callout callout-info next-step">
           <Icon icon={ArrowRightCircle} className="callout-icon" />

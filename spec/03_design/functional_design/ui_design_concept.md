@@ -1,14 +1,14 @@
 # SpecForge — UI Design Concept
 
-**Last updated:** 2026-12-17  
-**Status:** Approved direction (intent D25); implemented by US-069 – US-077  
-**Related:** NFR-020 (accessibility), NFR-033 (visual design system), FR-117 (theme), ADR-023 (styling technique), `user_flows.md` UF-00 – UF-28; §8 Release 4 patterns (D36–D39)
+**Last updated:** 2026-12-20  
+**Status:** Approved direction (intent D25, light-theme colour refresh D50); implemented by US-069 – US-077, D50 by US-222 – US-227, D51 (formatting toolbar, §8.9) by US-228 – US-237, D52 (square corners, §2.3) by US-238 – US-239  
+**Related:** NFR-020 (accessibility), NFR-033 (visual design system), FR-117 (theme), FR-188 (colour emphasis, D50), ADR-023 (styling technique), `user_flows.md` UF-00 – UF-28; §8 Release 4 patterns (D36–D39)
 
 ## 1. Goals and direction
 
 SpecForge looks and behaves like a **modern developer tool** in the style that developers already know and accept from tools like Linear, Vercel, GitHub's current UI and shadcn/ui-based apps:
 
-- **Calm, neutral canvas, one accent colour.** Greys carry structure; colour is reserved for the primary action, focus, selection and status.
+- **Calm canvas, one accent colour that marks importance.** Structure comes from surfaces and type; the blue accent is reserved for the primary action, focus, selection, what waits for the user and where the user is (§8.10); status has its own colours. In the light theme the shell is tinted light blue so white cards stand out (D50); the dark theme keeps neutral surfaces.
 - **Content first.** Little chrome, generous whitespace, clear hierarchy through type size and weight rather than borders and boxes.
 - **Compact but airy.** Dense enough for boards, logs and tables; never cramped (8 px spacing grid, 32 px default control height).
 - **Consistent.** Every control, card, dialog and status looks the same everywhere; one source of truth for values (design tokens).
@@ -27,32 +27,35 @@ Components use semantic names; the two themes map them to concrete values. All p
 
 | Token | Purpose | Light | Dark |
 |---|---|---|---|
-| `--bg` | App background (content area) | `#ffffff` | `#0c0c0e` |
-| `--bg-subtle` | Sidebar, board columns, table headers | `#f7f7f8` | `#141417` |
-| `--surface` | Cards, dialogs, popovers | `#ffffff` | `#18181b` |
-| `--surface-hover` | Hovered rows / cards / ghost buttons | `#f4f4f5` | `#232327` |
-| `--surface-selected` | Selected nav item / row | `#eef2ff` | `#1e1b4b` |
-| `--border` | Hairlines, card and divider borders | `#e4e4e7` | `#27272a` |
-| `--border-strong` | Input borders, checkboxes (≥ 3:1) | `#8a8a93` | `#71717a` |
+| `--bg` | Content canvas | `#f3f7fc` | `#0c0c0e` |
+| `--bg-subtle` | Sidebar, board columns, table headers | `#e8f1fb` | `#141417` |
+| `--chrome-top` | Top bar (D50) | `#e3eefa` | `#0c0c0e` |
+| `--surface` | Cards, dialogs, popovers, drawers, active sidebar item | `#ffffff` | `#18181b` |
+| `--surface-hover` | Hovered rows / cards / ghost buttons | `#eef4fb` | `#232327` |
+| `--surface-selected` | Selected row / list item | `#dcebfb` | `#0f2747` |
+| `--border` | Hairlines, card and divider borders | `#d6e3f1` | `#27272a` |
+| `--border-strong` | Input borders, checkboxes (≥ 3:1) | `#6b7d94` | `#71717a` |
 | `--text` | Primary text | `#18181b` | `#f4f4f5` |
-| `--text-muted` | Secondary text, labels | `#52525b` | `#a1a1aa` |
-| `--text-subtle` | Hints, timestamps, placeholders | `#6b6b74` | `#8e8e98` |
-| `--accent` | Primary button background, selection marker | `#4f46e5` | `#4f46e5` |
-| `--accent-hover` | Primary button hover | `#4338ca` | `#6366f1`¹ |
-| `--accent-text` | Links, accent text, active nav label | `#4338ca` | `#a5b4fc` |
-| `--accent-subtle` | Accent-tinted backgrounds | `#eef2ff` | `#1e1b4b` |
+| `--text-muted` | Secondary text, labels | `#4b5563` | `#a1a1aa` |
+| `--text-subtle` | Hints, timestamps, placeholders | `#556170` | `#8e8e98` |
+| `--accent` | Primary button, filled emphasis (chips, counts), selection marker | `#1a6fd1` | `#1f6fd6` |
+| `--accent-hover` | Primary button hover | `#155cb0` | `#3a84e6`¹ |
+| `--accent-text` | Links, accent text, active nav label, active tab | `#0f5bb5` | `#8cc2ff` |
+| `--accent-subtle` | Accent-tinted backgrounds (focus zone, drop targets) | `#e3eefb` | `#0f2540` |
 | `--on-accent` | Text on `--accent` | `#ffffff` | `#ffffff` |
-| `--focus` | Focus ring | `#4f46e5` | `#818cf8` |
-| `--success` / `--success-subtle` | Done, passed, completed | `#15803d` / `#f0fdf4` | `#4ade80` / `#052e16` |
-| `--warning` / `--warning-subtle` | Needs attention, non-git, limited mode | `#a16207` / `#fefce8` | `#facc15` / `#2a2006` |
+| `--focus` | Focus ring | `#1a6fd1` | `#5aa2f5` |
+| `--success` / `--success-subtle` | Done, passed, completed | `#146c35` / `#eaf7ee` | `#4ade80` / `#052e16` |
+| `--warning` / `--warning-subtle` | Needs attention, non-git, limited mode | `#8a5300` / `#fdf6e3` | `#facc15` / `#2a2006` |
 | `--danger` / `--danger-subtle` | Failed, rejected, destructive | `#b91c1c` / `#fef2f2` | `#f87171` / `#2a0f0f` |
-| `--info` / `--info-subtle` | Running, queued, informational | `#0369a1` / `#f0f9ff` | `#38bdf8` / `#082f49` |
+| `--info` / `--info-subtle` | Ready, queued, running, informational (teal, D50) | `#0b6680` / `#e6f4f7` | `#2dd4bf` / `#042f2e` |
+
+Light values revised with D50 (2026-12-20; before: neutral greys `#ffffff` / `#f7f7f8`, indigo accent `#4f46e5`, blue info `#0369a1`). Checked: every text token and status colour ≥ 5.2:1 on `--bg`, `--bg-subtle`, `--surface`, `--surface-selected` and `--accent-subtle`; white on `--accent` 4.95:1 (light) / 4.88:1 (dark); `--focus` ≥ 4.3:1 and `--border-strong` ≥ 3.6:1 on every light background.
 
 ¹ Hover only — the label stays readable because hover is never the only state.
 
 Additional tokens (added with US-069): `--review` / `--review-subtle` (story state *Review*, light `#7e22ce` / `#faf5ff`, dark `#d8b4fe` / `#2e1065`), `--overlay` (dialog backdrop, `rgb(0 0 0 / 0.4)` / `0.6`), `--highlight` / `--highlight-strong` (log search match / current match), `--epic-0` … `--epic-7` (categorical epic colours, used only for borders and markers, never as text), `--weight-regular|medium|semibold`. With US-076: `--ansi-red|green|yellow|blue|magenta|cyan` (run-log ANSI colours; each ≥ 4.5:1 on `--bg-subtle` in both themes, verified by a unit test).
 
-**Status mapping** (used by badges, board cards, run tiles, phase stepper): *Draft* neutral · *Approved / Done / Completed* success · *Ready / Queued / Running* info · *Needs attention / Waiting for decision / Limited mode / Non-git* warning · *Failed / Rejected / Cancelled with error* danger. Every status badge has an icon **and** a text label.
+**Status mapping** (used by badges, board cards, run tiles, phase stepper): *Draft* neutral · *Approved / Done / Completed* success · *Ready / Queued / Running* info (teal) · *Needs attention / Waiting for decision / Limited mode / Non-git* warning · *Failed / Rejected / Cancelled with error* danger. Every status badge has an icon **and** a text label.
 
 ### 2.2 Typography
 
@@ -74,7 +77,7 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 
 - **Spacing** (4 px base, 8 px rhythm): `--space-1` 4 px, `--space-2` 8, `--space-3` 12, `--space-4` 16, `--space-5` 24, `--space-6` 32, `--space-7` 48.
 - **Control heights**: `--control-sm` 28 px, `--control-md` 32 px (default), `--control-lg` 40 px (wizard primary actions). Minimum hit target 24 × 24 px.
-- **Radius**: `--radius-sm` 4 px (badges, checkboxes), `--radius-md` 6 px (buttons, inputs), `--radius-lg` 8 px (cards, board cards), `--radius-xl` 12 px (dialogs, start cards), `--radius-full` (pills, avatars).
+- **Radius** (D52, replaces the former `--radius-sm|md|lg|xl|full` scale): `--radius-box` **0** — every box and pop-up: cards, board columns and cards, panels, callouts, the focus zone, tables, code and protected blocks, images, dialogs, drawers, menus, popovers, tooltips, toasts, the splash card; `--radius-control` **2 px** — buttons, inputs, selects, textareas, checkboxes, tabs, badges, chips, counts, the sidebar's nav items; `--radius-round` **50 %** — shapes that are round by nature: radio buttons, status dots, spinners, switch thumbs and tracks. No other `border-radius` value is allowed (token check).
 - **Elevation**: `--shadow-sm` (cards at rest: `0 1px 2px rgb(0 0 0 / 0.05)`), `--shadow-md` (hovered/dragged card, popovers), `--shadow-lg` (dialogs, toasts). Dark theme uses the same structure with higher opacity and relies more on `--border`.
 - **Motion**: `--duration-fast` 120 ms, `--duration-normal` 200 ms, `--ease-standard` `cubic-bezier(0.2, 0, 0, 1)`; only opacity, transform and colour transitions. `prefers-reduced-motion: reduce` sets durations to 0.
 - **Layers** (z-index tokens): `--z-sticky` 10, `--z-drawer` 20, `--z-popover` 30, `--z-dialog` 40, `--z-toast` 50.
@@ -106,8 +109,8 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
    sidebar 220 px (collapsible to 56 px icons-only), --bg-subtle, right --border
 ```
 
-- **Sidebar**: icon + label per area (Lucide), 32 px rows, `--radius-md`; active item `--surface-selected` + `--accent-text` + 2 px accent marker; disabled items (Kanban without stories) at muted text with a tooltip explaining why. Settings pinned to the bottom. Collapse state remembered (per viewer, local).
-- **Top bar**: app mark, project switcher (dropdown with recent projects), VCS badge, run indicator and pending-decisions bell with counter (pill), *n spec files changed → Commit* as a subtle button.
+- **Sidebar**: icon + label per area (Lucide), 32 px rows, `--radius-control`, on `--bg-subtle` (light blue in the light theme); active item `--surface` (white) + `--accent-text` semibold + 3 px accent marker (D50); disabled items (Kanban without stories) at muted text with a tooltip explaining why. Settings pinned to the bottom. Collapse state remembered (per viewer, local).
+- **Top bar** (`--chrome-top`, D50): app mark, project switcher (dropdown with recent projects), VCS badge, run indicator and pending-decisions bell with counter (filled `--accent` pill while decisions wait), *n spec files changed → Commit* as a subtle button.
 - **Page header**: title, optional description, actions right-aligned (one primary at most).
 - **Banners** (limited mode, non-git warning) sit full-width under the top bar as callouts, not as plain text.
 - **Right drawer** (trace panel, story drawer): 400 px, `--surface`, `--shadow-lg`, slides in (motion tokens), closes with Esc. The story drawer (Release 4, D48) is wider and resizable — §8.8.
@@ -115,12 +118,12 @@ Additional tokens (added with US-069): `--review` / `--review-subtle` (story sta
 
 ### 4.2 Content patterns
 
-- **Cards** for dashboard widgets, start-wizard choices and run tiles: `--surface`, `--border`, `--radius-lg`, `--shadow-sm`, padding `--space-4`; header row (title + action), body, optional footer.
+- **Cards** for dashboard widgets, start-wizard choices and run tiles: `--surface`, `--border`, `--radius-box` (square, D52), `--shadow-sm`, padding `--space-4`; header row (title + action), body, optional footer.
 - **Dashboard** (R3, FR-135, UF-12): focus zone card (next step + chips as pills with count), then a two-column grid (progress ≈ 2/3, context ≈ 1/3, gap `--space-4`), then artifacts and recent activity side by side; one column below 1280 px. Widgets never span both columns.
 - **Tables / lists** (recent projects, rules, runs): no vertical lines, `--border` row dividers, header row `--bg-subtle` + `--text-muted` `--text-xs` uppercase-free medium labels, hover `--surface-hover`, row actions appear on hover/focus (and are always reachable by keyboard).
 - **Empty states**: icon (24 px, muted), one-line title, one-line explanation, primary action (e.g. "No stories yet — Generate stories").
 - **Forms**: label above control, hint below in `--text-subtle`, errors in `--danger` with icon; one column, max 560 px wide; primary action bottom-right, secondary left of it.
-- **Kanban**: columns on `--bg-subtle` with header (name + count pill); story cards on `--surface` with ID (mono, muted), title (medium), epic chip, dependency badge, status icon; drag shows `--shadow-md` and slight scale (1.02); drop targets highlighted with `--accent-subtle`; swimlane headers as sticky rows.
+- **Kanban**: columns on `--bg-subtle` with header (name + count pill filled `--accent`, D50); story cards on `--surface` with ID (mono, muted), title (medium), epic chip, dependency badge, status icon; drag shows `--shadow-md` and slight scale (1.02); drop targets highlighted with `--accent-subtle` and a dashed `--accent` border; the selected card has a 2 px `--accent` ring; swimlane headers as sticky rows.
 - **Logs and diffs**: monospace `--text-sm`, `--bg-subtle` gutter, search highlights `--warning-subtle`, line numbers `--text-subtle`.
 
 ## 5. Components
@@ -130,13 +133,13 @@ Implemented as plain CSS classes in `@layer components` plus small React compone
 | Component | Variants / notes |
 |---|---|
 | **Button** | `primary` (accent, max one per view), `secondary` (surface + border), `ghost` (transparent, toolbar/row actions), `danger` (destructive confirmations); sizes sm/md/lg; optional leading icon; icon-only buttons need `aria-label` + tooltip; loading shows a spinner and keeps width |
-| **Input / Textarea / Select** | 32 px, `--border-strong`, `--radius-md`; focus = 2 px `--focus` ring; invalid = `--danger` border + message; read-only styled distinct from disabled |
+| **Input / Textarea / Select** | 32 px, `--border-strong`, `--radius-control`; focus = 2 px `--focus` ring; invalid = `--danger` border + message; read-only styled distinct from disabled |
 | **Checkbox / Radio / Switch** | Native inputs restyled via `accent-color: var(--accent)` and size tokens; switch for on/off settings |
 | **Segmented control / Tabs** | View toggles (board / graph, side-by-side / unified diff), settings sections |
 | **Badge / Pill** | Status badge (icon + label, status colours from §2.1), count pill, neutral tag (epic chip) |
 | **Callout / Banner** | info / success / warning / danger; icon, title, text, optional action; replaces ad-hoc warning paragraphs |
 | **Card** | See §4.2; interactive cards (start wizard) get hover elevation and focus ring |
-| **Dialog** | Radix Dialog: overlay (`rgb(0 0 0 / 0.4)`, dark 0.6), `--radius-xl`, `--shadow-lg`, title + description, actions bottom-right, focus trap, Esc closes; destructive dialogs use `danger` primary |
+| **Dialog** | Radix Dialog: overlay (`rgb(0 0 0 / 0.4)`, dark 0.6), `--radius-box` (square), `--shadow-lg`, title + description, actions bottom-right, focus trap, Esc closes; destructive dialogs use `danger` primary |
 | **Dropdown menu / Popover / Tooltip** | Radix primitives (project switcher, row "⋯" menus, icon-button tooltips); keyboard navigable |
 | **Toast** | Bottom-right stack, `--surface` + status icon + left status stripe, auto-dismiss 5 s (warnings and errors stay; a permission warning clears once its prompt is answered), action button optional |
 | **Phase stepper** | Horizontal steps with status icon (done ✓ success, current accent, blocked muted lock), labels below |
@@ -197,7 +200,7 @@ Principles for all R4 surfaces: **progressive disclosure** (counts and chips fir
 
 ### 8.3 QuestionCard (FR-147, UF-27)
 
-- Shared React component used in the pending drawer, board card popover, run panel (*Questions* tab), dashboard (opened from the focus chip) and as the target of the OS notification. Width 480–640 px; `--surface`, `--radius-lg`, `--shadow-md` when floating.
+- Shared React component used in the pending drawer, board card popover, run panel (*Questions* tab), dashboard (opened from the focus chip) and as the target of the OS notification. Width 480–640 px; `--surface`, `--radius-box`, `--shadow-md` when floating.
 - **Header**: story/run title, stage chip, *Question 1 of 3* with progress dots, *Blocking* warning badge ("The run waits for you") — non-blocking questions never open a card.
 - **Body**: question text (`--text-lg`, medium), *Why* line (`--text-muted`) with a **rule chip** (mono id + truncated text; click opens the rule in Settings → Skills in a new tab of the settings area), options as **radio cards** (label medium, trade-offs muted; recommended option pre-selected with a *Recommended* accent badge), *Own answer* textarea (auto-grows) when allowed.
 - **Footer**: **Answer** (primary, `Enter`), *Answer all recommended* (secondary, `Ctrl/Cmd+Enter`, shows the remaining count), *Later* (ghost, `L`); number keys `1`–`4` select options. Focus starts on the recommended option; after answering, focus moves to the next question; the final state "Answers sent — the run continues" (success, 2 s) closes the card and returns focus to the trigger.
@@ -240,8 +243,34 @@ Principles for all R4 surfaces: **progressive disclosure** (counts and chips fir
 ### 8.9 Markdown document editor (FR-183 – FR-187, UF-30)
 
 - One component `MarkdownDocumentEditor` for every Markdown editor (artifact editor, intent-workshop draft, story-drawer section, skill text); replaces the `.split` layout of the artifact editor — the document uses the full width (reading width max 860 px, centred, in the artifact editor).
-- **Rendered view** (Milkdown): typography as `.markdown-preview` today (tokens only); the caret block gets no extra chrome; block handle `⋮⋮` (`--text-subtle`) appears on hover/focus left of a block and opens a `Menu` (*Turn into…*, *Delete block*); tables show a small toolbar above the focused table (add row/column, delete row/column, alignment).
-- **Protected source block**: monospace on `--bg-subtle`, `--radius-md`, label *Source* (`--text-xs`, `--text-muted`) top-right with *Edit in Source*.
+- **Rendered view** (Milkdown): typography as `.markdown-preview` today (tokens only); the caret block gets no extra chrome; tables show a context toolbar above the focused table (FR-190). The block handle `⋮⋮` planned here is replaced by the formatting toolbar's block and section tools (D51).
+- **Formatting toolbar** (D51, FR-189, ADR-040): `role="toolbar"` at the top of the editor, shown while the editor (or the toolbar) has focus, sticky while scrolling; 28 px icon buttons (`btn-icon btn-ghost btn-sm`, Lucide icons 16 px), groups separated by a 1 px `--border` divider: *block type* select (Normal, Heading 1–4) · Bold, Italic, Strikethrough, Inline code, Link, Clear formatting · Bullet list, Numbered list, Task list, Outdent, Indent · Quote, Code block, Horizontal rule · Table, Image · *Section +* menu, Move section up / down, Delete section · *Next ID*, *Reference* · Undo, Redo (right-aligned). Every button has `aria-label` and a `Tooltip` *Label (Shortcut)*; an active format uses `--surface-selected` + `--accent-text` (`aria-pressed`); unavailable actions are disabled (tooltip says why, e.g. *Section tools need a document kind*). Below 560 px editor width the groups after *Lists* collapse into a *More* (⋯) `Menu`. Keyboard: Alt+F10 moves focus to the toolbar, ←/→ between buttons, Esc back to the editor.
+- **Table context toolbar** (FR-190): floating above the focused table (`--surface`, `--shadow-md`, `--radius-box`): insert row above / below, insert column left / right, delete row, delete column, align left / centre / right (`aria-pressed` for the column's alignment), delete table; *Table* in the main toolbar opens a 6 × 6 size grid (keyboard: arrows + Enter).
+- **Image** (FR-191): file chooser (`accept` image types), paste and drop; a small `Dialog` asks for the alt text (required) and shows the target path `assets/<name>`; images render at most at the reading width, square (`--radius-box`); images that cannot be shown render as a muted placeholder with the path.
+- **Reference search** (FR-193): `Menu`-style popover with a search field, results *ID · title · kind*, Enter inserts.
+- **Protected source block**: monospace on `--bg-subtle`, `--radius-box`, label *Source* (`--text-xs`, `--text-muted`) top-right with *Edit in Source*.
 - **Properties bar** (front matter): one row of `StatusBadge`s (status, approval) and key–value chips (size, epic, links, dependencies; *More* for other keys), `--bg-subtle`, bottom border; chips that name an element are links; *Edit in Source* (ghost button).
 - **Bottom tab bar** (sticky at the editor's bottom edge, 32 px, `--border` top): segmented tabs *Rendered* · *Source* (`role="tablist"`, Ctrl/Cmd+/ in the tooltip), right-aligned save state and, where offered, *Save*. In the drawer's section editor the tab bar sits under the section with *Save* · *Cancel*.
 - **Focus**: switching views keeps keyboard focus in the editor; the tab bar is reachable with Tab after the editor (F6 jumps to it).
+
+### 8.10 Colour emphasis (D50, FR-188)
+
+Blue (`--accent`) marks importance; everything else stays on surfaces and type. The rules apply in both themes (the light theme additionally tints the shell, §2.1).
+
+| Group | Element | Treatment |
+|---|---|---|
+| What waits for you | Dashboard focus zone *Waiting for you* | `--accent-subtle` background, `--border`, 4 px `--accent` left edge; title `--accent-text` |
+| | Its chips (*n approvals*, *n questions waiting*, drafts) | filled `--accent` / `--on-accent`, `--radius-control` |
+| | Pending-decisions counter in the top bar | filled `--accent` pill with the count (neutral bell without decisions) |
+| | Board card entry points *Awaiting answer · n*, *Awaiting permission — review* (drawer run row) | `--accent` outline button with icon; the story's status badge keeps its warning colour |
+| Where you are | Active sidebar area | `--surface` on the tinted sidebar, 3 px `--accent` marker, `--accent-text` semibold |
+| | Phase stepper | current step filled `--accent` / `--on-accent`; done steps success icon; later steps neutral |
+| | Tabs (drawer, review, run panel, editor bottom bar) | active tab 2 px `--accent` underline + `--accent-text` |
+| | Page header | at most one primary (`--accent`) action |
+| Board structure | Column header count | filled `--accent` pill (`--on-accent`); 0 stays neutral |
+| | Selected card | 2 px `--accent` ring |
+| | Drop target | `--accent-subtle` + dashed `--accent` border; disallowed targets unchanged (reason text) |
+| | Pipeline gate columns | gate icon `--accent-text` |
+| Stays neutral | Card and widget headers, dialogs, menus, tables, editor chrome | no accent tint — colour must keep its signal |
+
+Status colours (success, warning, danger, review, teal info) are independent of the accent; a status is always icon + text. No component uses `#4f46e5`-style indigo any more; `--epic-*` categorical colours are unchanged.

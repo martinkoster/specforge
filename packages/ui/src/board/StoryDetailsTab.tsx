@@ -127,9 +127,12 @@ export function SectionEditor({
   onEdit,
   onSave,
   saving,
+  path = null,
 }: {
   edit: SectionEdit;
   label: string;
+  /** The story file (images and the toolbar's ID prefixes, D51). */
+  path?: string | null;
   onEdit(edit: SectionEdit | null): void;
   onSave(text?: string): void;
   saving: boolean;
@@ -150,6 +153,9 @@ export function SectionEditor({
         value={edit.text}
         label={label}
         controller={controller}
+        toolbar="section"
+        kind="story"
+        path={path}
         onChange={(text) => onEdit({ ...edit, text })}
         status={
           <>
@@ -232,9 +238,9 @@ export function StoryDetailsTab(props: StoryDetailsTabProps) {
               )}
             </div>
             {open ? (
-              <SectionEditor edit={edit} label={`Edit ${heading}`} onEdit={onEdit} onSave={onSave} saving={saving} />
+              <SectionEditor edit={edit} label={`Edit ${heading}`} onEdit={onEdit} onSave={onSave} saving={saving} path={details.path} />
             ) : (
-              <MarkdownPreview markdown={section.body} />
+              <MarkdownPreview markdown={section.body} documentPath={details.path} />
             )}
           </section>
         );

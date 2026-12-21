@@ -245,9 +245,9 @@ Reference hardware for measures: a mid-range developer laptop (4+ cores, 16 GB R
 
 ### NFR-033: Consistent modern visual design
 **Category**: Usability
-**Description**: The UI follows one visual design system — the UI design concept (D25, `ui_design_concept.md`): modern developer-tool style, design tokens for all colours, type sizes, spacing, radii and shadows, a shared component set (buttons, fields, badges, callouts, cards, dialogs, menus, toasts) and icons with text for status. Light and dark themes are equally complete.
+**Description**: The UI follows one visual design system — the UI design concept (D25, `ui_design_concept.md`): modern developer-tool style (with D50's blue accent and light-blue tinted shell in the light theme, and D52's square boxes and pop-ups), design tokens for all colours, type sizes, spacing, radii and shadows, a shared component set (buttons, fields, badges, callouts, cards, dialogs, menus, toasts) and icons with text for status. Light and dark themes are equally complete.
 **Source**: D25; §6 "modern, responsive desktop application … usability of modern development tools".
-**Measure**: No colour, shadow or font-size literal outside the token file (automated check); every primary area and dialog uses only the shared components (no unstyled native buttons, inputs or plain-text status); the automated WCAG 2.1 AA contrast check (NFR-020) passes in both themes for all primary areas; in a usability check, ≥ 4 of 5 developers rate the UI as "modern" and "easy to scan" (≥ 4 on a 5-point scale).
+**Measure**: No colour, shadow or font-size literal outside the token file and no corner radius other than the three radius tokens (automated check); every primary area and dialog uses only the shared components (no unstyled native buttons, inputs or plain-text status); the automated WCAG 2.1 AA contrast check (NFR-020) passes in both themes for all primary areas; in a usability check, ≥ 4 of 5 developers rate the UI as "modern" and "easy to scan" (≥ 4 on a 5-point scale).
 **Priority**: Should Have
 **Release**: R1
 

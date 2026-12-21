@@ -43,6 +43,7 @@ export * from './permissions/always-allow.js';
 export * from './specs/approval-service.js';
 export * from './specs/spec-run-service.js';
 export * from './specs/spec-validation.js';
+export * from './specs/editor-tools.js';
 export * from './specs/spec-commit-message.js';
 export * from './execution/result-parser.js';
 export * from './execution/check-runner.js';

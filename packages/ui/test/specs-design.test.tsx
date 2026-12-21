@@ -123,7 +123,7 @@ describe('US-075 AC-1: document layout', () => {
   it('the Markdown preview reads like a document; the specification styles define the readable column', () => {
     const specs = readFileSync(join(__dirname, '..', 'src', 'styles', 'areas', 'specs.css'), 'utf8');
     expect(specs).toMatch(/\.markdown-preview \{[^}]*max-width: 72ch/);
-    expect(specs).toMatch(/\.finding \{[^}]*border-radius: var\(--radius-lg\)/);
-    expect(specs).toMatch(/\.clarify-item \{[^}]*border-radius: var\(--radius-lg\)/);
+    expect(specs).toMatch(/\.finding \{[^}]*border-radius: var\(--radius-box\)/);
+    expect(specs).toMatch(/\.clarify-item \{[^}]*border-radius: var\(--radius-box\)/);
   });
 });

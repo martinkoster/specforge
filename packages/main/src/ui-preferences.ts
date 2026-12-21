@@ -7,7 +7,7 @@ export type Theme = 'system' | 'light' | 'dark';
 
 const THEMES: readonly Theme[] = ['system', 'light', 'dark'];
 /** Window background before the page paints; mirrors `--bg` in packages/ui/src/styles/tokens.css. */
-const BACKGROUND = { light: '#ffffff', dark: '#0c0c0e' } as const;
+const BACKGROUND = { light: '#f3f7fc', dark: '#0c0c0e' } as const;
 
 export function parseTheme(value: unknown): Theme | undefined {
   return THEMES.find((theme) => theme === value);

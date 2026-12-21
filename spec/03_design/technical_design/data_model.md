@@ -29,7 +29,8 @@ SpecForge has two persistence layers (D2, ADR-004):
     ├── 03_design/**/*.md      # UC-xxx, ADR-xxx, components
     ├── 04_user_stories/US-xxx-<slug>.md
     ├── 04_user_stories/epics/EP-xxx-<slug>.md
-    └── 05_test_concepts/*.md  # TC-xxx
+    ├── 05_test_concepts/*.md  # TC-xxx
+    └── assets/*.png|jpg|gif|svg|webp  # images inserted by the editor (Release 4, D51, FR-191); not indexed as artifacts
 ```
 
 ### 1.2 Common front-matter (all artifacts)

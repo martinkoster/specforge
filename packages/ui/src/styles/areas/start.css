@@ -29,7 +29,7 @@
     gap: var(--space-2);
     padding: var(--space-5);
     border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-box);
     background: var(--surface);
     color: var(--text);
     text-align: left;
@@ -62,7 +62,7 @@
 
   .start-card-icon {
     padding: var(--space-2);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--accent-subtle);
     color: var(--accent-text);
     box-sizing: content-box;
@@ -91,7 +91,7 @@
     margin: 0;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--surface);
     list-style: none;
   }

@@ -14,7 +14,7 @@ afterEach(async () => {
 
 const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const DARK = 'rgb(12, 12, 14)';
-const LIGHT = 'rgb(255, 255, 255)';
+const LIGHT = 'rgb(243, 247, 252)'; // --bg of the light theme (D50)
 
 /** Playwright emulates a light colour scheme by default; without emulation the page follows nativeTheme. */
 const followNativeTheme = (page: Page) => page.emulateMedia({ colorScheme: null });

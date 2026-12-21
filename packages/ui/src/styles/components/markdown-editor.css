@@ -3,17 +3,18 @@
    the bottom tab bar Rendered · Source. ProseMirror's base rules are included here (it injects no stylesheet, S5). */
 @layer components {
   .markdown-document {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--surface);
   }
 
   .markdown-document > .markdown-editor {
     border: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--radius-box) var(--radius-box) 0 0;
   }
 
   .markdown-document-rendered {
@@ -32,12 +33,209 @@
     z-index: var(--z-sticky);
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    align-items: center;
+    gap: 2px;
     padding: var(--space-1);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--surface);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
+  }
+
+  .table-toolbar-item {
+    display: contents;
+  }
+
+  /* Formatting toolbar (D51, FR-189, §8.9): sticky at the top of the editor while it has the focus. */
+  .format-toolbar-wrap {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+  }
+
+  /* Without the focus the toolbar keeps its place (no layout shift), invisible and inert. */
+  .format-toolbar-idle {
+    visibility: hidden;
+  }
+
+  .format-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .format-block {
+    width: auto;
+    min-height: var(--control-sm);
+    margin-right: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .format-button[aria-pressed='true'],
+  .table-toolbar .format-button[aria-pressed='true'] {
+    --btn-bg: var(--surface-selected);
+    --btn-bg-hover: var(--surface-selected);
+    --btn-fg: var(--accent-text);
+  }
+
+  .format-button[aria-disabled='true'] {
+    --btn-fg: var(--text-subtle);
+    --btn-bg-hover: transparent;
+    cursor: not-allowed;
+  }
+
+  .format-separator {
+    align-self: stretch;
+    width: 1px;
+    margin: var(--space-1);
+    background: var(--border);
+  }
+
+  .format-spacer {
+    flex: 1;
+  }
+
+  .format-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .format-notice {
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* Small panels under the toolbar: link URL, code language, table size, sections, references. */
+  .format-popover {
+    position: absolute;
+    top: 100%;
+    left: var(--space-2);
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 18rem;
+    max-width: 28rem;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-box);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+  }
+
+  .format-popover-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .format-popover-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .format-popover-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 16rem;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+  }
+
+  .format-popover-item {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .format-reference {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .format-reference-active {
+    background: var(--surface-selected);
+  }
+
+  .format-reference-kind,
+  .format-reference-empty {
+    color: var(--text-muted);
+  }
+
+  .format-reference-empty {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  /* US-231 AC-1: 6 × 6 table size grid. */
+  .table-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: max-content;
+    padding: 2px;
+    border-radius: var(--radius-control);
+  }
+
+  .table-grid:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .table-grid-row {
+    display: flex;
+    gap: 2px;
+  }
+
+  .table-grid-cell {
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  .table-grid-cell-selected {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+  }
+
+  .table-grid-label {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* US-232 AC-4: images through specs.asset; a muted placeholder when one cannot be shown. */
+  .rendered-image {
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  .image-placeholder {
+    display: inline-block;
+    padding: var(--space-1) var(--space-2);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-box);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   .table-toolbar[hidden] {
@@ -97,7 +295,7 @@
     height: 1em;
     margin-top: 0.3em;
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-control);
     content: '';
     cursor: pointer;
   }
@@ -115,7 +313,7 @@
 
   .rendered-editor-content code {
     padding: 0 var(--space-1);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-control);
     background: var(--bg-subtle);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
@@ -123,7 +321,7 @@
 
   .rendered-editor-content pre {
     padding: var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
   }
 
@@ -135,7 +333,14 @@
   .rendered-editor-content table {
     width: 100%;
     border-collapse: collapse;
+    border-radius: var(--radius-box);
     font-size: var(--text-sm);
+  }
+
+  /* Images render at most at the reading width, square (D51, D52). */
+  .rendered-editor-content img {
+    max-width: 100%;
+    border-radius: var(--radius-box);
   }
 
   .rendered-editor-content th,
@@ -165,7 +370,7 @@
   }
 
   .rendered-focus {
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-box);
     outline: 2px solid var(--accent);
     background: var(--accent-subtle);
   }
@@ -182,7 +387,7 @@
     min-height: var(--control-md);
     padding: 0 var(--space-2);
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    border-radius: 0 0 var(--radius-box) var(--radius-box);
     background: var(--bg-subtle);
   }
 
@@ -209,7 +414,7 @@
 
   .editor-tab[aria-selected='true'] {
     border-top-color: var(--accent);
-    color: var(--text);
+    color: var(--accent-text);
   }
 
   .editor-tab:focus-visible {
@@ -231,7 +436,7 @@
   .protected-block {
     margin: 0 0 var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
   }
 
@@ -285,7 +490,7 @@
   .property-chip {
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-control);
     background: var(--bg);
     color: var(--text);
     font-size: var(--text-xs);

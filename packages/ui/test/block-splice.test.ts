@@ -210,6 +210,8 @@ describe('US-221 AC-1: inside a changed table or list only the changed rows and 
     const table = '| a |\n|---|\n|1|\n|2|\n';
     expect(spliceBlocks(table, '| a |\n| - |\n| 1 |\n| 9 |\n| 2 |\n')).toBe('| a |\n|---|\n|1|\n| 9 |\n|2|\n');
     expect(spliceBlocks(table, '| a |\n| - |\n| 2 |\n')).toBe('| a |\n|---|\n|2|\n');
+    // US-231 AC-2: a row inserted right after the header does not repeat the delimiter row.
+    expect(spliceBlocks(table, '| a |\n| - |\n|   |\n| 1 |\n| 2 |\n')).toBe('| a |\n|---|\n|   |\n|1|\n|2|\n');
     const list = '*  one\n*  two\n';
     expect(spliceBlocks(list, '* one\n* new\n* two\n')).toBe('*  one\n* new\n*  two\n');
   });

@@ -64,7 +64,9 @@ const OTHER_TOKENS = [
   '--control-sm',
   '--control-md',
   '--control-lg',
-  ...['sm', 'md', 'lg', 'xl', 'full'].map((s) => `--radius-${s}`),
+  '--radius-box',
+  '--radius-control',
+  '--radius-round',
   '--shadow-sm',
   '--shadow-md',
   '--shadow-lg',
@@ -154,5 +156,16 @@ describe('US-070 AC-1/AC-2: control styles', () => {
     }
     expect(css).toContain("[aria-invalid='true']");
     expect(css).toMatch(/accent-color:\s*var\(--accent\)/);
+  });
+});
+
+describe('US-238 AC-1: three radius tokens (D52)', () => {
+  it('tokens.css defines --radius-box 0, --radius-control 2px, --radius-round 50% and none of the old scale', () => {
+    const tokens = read('tokens.css');
+    expect(tokens).toMatch(/--radius-box:\s*0;/);
+    expect(tokens).toMatch(/--radius-control:\s*2px;/);
+    expect(tokens).toMatch(/--radius-round:\s*50%;/);
+    expect(tokens).not.toMatch(/--radius-(sm|md|lg|xl|full)\b/);
+    for (const file of cssFiles(STYLES)) expect(readFileSync(file, 'utf8'), file).not.toMatch(/--radius-(sm|md|lg|xl|full)\b/);
   });
 });

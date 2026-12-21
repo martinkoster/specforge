@@ -2,8 +2,22 @@
 // Editing aids of the rendered Markdown editor (US-216 AC-1, ui_design_concept.md §8.9): clickable task checkboxes
 // (click, Space at the start of the item) and a toolbar above the focused table.
 import { Plugin, type EditorState, type Transaction } from '@milkdown/prose/state';
-import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, isInTable, selectedRect } from '@milkdown/prose/tables';
+import {
+  addColumnAfter,
+  addColumnBefore,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  isInTable,
+  selectedRect,
+  TableMap,
+} from '@milkdown/prose/tables';
 import type { EditorView } from '@milkdown/prose/view';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { TableToolbar, type TableAction } from './TableToolbar.js';
+
+export type { TableAction };
 
 type Dispatch = (tr: Transaction) => void;
 
@@ -54,18 +68,6 @@ export const taskCheckboxPlugin = new Plugin({
   },
 });
 
-export type TableAction = 'addRow' | 'addColumn' | 'deleteRow' | 'deleteColumn' | 'left' | 'center' | 'right';
-
-const ACTIONS: { action: TableAction; label: string }[] = [
-  { action: 'addRow', label: 'Add row' },
-  { action: 'addColumn', label: 'Add column' },
-  { action: 'deleteRow', label: 'Delete row' },
-  { action: 'deleteColumn', label: 'Delete column' },
-  { action: 'left', label: 'Align left' },
-  { action: 'center', label: 'Align center' },
-  { action: 'right', label: 'Align right' },
-];
-
 /** Sets the alignment of the whole column holding the cursor (Markdown aligns columns, not cells). */
 function alignColumn(state: EditorState, dispatch: Dispatch, alignment: 'left' | 'center' | 'right'): boolean {
   const rect = selectedRect(state);
@@ -77,18 +79,67 @@ function alignColumn(state: EditorState, dispatch: Dispatch, alignment: 'left' |
   return true;
 }
 
+/** The alignment of the column holding the cursor (US-231 AC-2: pressed state). */
+export function columnAlignment(state: EditorState): string | null {
+  if (!isInTable(state)) return null;
+  const rect = selectedRect(state);
+  const cell = state.doc.nodeAt(rect.tableStart + rect.map.map[rect.left]!);
+  return (cell?.attrs.alignment as string | undefined) ?? null;
+}
+
+/**
+ * Inserts an empty body row above or below the cursor's row. prosemirror-tables' own row commands copy header cells
+ * into the row below the header, which Milkdown then writes as a second separator line; the header row stays first.
+ */
+function insertRow(state: EditorState, dispatch: Dispatch, below: boolean): boolean {
+  const rect = selectedRect(state);
+  const index = Math.max(1, below ? rect.bottom : rect.top);
+  const { table_row: row, table_cell: cell } = state.schema.nodes;
+  if (!row || !cell) return false;
+  const cells = [];
+  for (let col = 0; col < rect.map.width; col++) {
+    const source = rect.table.nodeAt(rect.map.map[col]!);
+    cells.push(cell.createAndFill({ alignment: source?.attrs.alignment ?? 'left' })!);
+  }
+  let pos = rect.tableStart;
+  for (let i = 0; i < index; i++) pos += rect.table.child(i).nodeSize;
+  dispatch(state.tr.insert(pos, row.create(null, cells)));
+  return true;
+}
+
+/**
+ * prosemirror-tables gives new cells the schema default alignment (`left`, written as `:-`): the new column at `col`
+ * gets none, in the same transaction (US-231 AC-3: alignment only where the user sets it).
+ */
+function unaligned(dispatch: Dispatch, tableStart: number, col: number): Dispatch {
+  return (tr) => {
+    const table = tr.doc.nodeAt(tableStart - 1);
+    if (table) {
+      const map = TableMap.get(table);
+      for (let row = 0; row < map.height; row++) tr.setNodeAttribute(tableStart + map.map[row * map.width + col]!, 'alignment', null);
+    }
+    dispatch(tr);
+  };
+}
+
 export function runTableAction(view: EditorView, action: TableAction): boolean {
   const { state, dispatch } = view;
   if (!isInTable(state)) return false;
   switch (action) {
-    case 'addRow':
-      return addRowAfter(state, dispatch);
-    case 'addColumn':
-      return addColumnAfter(state, dispatch);
+    case 'rowAbove':
+      return insertRow(state, dispatch, false);
+    case 'rowBelow':
+      return insertRow(state, dispatch, true);
+    case 'columnLeft':
+      return addColumnBefore(state, unaligned(dispatch, selectedRect(state).tableStart, selectedRect(state).left));
+    case 'columnRight':
+      return addColumnAfter(state, unaligned(dispatch, selectedRect(state).tableStart, selectedRect(state).right));
     case 'deleteRow':
       return deleteRow(state, dispatch);
     case 'deleteColumn':
       return deleteColumn(state, dispatch);
+    case 'deleteTable':
+      return deleteTable(state, dispatch);
     default:
       return alignColumn(state, dispatch, action);
   }
@@ -112,28 +163,35 @@ export function tableToolbarPlugin(host: HTMLElement): Plugin {
       bar.setAttribute('role', 'toolbar');
       bar.setAttribute('aria-label', 'Table');
       bar.hidden = true;
-      for (const { action, label } of ACTIONS) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'btn btn-ghost btn-sm table-toolbar-button';
-        button.textContent = label;
-        // Keeps the editor's selection (the cell) while clicking.
-        button.addEventListener('mousedown', (e) => e.preventDefault());
-        button.addEventListener('click', () => {
-          runTableAction(editorView, action);
-          editorView.focus();
-        });
-        bar.append(button);
-      }
       host.append(bar);
+      const root = createRoot(bar);
+      const render = (view: EditorView) =>
+        root.render(
+          createElement(TableToolbar, {
+            alignment: columnAlignment(view.state),
+            onAction: (action: TableAction) => {
+              runTableAction(view, action);
+              view.focus();
+            },
+          }),
+        );
       const update = (view: EditorView) => {
         const table = view.editable && isInTable(view.state) ? tableDom(view) : null;
         bar.hidden = table === null;
+        if (!table) return;
+        render(view);
         // CSSOM, not a style attribute: allowed by the renderer CSP.
-        if (table) bar.style.top = `${Math.max(0, table.offsetTop - bar.offsetHeight)}px`;
+        bar.style.top = `${Math.max(0, table.offsetTop - bar.offsetHeight)}px`;
       };
       update(editorView);
-      return { update, destroy: () => bar.remove() };
+      return {
+        update,
+        destroy: () => {
+          // Unmounting during a React render warns; the bar is gone with the editor anyway.
+          queueMicrotask(() => root.unmount());
+          bar.remove();
+        },
+      };
     },
   });
 }

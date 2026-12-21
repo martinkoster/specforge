@@ -6,7 +6,7 @@
     height: 70vh;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
   }
 
   .graph-canvas .react-flow {
@@ -15,7 +15,7 @@
     --xy-node-background-color: var(--surface);
     --xy-node-color: var(--text);
     --xy-node-border: 1px solid var(--border-strong);
-    --xy-node-border-radius: var(--radius-md);
+    --xy-node-border-radius: var(--radius-box);
     --xy-node-boxshadow-hover: var(--shadow-md);
     --xy-node-boxshadow-selected: 0 0 0 2px var(--focus);
     --xy-edge-stroke: var(--text-subtle);
@@ -30,6 +30,17 @@
     --xy-attribution-background-color: transparent;
   }
 
+  /* React Flow's own radii (D52): nodes, the controls panel and the minimap are square boxes. */
+  .graph-canvas .react-flow__node,
+  .graph-canvas .react-flow__controls,
+  .graph-canvas .react-flow__minimap {
+    border-radius: var(--radius-box);
+  }
+
+  .graph-canvas .react-flow__controls-button {
+    border-radius: var(--radius-control);
+  }
+
   .graph-legend {
     display: flex;
     flex-wrap: wrap;
@@ -42,7 +53,7 @@
   .graph-legend li {
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-control);
     color: var(--text);
     font-size: var(--text-xs);
     line-height: var(--leading-sm);
@@ -94,7 +105,7 @@
     gap: var(--space-2);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
   }
 
   .plan-wave ul,
@@ -110,7 +121,7 @@
   .plan-card {
     padding: var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-box);
     background: var(--surface-hover);
   }
 

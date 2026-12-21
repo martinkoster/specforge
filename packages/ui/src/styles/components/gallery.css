@@ -25,4 +25,31 @@
   .gallery-stack {
     max-width: 48rem;
   }
+
+  .gallery-board .column {
+    width: 16rem;
+  }
+
+  /* Static samples of the pop-ups (corner checks, US-239): in the page flow instead of fixed or animated. */
+  .gallery-boxes .dialog,
+  .gallery-boxes .drawer {
+    position: static;
+    width: auto;
+    height: auto;
+    max-height: none;
+    transform: none;
+    animation: none;
+  }
+
+  .gallery-boxes .menu,
+  .gallery-boxes .tooltip,
+  .gallery-boxes .toast {
+    position: static;
+    animation: none;
+  }
+
+  .gallery-graph {
+    width: 8rem;
+    height: auto;
+  }
 }

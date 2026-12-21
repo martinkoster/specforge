@@ -39,7 +39,7 @@ describe('US-077 AC-1: theme preference file', () => {
   });
 
   it('uses the theme background for the window before the page paints', () => {
-    expect(themeBackground(false)).toBe('#ffffff');
+    expect(themeBackground(false)).toBe('#f3f7fc');
     expect(themeBackground(true)).toBe('#0c0c0e');
   });
 });
@@ -57,5 +57,16 @@ describe('US-077 AC-2: theme requests from the renderer', () => {
     expect(applyThemeRequest({ fromApp: false, value: 'light', file: path, nativeTheme: native })).toBeNull();
     expect(native.themeSource).toBe('dark');
     expect(readThemePreference(path)).toBe('dark');
+  });
+});
+
+describe('US-222 AC-4: pre-paint background', () => {
+  it('matches --bg of both themes in the token file, so the window starts without a flash', () => {
+    const tokens = readFileSync(join(__dirname, '..', '..', 'ui', 'src', 'styles', 'tokens.css'), 'utf8');
+    const darkStart = tokens.indexOf('@media (prefers-color-scheme: dark)');
+    const bg = (css: string) => /--bg:\s*(#[0-9a-f]{6});/i.exec(css)![1]!.toLowerCase();
+    expect(themeBackground(false)).toBe(bg(tokens.slice(0, darkStart)));
+    expect(themeBackground(false)).toBe('#f3f7fc');
+    expect(themeBackground(true)).toBe(bg(tokens.slice(darkStart)));
   });
 });

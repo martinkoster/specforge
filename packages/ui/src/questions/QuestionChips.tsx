@@ -11,7 +11,7 @@ export function AwaitingAnswerChip({ storyId }: { storyId: string }) {
   const count = questions?.countForStory(storyId) ?? 0;
   if (!questions || count === 0) return null;
   return (
-    <button className="btn btn-secondary btn-sm card-questions" type="button" onClick={() => questions.openStory(storyId)}>
+    <button className="btn btn-attention btn-sm card-questions" type="button" onClick={() => questions.openStory(storyId)}>
       <Icon icon={MessageCircleQuestion} />
       Awaiting answer · {count}
     </button>
@@ -24,7 +24,7 @@ export function RunQuestionsChip({ runId }: { runId: string | null | undefined }
   const count = runId ? (questions?.countForRun(runId) ?? 0) : 0;
   if (!questions || !runId || count === 0) return null;
   return (
-    <button className="btn btn-secondary btn-sm card-questions" type="button" onClick={() => questions.openRun(runId)}>
+    <button className="btn btn-attention btn-sm card-questions" type="button" onClick={() => questions.openRun(runId)}>
       <Icon icon={MessageCircleQuestion} />
       Awaiting answer · {count}
     </button>

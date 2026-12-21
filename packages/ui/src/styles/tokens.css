@@ -2,36 +2,38 @@
 /* Design tokens (US-069, ui_design_concept.md §2, ADR-023). The only stylesheet with literal colours, shadows and font
    sizes; everything else uses these custom properties. Light values on :root, dark values under prefers-color-scheme
    (the main process sets nativeTheme.themeSource for the System / Light / Dark preference, FR-117). Contrast checked:
-   text tokens >= 4.5:1 on --bg, --bg-subtle and --surface; --border-strong and --focus >= 3:1. */
+   text tokens >= 4.5:1 on --bg, --bg-subtle, --surface, --surface-selected and --accent-subtle (D50, test
+   colour-refresh.test.ts); --border-strong and --focus >= 3:1. */
 @layer tokens {
   :root {
     color-scheme: light;
 
     /* Colour */
-    --bg: #ffffff;
-    --bg-subtle: #f7f7f8;
+    --bg: #f3f7fc;
+    --bg-subtle: #e8f1fb;
+    --chrome-top: #e3eefa;
     --surface: #ffffff;
-    --surface-hover: #f4f4f5;
-    --surface-selected: #eef2ff;
-    --border: #e4e4e7;
-    --border-strong: #8a8a93;
+    --surface-hover: #eef4fb;
+    --surface-selected: #dcebfb;
+    --border: #d6e3f1;
+    --border-strong: #6b7d94;
     --text: #18181b;
-    --text-muted: #52525b;
-    --text-subtle: #6b6b74;
-    --accent: #4f46e5;
-    --accent-hover: #4338ca;
-    --accent-text: #4338ca;
-    --accent-subtle: #eef2ff;
+    --text-muted: #4b5563;
+    --text-subtle: #556170;
+    --accent: #1a6fd1;
+    --accent-hover: #155cb0;
+    --accent-text: #0f5bb5;
+    --accent-subtle: #e3eefb;
     --on-accent: #ffffff;
-    --focus: #4f46e5;
-    --success: #15803d;
-    --success-subtle: #f0fdf4;
-    --warning: #a16207;
-    --warning-subtle: #fefce8;
+    --focus: #1a6fd1;
+    --success: #146c35;
+    --success-subtle: #eaf7ee;
+    --warning: #8a5300;
+    --warning-subtle: #fdf6e3;
     --danger: #b91c1c;
     --danger-subtle: #fef2f2;
-    --info: #0369a1;
-    --info-subtle: #f0f9ff;
+    --info: #0b6680;
+    --info-subtle: #e6f4f7;
     --review: #7e22ce;
     --review-subtle: #faf5ff;
     --overlay: rgb(0 0 0 / 0.4);
@@ -90,12 +92,10 @@
     --control-md: 2.2857rem;
     --control-lg: 2.8571rem;
 
-    /* Radius */
-    --radius-sm: 4px;
-    --radius-md: 6px;
-    --radius-lg: 8px;
-    --radius-xl: 12px;
-    --radius-full: 9999px;
+    /* Radius (D52, ui_design_concept.md §2.3): boxes and pop-ups square, controls 2 px, round shapes round. */
+    --radius-box: 0;
+    --radius-control: 2px;
+    --radius-round: 50%;
 
     /* Elevation */
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
@@ -121,28 +121,29 @@
 
       --bg: #0c0c0e;
       --bg-subtle: #141417;
+      --chrome-top: #0c0c0e;
       --surface: #18181b;
       --surface-hover: #232327;
-      --surface-selected: #1e1b4b;
+      --surface-selected: #0f2747;
       --border: #27272a;
       --border-strong: #71717a;
       --text: #f4f4f5;
       --text-muted: #a1a1aa;
       --text-subtle: #8e8e98;
-      --accent: #4f46e5;
-      --accent-hover: #6366f1;
-      --accent-text: #a5b4fc;
-      --accent-subtle: #1e1b4b;
+      --accent: #1f6fd6;
+      --accent-hover: #3a84e6;
+      --accent-text: #8cc2ff;
+      --accent-subtle: #0f2540;
       --on-accent: #ffffff;
-      --focus: #818cf8;
+      --focus: #5aa2f5;
       --success: #4ade80;
       --success-subtle: #052e16;
       --warning: #facc15;
       --warning-subtle: #2a2006;
       --danger: #f87171;
       --danger-subtle: #2a0f0f;
-      --info: #38bdf8;
-      --info-subtle: #082f49;
+      --info: #2dd4bf;
+      --info-subtle: #042f2e;
       --review: #d8b4fe;
       --review-subtle: #2e1065;
       --overlay: rgb(0 0 0 / 0.6);

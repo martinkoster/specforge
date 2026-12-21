@@ -3,7 +3,7 @@
 // menu, the *Refine with AI* popover (whole story or one section), the compact run row with *Cancel* and the questions
 // chip, the proposal in *Review changes* (with the Ready guard of `specs.keep`) and the AI review's findings above the
 // sections. Not offered actions are disabled with their reason (limited mode, read-only story).
-import { Sparkles } from 'lucide-react';
+import { ShieldQuestion, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Callout, Icon, Menu, type MenuItem } from '../components/index.js';
 import type { CoreSession } from '../core/core-session.js';
@@ -297,7 +297,8 @@ export function useStoryAi({ session, projectId, storyId, details, onChanged, on
           <span className="story-run-label">{RUN_LABEL[run.kind]}</span>
           {awaitingPermission &&
             (onOpenPending ? (
-              <button className="btn btn-secondary btn-sm" type="button" onClick={onOpenPending}>
+              <button className="btn btn-attention btn-sm" type="button" onClick={onOpenPending}>
+                <Icon icon={ShieldQuestion} />
                 Awaiting permission — review
               </button>
             ) : (

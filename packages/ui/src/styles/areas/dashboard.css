@@ -9,9 +9,18 @@
     margin-bottom: var(--space-5);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
+    /* D50 (US-224 AC-1): what waits for the user is accent-tinted with an accent edge. */
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius-box);
+    background: var(--accent-subtle);
     box-shadow: var(--shadow-sm);
+  }
+
+  .focus-zone-title {
+    margin: 0;
+    color: var(--accent-text);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
   }
 
   .next-step {
@@ -43,12 +52,19 @@
   }
 
   .focus-chip {
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-control);
+  }
+
+  .focus-chip:not(.btn-ghost) {
+    --btn-bg: var(--accent);
+    --btn-bg-hover: var(--accent-hover);
+    --btn-fg: var(--on-accent);
+    --btn-border: var(--accent);
   }
 
   .focus-chip[aria-expanded='true'] {
-    border-color: var(--accent);
-    color: var(--accent-text);
+    --btn-bg: var(--accent-hover);
+    --btn-border: var(--accent-hover);
   }
 
   .focus-zone .setup-checklist {
@@ -95,7 +111,7 @@
     gap: var(--space-3);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
   }

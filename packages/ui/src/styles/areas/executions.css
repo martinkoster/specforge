@@ -11,7 +11,7 @@
     margin-bottom: var(--space-5);
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--surface);
     font-size: var(--text-sm);
   }
@@ -56,7 +56,7 @@
   .run-panel {
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-box);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
   }
@@ -78,21 +78,21 @@
     font-size: var(--text-md);
   }
 
-  /* Tabs (segmented look) */
+  /* Tabs (D50, US-225 AC-2): the active tab has a 2 px accent underline and accent text. */
   .tabs {
-    display: inline-flex;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    border-bottom: 1px solid var(--border);
   }
 
   .tab {
-    min-height: calc(var(--control-sm) - 4px);
+    min-height: var(--control-sm);
+    margin-bottom: -1px;
     padding: 0 var(--space-3);
     border: none;
-    border-radius: var(--radius-sm);
+    border-bottom: 2px solid transparent;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-muted);
     font-size: var(--text-sm);
@@ -101,6 +101,7 @@
   }
 
   .tab:hover {
+    background: var(--surface-hover);
     color: var(--text);
   }
 
@@ -110,9 +111,8 @@
   }
 
   .tab[aria-selected='true'] {
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: var(--shadow-sm);
+    border-bottom-color: var(--accent);
+    color: var(--accent-text);
   }
 
   /* Live log */
@@ -132,7 +132,7 @@
 
   .run-log-viewport {
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
     color: var(--text);
     font-family: var(--font-mono);
@@ -195,7 +195,7 @@
     max-height: 32rem;
     overflow: auto;
     padding: var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-box);
     background: var(--bg-subtle);
     white-space: pre-wrap;
   }
